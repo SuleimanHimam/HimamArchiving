@@ -347,7 +347,7 @@ public sealed class DocumentsController(
         if (!r.Succeeded) return NotFound(new { error = r.Error });
         var d = r.Value!;
         await audit.WriteAsync("Download", "Documents", id, d.FileName, ct: ct);   // motion log: تنزيل ملف
-        return File(d.Content, d.ContentType, d.FileName);
+        return File(d.Content, StoredFileHeaders.Apply(Response, d.ContentType), d.FileName);
     }
 
     [HttpDelete("{id:long}/attachments/{attachmentId:long}")]

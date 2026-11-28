@@ -52,6 +52,29 @@ internal static class SupplyCommon
             .GroupBy(m => m.ItemId).Select(g => new { g.Key, Qty = g.Sum(m => m.Quantity) })
             .ToDictionaryAsync(x => x.Key, x => x.Qty, ct);
 
+    /// <summary>
+    /// Serialises stock checks for one item in one warehouse until the surrounding transaction ends.
+    /// Without it two issues of the last unit, committed at the same moment, each read the old balance,
+    /// both pass, and the balance goes negative (golden rule 1). An application lock rather than a row
+    /// lock because the balance is a sum over movements: there is no single row to lock.
+    /// SQL Server only; the in-memory test store has no transactions to hold it.
+    /// </summary>
+    public static async Task LockStockAsync(AppDbContext db, long itemId, long warehouseId, CancellationToken ct,
+        int timeoutMs = 15_000)
+    {
+        if (db.Database.ProviderName != "Microsoft.EntityFrameworkCore.SqlServer") return;
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Stock must be checked inside a transaction.");
+        var resource = $"supply.stock:{itemId}:{warehouseId}";
+        var rc = (await db.Database.SqlQuery<int>($"""
+            DECLARE @r int;
+            EXEC @r = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = {timeoutMs};
+            SELECT @r AS [Value]
+            """).ToListAsync(ct)).Single();
+        // 0 granted, 1 granted after waiting; negative = timeout, deadlock victim, or error.
+        if (rc < 0) throw new DomainException("المستودع مشغول بعملية أخرى على نفس الصنف. أعد المحاولة");
+    }
+
     public static async Task<decimal> BalanceAsync(AppDbContext db, long itemId, long warehouseId, CancellationToken ct) =>
         await db.StockMovements.AsNoTracking().Where(m => m.ItemId == itemId && m.WarehouseId == warehouseId).SumAsync(m => m.Quantity, ct);
 
@@ -396,6 +419,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
     private async Task RequireAvailableAsync(Item item, long warehouseId, decimal qty, CancellationToken ct)
     {
         if (qty <= 0) throw new DomainException($"الكمية غير صالحة ({item.Name})");
+        await SupplyCommon.LockStockAsync(db, item.Id, warehouseId, ct);
         // Movements added in this unit of work are not in the database yet: count them too.
         var pending = db.ChangeTracker.Entries<StockMovement>()
             .Where(e => e.State == EntityState.Added && e.Entity.ItemId == item.Id && e.Entity.WarehouseId == warehouseId)

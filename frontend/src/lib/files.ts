@@ -84,10 +84,13 @@ export const filesApi = {
   restore: (id: number) => api.post(`/files/${id}/restore`),
   purge: (id: number) => api.delete(`/files/${id}/purge`),
 
-  /** Fetched with the bearer token, so a plain <a href> or <img src> will not do. */
+  /** Fetched with the bearer token, so a plain <a href> or <img src> will not do.
+   *  A blob URL runs with the app's own origin, so only inert types keep their label: an uploaded
+   *  HTML or SVG would otherwise open as a page of this application. */
   objectUrl: async (id: number, contentType: string) => {
     const res = await api.get(`/files/${id}/content`, { responseType: 'blob' })
-    return URL.createObjectURL(new Blob([res.data as Blob], { type: contentType || 'application/octet-stream' }))
+    const type = isPreviewableType(contentType) ? contentType : 'application/octet-stream'
+    return URL.createObjectURL(new Blob([res.data as Blob], { type }))
   },
 
   async download(id: number, name: string, contentType: string) {
@@ -100,4 +103,13 @@ export const filesApi = {
     a.remove()
     URL.revokeObjectURL(url)
   },
+}
+
+const PREVIEWABLE = new Set([
+  'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff', 'text/plain',
+])
+
+/** Mirrors the server's StoredFileHeaders: types a browser shows without running anything. */
+export function isPreviewableType(contentType: string | null | undefined): boolean {
+  return PREVIEWABLE.has((contentType ?? '').split(';')[0].trim().toLowerCase())
 }

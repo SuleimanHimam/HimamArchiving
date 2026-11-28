@@ -11,6 +11,7 @@ import { closePreviewWindow } from '../../lib/reportTemplates'
 import { useScreenGuard, isSensitive } from '../../lib/useScreenGuard'
 import { Trash2, Archive, Printer, Forward, Reply, ArrowRight } from 'lucide-react'
 import ConversationThread from '../../components/ConversationThread'
+import { SafeHtml } from '../../components/SafeHtml'
 import WorkflowPanel from '../../components/WorkflowPanel'
 import MailAttachmentsPanel from '../../components/MailAttachmentsPanel'
 import { useToast } from '../../components/toast'
@@ -151,7 +152,7 @@ export default function InternalDetailPage() {
           <WorkflowPanel mailId={id} />
 
           <article className="corr-detail__card">
-            {item.body ? <div className="corr__body" dangerouslySetInnerHTML={{ __html: item.body }} /> : <p className="muted">{t('corr.noBody')}</p>}
+            {item.body ? <SafeHtml className="corr__body" html={item.body} /> : <p className="muted">{t('corr.noBody')}</p>}
           </article>
 
           {item.recipients.length > 0 && (

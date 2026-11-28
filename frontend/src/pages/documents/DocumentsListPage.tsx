@@ -10,7 +10,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { useAutoRefresh } from '../../lib/useAutoRefresh'
 import { foldersApi, folderSharesApi, sharingApi, exportApi, type Folder } from '../../lib/userFeatures'
-import { filesApi, fileSharesApi, type UserFile } from '../../lib/files'
+import { filesApi, fileSharesApi, isPreviewableType, type UserFile } from '../../lib/files'
 import { cn } from '../../lib/utils'
 import { useTableColumns } from '../../hooks/useTableColumns'
 import { useDocumentThumbnails } from '../../hooks/useDocumentThumbnails'
@@ -213,6 +213,7 @@ export default function DocumentsListPage() {
   /** Open a plain file in a new tab — the browser previews what it can and downloads the rest. */
   const openPlainFile = useCallback(async (file: UserFile) => {
     try {
+      if (!isPreviewableType(file.contentType)) { await filesApi.download(file.id, file.name, file.contentType); return }
       const url = await filesApi.objectUrl(file.id, file.contentType)
       window.open(url, '_blank', 'noopener')
       // Revoked late: revoking immediately would pull the blob out from under the new tab.

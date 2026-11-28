@@ -1,4 +1,5 @@
 import { api } from './api'
+import { isPreviewableType } from './files'
 import type { PagedResult, Confidentiality } from './shared'
 import type { LocationKind } from './locations'
 
@@ -328,7 +329,8 @@ export const documents = {
   // Fetch an attachment (with auth) as an object URL for in-page preview. Caller revokes it.
   fetchObjectUrl: async (id: number, attachmentId: number, contentType: string): Promise<string> => {
     const res = await api.get(`/documents/${id}/attachments/${attachmentId}`, { responseType: 'blob' })
-    const blob = new Blob([res.data as Blob], { type: contentType || 'application/octet-stream' })
+    // Only inert types keep their label: a blob URL carries this app's origin (see files.ts).
+    const blob = new Blob([res.data as Blob], { type: isPreviewableType(contentType) ? contentType : 'application/octet-stream' })
     return URL.createObjectURL(blob)
   },
 

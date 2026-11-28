@@ -14,6 +14,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { Trash2, Archive, Eye, Printer, Reply, ArrowRight, ExternalLink } from 'lucide-react'
 import ConversationThread from '../../components/ConversationThread'
+import { SafeHtml } from '../../components/SafeHtml'
 import MailAttachmentsPanel from '../../components/MailAttachmentsPanel'
 import '../../styles/forms.css'
 import '../../styles/mail.css'
@@ -163,7 +164,7 @@ export default function DiwanDetailPage() {
       <div className="corr-detail__grid" style={{ marginBlockStart: '1.4rem' }}>
         <main className="corr-detail__main">
           <article className="corr-detail__card">
-            {item.body ? <div className="corr__body" dangerouslySetInnerHTML={{ __html: item.body }} /> : <p className="muted">{t('corr.noBody')}</p>}
+            {item.body ? <SafeHtml className="corr__body" html={item.body} /> : <p className="muted">{t('corr.noBody')}</p>}
           </article>
 
           {thread && thread.length > 1 && (
