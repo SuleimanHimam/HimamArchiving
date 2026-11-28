@@ -38,6 +38,8 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 // JWT bearer authentication.
 var jwt = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>()!;
+if (StartupGuards.JwtKeyProblem(jwt, builder.Environment.IsDevelopment()) is { } jwtProblem)
+    throw new InvalidOperationException(jwtProblem);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -97,6 +99,7 @@ else
     app.UseHttpsRedirection();              // enforce HTTPS outside local dev
 }
 
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseCors();
 
 /* The built SPA, when it was published next to the API (wwwroot/index.html).

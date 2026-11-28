@@ -1,4 +1,5 @@
 using Archiving.Api.Authorization;
+using Archiving.Api.Common;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Domain.Entities;
 using Archiving.Infrastructure.Persistence;
@@ -281,9 +282,12 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         var stream = await storage.OpenAsync(row.StorageKey, ct);
         if (stream is null) return NotFound(new { error = "محتوى الملف غير متاح" });
 
+        // Inline only for what a browser renders without running anything (PDF, images); every
+        // other type is a download, so an uploaded HTML or SVG never opens as a page.
         var safe = Uri.EscapeDataString(row.Name);
-        Response.Headers.ContentDisposition = "inline; filename*=UTF-8" + "''" + safe;
-        return File(stream, row.ContentType);
+        var disposition = StoredFileHeaders.IsPreviewable(row.ContentType) ? "inline" : "attachment";
+        Response.Headers.ContentDisposition = disposition + "; filename*=UTF-8" + "''" + safe;
+        return File(stream, StoredFileHeaders.Apply(Response, row.ContentType));
     }
 
     /// <summary>Soft delete — the file moves to the trash and can be put back.</summary>

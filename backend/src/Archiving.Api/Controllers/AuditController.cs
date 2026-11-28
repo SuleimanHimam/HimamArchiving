@@ -200,11 +200,21 @@ public sealed class AuditController(
     public async Task<IActionResult> Verify(CancellationToken ct) => Ok(await service.VerifyChainAsync(ct));
 
     /// <summary>One-time baseline reseal of the audit chain (e.g. after a hashing-scheme correction).
-    /// Admin-gated and itself recorded in the audit log.</summary>
+    /// Admin-gated and itself recorded in the audit log.
+    /// Refused outside Development: re-hashing the chain makes any earlier edit verify again, which is
+    /// exactly what an immutable (WORM) log must not allow (TOR axis 2). A real scheme change ships
+    /// as a reviewed migration, not as a button.</summary>
     [HttpPost("reseal")]
     [HasPermission("Audit.Edit")]
-    public async Task<IActionResult> Reseal(CancellationToken ct)
-        => Ok(new { resealed = await service.ResealAsync(ct) });
+    public async Task<IActionResult> Reseal([FromServices] IWebHostEnvironment env, CancellationToken ct)
+    {
+        if (!env.IsDevelopment())
+        {
+            await audit.WriteAsync("ResealRefused", "AuditLog", 0, "محاولة إعادة ختم سجل التدقيق", ct: ct);
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "إعادة ختم سجل التدقيق غير مسموحة في بيئة التشغيل" });
+        }
+        return Ok(new { resealed = await service.ResealAsync(ct) });
+    }
 
     /// <summary>Soft-hides a log entry from the monitoring view. The row is retained physically so the
     /// tamper-evident hash chain stays intact (verification still passes); it just no longer appears.</summary>
@@ -217,6 +227,8 @@ public sealed class AuditController(
         if (row is null) return NotFound();
         row.IsHidden = true;
         await db.SaveChangesAsync(ct);
+        // Hiding is itself a recorded act: who hid which entry stays in the chain.
+        await audit.WriteAsync("Delete", "AuditLog", row.Id, $"إخفاء سجل الحركة #{row.Id} ({row.Action})", ct: ct);
         return NoContent();
     }
 

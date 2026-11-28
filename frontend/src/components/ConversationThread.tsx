@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDateFormat } from '../lib/useCalendar'
+import { SafeHtml } from './SafeHtml'
 /** Shape a conversation message must provide (module-agnostic: internal mail today, any thread later). */
 export interface ThreadNode {
   id: number
@@ -56,7 +57,7 @@ function ConvMessage({
       {open && (
         <div className="conv__body">
           {node.body
-            ? <div className="corr__body" dangerouslySetInnerHTML={{ __html: node.body }} />
+            ? <SafeHtml className="corr__body" html={node.body} />
             : <p className="muted">—</p>}
           <div className="conv__foot">
             <span className="mono muted">{node.correspondenceNumber}</span>

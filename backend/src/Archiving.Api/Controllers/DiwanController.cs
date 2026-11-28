@@ -160,7 +160,7 @@ public sealed class DiwanController(IDiwanService service, ILetterheadService le
     {
         var r = await service.DownloadAttachmentAsync(id, attachmentId, ct);
         if (!r.Succeeded) return NotFound(new { error = r.Error });
-        return File(r.Value!.Content, r.Value.ContentType, r.Value.FileName);
+        return File(r.Value!.Content, StoredFileHeaders.Apply(Response, r.Value.ContentType), r.Value.FileName);
     }
 
     /// <summary>All of a letter's attachments merged into one PDF — what "print the scanned original" uses.</summary>

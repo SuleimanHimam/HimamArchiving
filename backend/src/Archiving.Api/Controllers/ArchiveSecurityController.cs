@@ -1,4 +1,5 @@
 using Archiving.Api.Authorization;
+using Archiving.Api.Common;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Infrastructure.Security;
 using Archiving.Infrastructure.Security.KeyManagement;
@@ -42,7 +43,7 @@ public sealed class ArchiveSecurityController(
         Response.Headers.CacheControl = "no-store";      // archived documents must not sit in a shared cache
         Response.Headers.XContentTypeOptions = "nosniff";
 
-        return File(doc.Content, doc.ContentType, doc.FileName, enableRangeProcessing: false);
+        return File(doc.Content, StoredFileHeaders.Apply(Response, doc.ContentType), doc.FileName, enableRangeProcessing: false);
     }
 
     /// <summary>KMS liveness — provider, active KEK version, and whether a wrap/unwrap round trip works.
