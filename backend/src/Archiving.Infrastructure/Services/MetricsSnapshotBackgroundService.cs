@@ -13,6 +13,7 @@ namespace Archiving.Infrastructure.Services;
 /// <c>Metrics:IntervalSeconds</c> (default 86400 = daily); idempotent per UTC day.</summary>
 public sealed class MetricsSnapshotBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<MetricsSnapshotBackgroundService> logger) : BackgroundService
 {
@@ -25,7 +26,7 @@ public sealed class MetricsSnapshotBackgroundService(
         using var timer = new PeriodicTimer(interval);
         do
         {
-            try { await SnapshotAsync(stoppingToken); }
+            try { if (await lease.HoldAsync("metrics-snapshot", stoppingToken)) await SnapshotAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { logger.LogError(ex, "Metrics snapshot failed"); }
         }

@@ -11,6 +11,7 @@ namespace Archiving.Infrastructure.Services;
 /// Cadence via <c>Delegation:IntervalSeconds</c> (default 86400 = daily).</summary>
 public sealed class DelegationExpiryBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<DelegationExpiryBackgroundService> logger) : BackgroundService
 {
@@ -23,7 +24,7 @@ public sealed class DelegationExpiryBackgroundService(
         using var timer = new PeriodicTimer(interval);
         do
         {
-            try { await SweepAsync(stoppingToken); }
+            try { if (await lease.HoldAsync("delegation-expiry", stoppingToken)) await SweepAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { logger.LogError(ex, "Delegation expiry sweep failed"); }
         }

@@ -15,6 +15,7 @@ namespace Archiving.Infrastructure.Services;
 /// 90/60/30/7 days before expiry. Cadence via <c>Retention:IntervalSeconds</c> (default 86400 = daily).</summary>
 public sealed class RetentionDispositionBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<RetentionDispositionBackgroundService> logger) : BackgroundService
 {
@@ -30,7 +31,7 @@ public sealed class RetentionDispositionBackgroundService(
         using var timer = new PeriodicTimer(interval);
         do
         {
-            try { await SweepAsync(stoppingToken); }
+            try { if (await lease.HoldAsync("retention", stoppingToken)) await SweepAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { logger.LogError(ex, "Retention sweep failed"); }
         }

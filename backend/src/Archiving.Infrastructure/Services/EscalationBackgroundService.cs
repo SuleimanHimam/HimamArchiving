@@ -17,6 +17,7 @@ namespace Archiving.Infrastructure.Services;
 /// Sweep cadence via <c>Escalation:IntervalSeconds</c> (default 300).</summary>
 public sealed class EscalationBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<EscalationBackgroundService> logger) : BackgroundService
 {
@@ -31,6 +32,7 @@ public sealed class EscalationBackgroundService(
         {
             try
             {
+                if (!await lease.HoldAsync("escalation", stoppingToken)) continue;
                 await EscalateOverdueWorkflowAsync(stoppingToken);
                 await NotifyUnansweredCorrespondenceAsync(stoppingToken);
             }

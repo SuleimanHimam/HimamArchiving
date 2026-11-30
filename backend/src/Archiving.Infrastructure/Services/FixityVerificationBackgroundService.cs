@@ -10,6 +10,7 @@ namespace Archiving.Infrastructure.Services;
 /// Cadence via <c>Fixity:IntervalMinutes</c> (default 1440), batch via <c>Fixity:BatchSize</c> (default 50).</summary>
 public sealed class FixityVerificationBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<FixityVerificationBackgroundService> logger) : BackgroundService
 {
@@ -23,7 +24,9 @@ public sealed class FixityVerificationBackgroundService(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            TimeSpan interval;
+            // Another node holds the sweep: look again in five minutes in case it went away.
+            var interval = TimeSpan.FromMinutes(5);
+            if (await lease.HoldAsync("fixity", stoppingToken))
             try
             {
                 using var scope = scopeFactory.CreateScope();

@@ -16,6 +16,7 @@ namespace Archiving.Infrastructure.Services;
 /// Poll cadence via <c>Webhooks:IntervalSeconds</c> (default 30).</summary>
 public sealed class WebhookDeliveryBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IHttpClientFactory httpClientFactory,
     IConfiguration config,
     ILogger<WebhookDeliveryBackgroundService> logger) : BackgroundService
@@ -29,7 +30,7 @@ public sealed class WebhookDeliveryBackgroundService(
         using var timer = new PeriodicTimer(interval);
         do
         {
-            try { await ProcessAsync(stoppingToken); }
+            try { if (await lease.HoldAsync("webhook-delivery", stoppingToken)) await ProcessAsync(stoppingToken); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { logger.LogError(ex, "Webhook delivery sweep failed"); }
         }
