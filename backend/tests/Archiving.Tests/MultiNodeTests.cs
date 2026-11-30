@@ -195,6 +195,51 @@ public sealed class MultiNodeTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => KeyringKekProvider.ConvertAsync(dpapi, shared));
     }
 
+    // ── G: the real client address behind the balancer ──
+
+    [Fact]
+    public async Task Forwarded_for_is_honoured_only_from_the_configured_balancer()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ForwardedHeaders:KnownProxies:0"] = "10.254.1.10",
+        }).Build();
+
+        Assert.Equal("10.20.30.40", await ClientIpAsync(config, from: "10.254.1.10", forwardedFor: "10.20.30.40"));
+        // Anyone else sending the header cannot choose the address the audit log records.
+        Assert.Equal("10.99.0.5", await ClientIpAsync(config, from: "10.99.0.5", forwardedFor: "1.2.3.4"));
+    }
+
+    [Fact]
+    public void Forwarded_headers_stay_off_until_a_balancer_is_configured()
+    {
+        Assert.False(ProxyHeaders.Configure(new ServiceCollection(), new ConfigurationBuilder().Build()));
+        var bad = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ForwardedHeaders:KnownNetworks:0"] = "not-a-cidr",
+        }).Build();
+        Assert.Throws<InvalidOperationException>(() => ProxyHeaders.Configure(new ServiceCollection(), bad));
+    }
+
+    // ── J: draining ──
+
+    [Fact]
+    public void A_node_drains_when_stopping_or_when_the_drain_file_exists()
+    {
+        var env = new Env(_dir);
+        var drain = new DrainState(new ConfigurationBuilder().Build(), env);
+        Assert.False(drain.IsDraining);
+
+        var flag = Path.Combine(_dir, "drain.flag");
+        File.WriteAllText(flag, "");
+        Assert.True(drain.IsDraining);
+        File.Delete(flag);
+        Assert.False(drain.IsDraining);
+
+        drain.MarkStopping();
+        Assert.True(drain.IsDraining);
+    }
+
     // ── helpers ──
 
     private static IConfiguration Config(string cs) => new ConfigurationBuilder()
@@ -216,6 +261,22 @@ public sealed class MultiNodeTests : IDisposable
         using var rsa = RSA.Create(2048);
         var req = new CertificateRequest("CN=archiving-keyring-test", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    private static async Task<string?> ClientIpAsync(IConfiguration config, string from, string forwardedFor)
+    {
+        var services = new ServiceCollection();
+        Assert.True(ProxyHeaders.Configure(services, config));
+        var options = services.BuildServiceProvider().GetRequiredService<IOptions<ForwardedHeadersOptions>>();
+
+        var ctx = new DefaultHttpContext();
+        ctx.Connection.RemoteIpAddress = IPAddress.Parse(from);
+        ctx.Request.Headers["X-Forwarded-For"] = forwardedFor;
+        string? seen = null;
+        var mw = new ForwardedHeadersMiddleware(c => { seen = c.Connection.RemoteIpAddress?.ToString(); return Task.CompletedTask; },
+            NullLoggerFactory.Instance, options);
+        await mw.Invoke(ctx);
+        return seen;
     }
 
     private sealed class Env(string root) : IWebHostEnvironment

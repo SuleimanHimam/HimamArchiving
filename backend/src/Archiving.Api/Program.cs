@@ -65,6 +65,12 @@ builder.Services.AddSingleton<Archiving.Api.Common.IOnlineUserTracker, Archiving
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
 builder.Services.AddHostedService<Archiving.Api.Common.AutoBackupHostedService>();
 
+// Two application servers behind the data centre's WAF/load balancer.
+var behindProxy = ProxyHeaders.Configure(builder.Services, builder.Configuration);
+builder.Services.AddSingleton<DrainState>();
+builder.Services.Configure<HostOptions>(o =>
+    o.ShutdownTimeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Cluster:ShutdownSeconds", 30), 5, 120)));
+
 var corsOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 {
@@ -77,6 +83,12 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 }));
 
 var app = builder.Build();
+
+// First in the pipeline: everything after it (audit IP, HTTPS redirect, CORS) sees the real client.
+if (behindProxy) app.UseForwardedHeaders();
+else if (!app.Environment.IsDevelopment())
+    app.Logger.LogWarning("ForwardedHeaders is not configured: behind a load balancer the audit log records the balancer's address");
+DrainState.Register(app);
 
 // Apply migrations + seed RBAC and the first admin (development).
 using (var scope = app.Services.CreateScope())
@@ -135,8 +147,11 @@ app.MapControllers();
    object store is writable, and nothing about versions, paths or the database, because an unauthenticated
    endpoint is not the place to describe the deployment. Encryption and KMS state are reported by the
    authenticated /api/archive/encryption/health instead. */
-app.MapGet("/health", (IFileStorage storage) =>
+app.MapGet("/health", (IFileStorage storage, DrainState drain) =>
 {
+    // Draining first: the balancer must stop routing here even while storage is fine.
+    if (drain.IsDraining)
+        return Results.Json(new { status = "draining" }, statusCode: StatusCodes.Status503ServiceUnavailable);
     var root = (storage as Archiving.Infrastructure.Storage.EncryptedFileServerStorage)?.Root;
     var storageReady = root is not null && Directory.Exists(root);
     return storageReady
