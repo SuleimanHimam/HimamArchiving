@@ -60,6 +60,54 @@ public sealed class MultiNodeTests : IDisposable
         Assert.True(await lease.HoldAsync("any", default));
     }
 
+    // ── B: startup migrations, one node at a time ──
+
+    [Fact]
+    public async Task Startup_lock_makes_the_second_node_wait()
+    {
+        if (string.IsNullOrWhiteSpace(Sql)) return;
+        var config = Config(Sql);
+        var first = await StartupLock.AcquireAsync(config, NullLogger.Instance);
+
+        var second = StartupLock.AcquireAsync(config, NullLogger.Instance);
+        await Task.Delay(1500);
+        Assert.False(second.IsCompleted);                      // blocked while the first migrates
+
+        await first.DisposeAsync();
+        await using var granted = await second.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task Two_nodes_migrating_an_empty_database_at_once_both_succeed()
+    {
+        if (string.IsNullOrWhiteSpace(Sql)) return;
+        var name = "archiving_race_" + Guid.NewGuid().ToString("N")[..8];
+        var cs = new SqlConnectionStringBuilder(Sql) { InitialCatalog = name }.ConnectionString;
+        await ExecMasterAsync($"CREATE DATABASE [{name}]");
+        try
+        {
+            var config = Config(cs);
+            async Task Node()
+            {
+                await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                    .UseArchivingDatabase(DbProvider.SqlServer, cs).Options);
+                await using var startupLock = await StartupLock.AcquireAsync(config, NullLogger.Instance);
+                await db.Database.MigrateAsync();
+            }
+
+            await Task.WhenAll(Node(), Node());
+
+            await using var check = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseArchivingDatabase(DbProvider.SqlServer, cs).Options);
+            Assert.Empty(await check.Database.GetPendingMigrationsAsync());
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await ExecMasterAsync($"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{name}]");
+        }
+    }
+
     // ── helpers ──
 
     private static IConfiguration Config(string cs) => new ConfigurationBuilder()

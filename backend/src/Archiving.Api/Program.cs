@@ -78,7 +78,10 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await WaitForDatabaseAsync(db, app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup"));
+    var startupLog = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+    await WaitForDatabaseAsync(db, startupLog);
+    // Two application servers may boot at once: only one migrates and seeds at a time.
+    await using var startupLock = await Archiving.Infrastructure.Cluster.StartupLock.AcquireAsync(app.Configuration, startupLog);
     await db.Database.MigrateAsync();
     var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
     // Demo accounts only outside a real deployment: their passwords are handed to the login page.
