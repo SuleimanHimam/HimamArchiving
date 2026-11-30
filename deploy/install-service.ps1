@@ -38,6 +38,16 @@ param(
   # The account the service runs as. 'NT AUTHORITY\NetworkService' works for Windows auth against a
   # local SQL Server once the login is granted; a domain account is the usual choice for a remote one.
   [string] $ServiceAccount = 'NT AUTHORITY\NetworkService',
+  # Password for a local or domain account (not needed for the built-in ones). Prompted for when
+  # omitted, so it never has to appear on the command line. Two application servers sharing an SMB
+  # folder without a domain need the same local account and password on both and on the file server.
+  [securestring] $ServiceAccountPassword,
+  <#
+    Second application server: the first node's appsettings.Production.json. The JWT signing key,
+    the Kms section, the storage root and the trusted proxies are copied from it, so a token issued
+    by one node is accepted by the other and both open the same encrypted documents.
+  #>
+  [string] $JoinFrom,
   # Where documents and attachments are stored. Must be on a volume with room to grow.
   [string] $StoragePath,
   [switch] $NoFirewallRule,
@@ -59,6 +69,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $exe = Join-Path $here 'Archiving.Api.exe'
+# icacls and netsh do not resolve '.\name' (this machine's local account); the service manager does.
+$AclAccount = $ServiceAccount -replace '^\.\\', "$env:COMPUTERNAME\"
 
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
         ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -82,7 +94,7 @@ if (-not $ConnectionString) {
     $auth = if ($SqlUser) { "User ID=$SqlUser;Password=$SqlPassword" } else { 'Integrated Security=true' }
     # TrustServerCertificate: the driver encrypts by default and a stock instance has a self-signed
     # certificate. Replace with a trusted certificate on a server that leaves the machine.
-    $ConnectionString = "Server=$SqlServer;Database=$Database;$auth;TrustServerCertificate=true;MultipleActiveResultSets=true;"
+    $ConnectionString = "Server=$SqlServer;Database=$Database;$auth;Encrypt=true;TrustServerCertificate=true;MultipleActiveResultSets=true;"
   } else {
     throw "For -Provider MySql, pass -ConnectionString."
   }
@@ -93,7 +105,7 @@ $settingsPath = Join-Path $here 'appsettings.Production.json'
 $previousPort = 0
 if (Test-Path $settingsPath) {
   Write-Host "appsettings.Production.json exists — updating the connection string and provider only." -ForegroundColor Yellow
-  $settings = Get-Content $settingsPath -Raw | ConvertFrom-Json
+  $settings = Get-Content $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
   # Remembered so a re-install on a different port can take the old port's reservation and
   # firewall rule down with it, instead of leaving one behind for every port ever tried.
   if ($settings.Urls -match ':(\d+)') { $previousPort = [int]$Matches[1] }
@@ -103,7 +115,7 @@ if (Test-Path $settingsPath) {
     Write-Host "keeping the existing database settings — nothing about the database was passed." -ForegroundColor Yellow
   }
 } else {
-  $settings = Get-Content (Join-Path $here 'appsettings.Production.json.template') -Raw | ConvertFrom-Json
+  $settings = Get-Content (Join-Path $here 'appsettings.Production.json.template') -Raw -Encoding UTF8 | ConvertFrom-Json
   # A fresh install gets its own signing key: the template's placeholder must never reach production,
   # because a shared key means anyone with the package can mint a valid token for this server.
   $bytes = New-Object byte[] 48
@@ -119,14 +131,46 @@ if (Test-Path $settingsPath) {
   if ($keyDir -and -not (Test-Path $keyDir)) { New-Item -ItemType Directory -Force -Path $keyDir | Out-Null }
 }
 
+# ── second node ───────────────────────────────────────────────────────────────
+if ($JoinFrom) {
+  if (-not (Test-Path $JoinFrom)) { throw "-JoinFrom not found: $JoinFrom" }
+  $first = Get-Content $JoinFrom -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ("$($first.Kms.Provider)" -ieq 'DpapiKeyring') {
+    throw ("The first node uses Kms:Provider = DpapiKeyring, which only that machine can open. Convert it to " +
+           "CertificateKeyring first (Archiving.Api.exe kms-convert-keyring), then join.")
+  }
+  $settings.Jwt.Key = $first.Jwt.Key
+  $settings.Kms = $first.Kms
+  $settings.Storage.RootPath = $first.Storage.RootPath
+  if ($first.PSObject.Properties['ForwardedHeaders']) {
+    if ($settings.PSObject.Properties['ForwardedHeaders']) { $settings.ForwardedHeaders = $first.ForwardedHeaders }
+    else { $settings | Add-Member -NotePropertyName ForwardedHeaders -NotePropertyValue $first.ForwardedHeaders }
+  }
+  Write-Host "joined: JWT key, Kms, storage root and trusted proxies copied from $JoinFrom" -ForegroundColor Green
+}
+
+# An HTTPS endpoint still naming the placeholder certificate cannot bind and stops the service
+# before it logs anything useful. Behind the data centre's TLS-terminating balancer the node serves
+# plain HTTP on -Port, so the placeholder endpoint is removed rather than left to fail.
+if ($settings.PSObject.Properties['Kestrel'] -and
+    "$($settings.Kestrel.Endpoints.Https.Certificate.Subject)" -like 'CHANGE_ME*') {
+  $settings.PSObject.Properties.Remove('Kestrel')
+  Write-Host "removed the placeholder HTTPS endpoint (Kestrel) — serving HTTP on port $Port." -ForegroundColor Yellow
+}
+
 # The keyring holds the only copy of the key encryption key: lock it to the service account and the
 # administrators, and take it OFF the inheritance chain so a permissive parent folder cannot widen it.
 # Anyone who can read both this folder and the object store can read every archived document.
+# The service account needs Modify: it creates the keyring on first start and rewrites it on rotation.
+# A shared keyring on a UNC path is protected on the file server instead.
 if ($settings.Kms -and $settings.Kms.KeyringPath) {
   $keyDir = Split-Path -Parent $settings.Kms.KeyringPath
-  if ($keyDir -and (Test-Path $keyDir)) {
-    & icacls $keyDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F' | Out-Null
-    Write-Host "locked keyring folder $keyDir to SYSTEM + Administrators." -ForegroundColor Green
+  if ($keyDir -like '\\*') {
+    Write-Host "keyring folder $keyDir is a share: grant $ServiceAccount Modify on the file server, nobody else." -ForegroundColor Yellow
+  } elseif ($keyDir -and (Test-Path $keyDir)) {
+    & icacls $keyDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'BUILTIN\Administrators:(OI)(CI)F' "${AclAccount}:(OI)(CI)M" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "icacls could not set the keyring folder permissions on $keyDir." }
+    Write-Host "locked keyring folder $keyDir to SYSTEM, Administrators and $ServiceAccount." -ForegroundColor Green
   }
 }
 
@@ -146,7 +190,7 @@ $licenceKeySource = 'the -PublicKey argument'
 if (-not $licenceKey) {
   $tplPath = Join-Path $here 'appsettings.Production.json.template'
   if (Test-Path $tplPath) {
-    $tplKey = "$((Get-Content $tplPath -Raw | ConvertFrom-Json).License.PublicKey)".Trim()
+    $tplKey = "$((Get-Content $tplPath -Raw -Encoding UTF8 | ConvertFrom-Json).License.PublicKey)".Trim()
     $currentKey = if ($settings.PSObject.Properties['License']) { "$($settings.License.PublicKey)".Trim() } else { '' }
     if ($tplKey -and -not $currentKey) { $licenceKey = $tplKey; $licenceKeySource = 'the package' }
   }
@@ -184,7 +228,7 @@ Write-Host "wrote $settingsPath"
 
 if ($StoragePath) {
   New-Item -ItemType Directory -Force -Path $StoragePath | Out-Null
-  icacls $StoragePath /grant "${ServiceAccount}:(OI)(CI)M" /T | Out-Null
+  icacls $StoragePath /grant "${AclAccount}:(OI)(CI)M" /T | Out-Null
   Write-Host "storage: $StoragePath (write access granted to $ServiceAccount)"
 }
 
@@ -220,32 +264,58 @@ if ($configuredKey -and -not (Test-Path $licenceTarget)) {
 # The service creates the schema itself on first start (EF migrations run at startup), but the
 # database has to exist and the service account has to be able to reach it.
 if ($Provider -eq 'SqlServer' -and $dbExplicit) {
-  $sqlcmd = Get-Command sqlcmd -ErrorAction SilentlyContinue
-  if ($sqlcmd) {
-    Write-Host "ensuring database [$Database] exists on $SqlServer ..."
-    $args = @('-S', $SqlServer, '-C', '-b', '-Q',
-      "IF DB_ID(N'$Database') IS NULL CREATE DATABASE [$Database];")
-    if ($SqlUser) { $args += @('-U', $SqlUser, '-P', $SqlPassword) } else { $args += '-E' }
-    & sqlcmd @args | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not create the database automatically — create [$Database] yourself, then re-run." }
+  <#
+    Through ADO.NET (System.Data.SqlClient ships with Windows PowerShell), not sqlcmd: application
+    servers usually have no SQL tools installed, and a warning that scrolls past left the service to
+    fail on its first start. The database must exist before the service starts, so failure stops here.
+  #>
+  function Invoke-Sql([string] $CatalogName, [string] $Sql, [hashtable] $Params = @{}) {
+    $b = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
+    $b['Data Source'] = $SqlServer
+    $b['Initial Catalog'] = $CatalogName
+    $b['Encrypt'] = $true
+    $b['TrustServerCertificate'] = $true
+    if ($SqlUser) { $b['User ID'] = $SqlUser; $b['Password'] = $SqlPassword } else { $b['Integrated Security'] = $true }
+    $conn = New-Object System.Data.SqlClient.SqlConnection $b.ConnectionString
+    try {
+      $conn.Open()
+      $cmd = $conn.CreateCommand()
+      $cmd.CommandText = $Sql
+      foreach ($k in $Params.Keys) { [void] $cmd.Parameters.AddWithValue($k, $Params[$k]) }
+      return $cmd.ExecuteScalar()
+    } finally { $conn.Dispose() }
+  }
 
-    if (-not $SqlUser) {
-      # Windows auth: the service account is what connects, so it needs a login and ownership of
-      # this database (db_owner, because EF applies migrations and creates the schema).
-      $grant = @"
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'$ServiceAccount')
-    CREATE LOGIN [$ServiceAccount] FROM WINDOWS;
-USE [$Database];
-IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'$ServiceAccount')
-    CREATE USER [$ServiceAccount] FOR LOGIN [$ServiceAccount];
-ALTER ROLE db_owner ADD MEMBER [$ServiceAccount];
-"@
-      & sqlcmd -S $SqlServer -E -C -b -Q $grant | Out-Null
-      if ($LASTEXITCODE -eq 0) { Write-Host "granted $ServiceAccount db_owner on [$Database]" }
-      else { Write-Warning "Could not grant $ServiceAccount access to [$Database] — do it in SSMS, then start the service." }
+  Write-Host "ensuring database [$Database] exists on $SqlServer ..."
+  try {
+    $exists = Invoke-Sql 'master' 'SELECT DB_ID(@db)' @{ '@db' = $Database }
+    if ($exists -is [DBNull] -or $null -eq $exists) {
+      # CREATE DATABASE takes no parameters; the name is bracket-quoted with ] doubled.
+      Invoke-Sql 'master' ("CREATE DATABASE [{0}]" -f $Database.Replace(']', ']]')) | Out-Null
+      Write-Host "created database [$Database]"
     }
-  } else {
-    Write-Warning "sqlcmd not found — create the database [$Database] and grant the service account access yourself."
+  } catch {
+    throw ("Could not reach or create [$Database] on ${SqlServer}: $($_.Exception.Message)`n" +
+           "Create it in SSMS (with a login that owns it), then re-run.")
+  }
+
+  if (-not $SqlUser) {
+    # Windows auth: the service account is what connects, so it needs a login and ownership of
+    # this database (db_owner, because EF applies migrations and creates the schema).
+    $acct = $ServiceAccount.Replace(']', ']]')
+    $grant = @"
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = @acct)
+    EXEC(N'CREATE LOGIN [$acct] FROM WINDOWS');
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = @acct)
+    EXEC(N'CREATE USER [$acct] FOR LOGIN [$acct]');
+EXEC(N'ALTER ROLE db_owner ADD MEMBER [$acct]');
+"@
+    try {
+      Invoke-Sql $Database $grant @{ '@acct' = $ServiceAccount } | Out-Null
+      Write-Host "granted $ServiceAccount db_owner on [$Database]"
+    } catch {
+      throw "Could not grant $ServiceAccount access to [$Database]: $($_.Exception.Message)"
+    }
   }
 }
 
@@ -311,16 +381,34 @@ else { Write-Host "no local database service detected — assuming the database 
 #>
 $startType = 'delayed-auto'
 
+$builtIn = $ServiceAccount -match '^(NT AUTHORITY\\|LocalSystem$|NT SERVICE\\)'
+# A real account cannot be named without its password, so it is set right after (below).
+$objArgs = if ($builtIn) { @('obj=', $ServiceAccount) } else { @() }
+
 $existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($existing) {
   Write-Host "service '$ServiceName' exists — stopping it to update." -ForegroundColor Yellow
   if ($existing.Status -ne 'Stopped') { Stop-Service $ServiceName -Force; $existing.WaitForStatus('Stopped', '00:00:30') }
-  sc.exe config $ServiceName binPath= "`"$exe`"" start= $startType obj= "$ServiceAccount" | Out-Null
+  sc.exe config $ServiceName binPath= "`"$exe`"" start= $startType @objArgs | Out-Null
 } else {
   Write-Host "creating service '$ServiceName' ..."
   # No password for the built-in accounts; a domain account needs obj=/password= supplied here.
-  sc.exe create $ServiceName binPath= "`"$exe`"" start= $startType obj= "$ServiceAccount" DisplayName= "$DisplayName" | Out-Null
+  sc.exe create $ServiceName binPath= "`"$exe`"" start= $startType @objArgs DisplayName= "$DisplayName" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "sc.exe create failed with $LASTEXITCODE" }
+}
+
+# A real account (local or domain) needs its password set on the service; the built-in ones have none.
+# Set through CIM rather than sc.exe password= so the password is not on a process command line.
+if (-not $builtIn) {
+  if (-not $ServiceAccountPassword) { $ServiceAccountPassword = Read-Host "Password for $ServiceAccount" -AsSecureString }
+  $plain = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+    [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ServiceAccountPassword))
+  try {
+    $result = Get-CimInstance Win32_Service -Filter "Name='$ServiceName'" |
+      Invoke-CimMethod -MethodName Change -Arguments @{ StartName = $ServiceAccount; StartPassword = $plain }
+    if ($result.ReturnValue -ne 0) { throw "setting the service account failed (Win32_Service.Change = $($result.ReturnValue))" }
+  } finally { $plain = $null }
+  Write-Host "service runs as $ServiceAccount"
 }
 
 # Applied on every run, re-installs included: an installation made by an earlier version of this
@@ -347,7 +435,7 @@ sc.exe failure $ServiceName reset= 86400 actions= restart/5000/restart/10000/res
 sc.exe failureflag $ServiceName 1 | Out-Null
 
 # The service account must be allowed to read the folder it runs from.
-icacls $here /grant "${ServiceAccount}:(OI)(CI)RX" /T | Out-Null
+icacls $here /grant "${AclAccount}:(OI)(CI)RX" /T | Out-Null
 
 # ── firewall + URL reservation ────────────────────────────────────────────────
 if ($previousPort -and $previousPort -ne $Port) {
@@ -364,7 +452,7 @@ if (-not $NoFirewallRule) {
   }
 }
 # Kestrel binds 0.0.0.0 as a non-administrator service, which needs a URL reservation.
-netsh http add urlacl url="http://+:$Port/" user="$ServiceAccount" 2>&1 | Out-Null
+netsh http add urlacl url="http://+:$Port/" user="$AclAccount" 2>&1 | Out-Null
 
 # ── start ─────────────────────────────────────────────────────────────────────
 Write-Host "`nstarting '$ServiceName' ..."
