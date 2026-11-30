@@ -108,6 +108,93 @@ public sealed class MultiNodeTests : IDisposable
         }
     }
 
+    // ── D: one keyring, two servers ──
+
+    [Fact]
+    public async Task A_key_wrapped_on_one_node_unwraps_on_the_other()
+    {
+        using var cert = NewCert();
+        var path = Path.Combine(_dir, "keyring.dat");
+        var app1 = new CertificateKeyringKekProvider(path, cert);
+        var app2 = new CertificateKeyringKekProvider(path, cert);
+
+        var kid = await app1.GetActiveKeyIdAsync();
+        var dek = RandomNumberGenerator.GetBytes(32);
+        var wrapped = await app1.WrapAsync(kid, dek);
+
+        Assert.Equal(dek, await app2.UnwrapAsync(kid, wrapped));
+    }
+
+    [Fact]
+    public async Task A_rotation_on_one_node_is_seen_by_the_other()
+    {
+        using var cert = NewCert();
+        var path = Path.Combine(_dir, "keyring.dat");
+        var app1 = new CertificateKeyringKekProvider(path, cert);
+        var app2 = new CertificateKeyringKekProvider(path, cert);
+        await app2.GetActiveKeyIdAsync();                      // app2 caches kek-1
+
+        var rotated = await app1.CreateKeyVersionAsync();
+        var dek = RandomNumberGenerator.GetBytes(32);
+        var wrapped = await app1.WrapAsync(rotated, dek);
+
+        Assert.Equal(dek, await app2.UnwrapAsync(rotated, wrapped));
+    }
+
+    [Fact]
+    public async Task Two_nodes_bootstrapping_at_once_end_up_with_one_keyring()
+    {
+        using var cert = NewCert();
+        var path = Path.Combine(_dir, "keyring.dat");
+        var nodes = Enumerable.Range(0, 4).Select(_ => new CertificateKeyringKekProvider(path, cert)).ToArray();
+
+        await Task.WhenAll(nodes.Select(n => n.GetActiveKeyIdAsync()));
+        var dek = RandomNumberGenerator.GetBytes(32);
+        var wrapped = await nodes[0].WrapAsync("kek-1", dek);
+        foreach (var n in nodes) Assert.Equal(dek, await n.UnwrapAsync("kek-1", wrapped));
+    }
+
+    [Fact]
+    public async Task A_keyring_sealed_with_another_certificate_is_refused_clearly()
+    {
+        using var right = NewCert();
+        using var wrong = NewCert();
+        var path = Path.Combine(_dir, "keyring.dat");
+        await new CertificateKeyringKekProvider(path, right).GetActiveKeyIdAsync();
+
+        var ex = await Assert.ThrowsAsync<CryptographicException>(
+            () => new CertificateKeyringKekProvider(path, wrong).GetActiveKeyIdAsync());
+        Assert.Contains("different certificate", ex.Message);
+    }
+
+    [Fact]
+    public void A_certificate_without_its_private_key_is_refused()
+    {
+        using var cert = NewCert();
+        using var publicOnly = X509CertificateLoader.LoadCertificate(cert.Export(X509ContentType.Cert));
+        Assert.Throws<InvalidOperationException>(() => new CertificateKeyringKekProvider(Path.Combine(_dir, "k.dat"), publicOnly));
+    }
+
+    [Fact]
+    public async Task Converting_a_dpapi_keyring_keeps_every_key_and_existing_documents_readable()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var cert = NewCert();
+        var dpapi = new DpapiKeyringKekProvider(Options.Create(new KmsOptions { KeyringPath = Path.Combine(_dir, "old.dat") }));
+        var kek1 = await dpapi.GetActiveKeyIdAsync();
+        var kek2 = await dpapi.CreateKeyVersionAsync();
+        var dek = RandomNumberGenerator.GetBytes(32);
+        var wrappedBefore = await dpapi.WrapAsync(kek1, dek);
+
+        var shared = new CertificateKeyringKekProvider(Path.Combine(_dir, "shared.dat"), cert);
+        await KeyringKekProvider.ConvertAsync(dpapi, shared);
+
+        var reopened = new CertificateKeyringKekProvider(Path.Combine(_dir, "shared.dat"), cert);
+        Assert.Equal(kek2, await reopened.GetActiveKeyIdAsync());
+        Assert.Equal(dek, await reopened.UnwrapAsync(kek1, wrappedBefore));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => KeyringKekProvider.ConvertAsync(dpapi, shared));
+    }
+
     // ── helpers ──
 
     private static IConfiguration Config(string cs) => new ConfigurationBuilder()

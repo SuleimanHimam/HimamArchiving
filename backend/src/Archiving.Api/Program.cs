@@ -12,6 +12,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
+// Maintenance command, not the service: re-seal a DPAPI keyring under the shared certificate.
+if (OperatingSystem.IsWindows() && args.Length > 0 && args[0] == KeyringConversion.Command)
+    Environment.Exit(await KeyringConversion.RunAsync(args));
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Lets the same binary run as a Windows Service (the deployment layout on Windows Server) with

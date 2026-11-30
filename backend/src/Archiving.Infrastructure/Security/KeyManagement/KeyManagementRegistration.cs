@@ -31,6 +31,10 @@ public static class KeyManagementRegistration
                 services.AddSingleton<IKekProvider, DpapiKeyringKekProvider>();
                 break;
 
+            case "certificatekeyring":
+                services.AddSingleton<IKekProvider, CertificateKeyringKekProvider>();
+                break;
+
             case "externalkms":
                 // Typed client: pooled handlers, and the KMS endpoint gets its own timeout and retry
                 // policy rather than sharing the application's default one.
@@ -46,7 +50,7 @@ public static class KeyManagementRegistration
 
             default:
                 throw new InvalidOperationException(
-                    $"Unknown Kms:Provider '{options.Provider}'. Valid values: DpapiKeyring, ExternalKms, Insecure (Development only).");
+                    $"Unknown Kms:Provider '{options.Provider}'. Valid values: DpapiKeyring, CertificateKeyring, ExternalKms, Insecure (Development only).");
         }
 
         services.AddSingleton<IKeyManagementService, EnvelopeKeyManagementService>();
