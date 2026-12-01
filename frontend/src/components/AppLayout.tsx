@@ -17,6 +17,7 @@ import AccountMenu from './AccountMenu'
 import LanguageToggle from './LanguageToggle'
 import InstallAppButton from './InstallAppButton'
 import IdleTimeout from './IdleTimeout'
+import ConnectionBanner from './ConnectionBanner'
 import BrandMark from './BrandMark'
 import ThemeToggle from './ThemeToggle'
 import GlobalDocumentSearch from './GlobalDocumentSearch'
@@ -253,6 +254,8 @@ export default function AppLayout() {
         </header>
 
         <main className="shell__main">
+          {/* Outside the keyed page: announcing a lost server never remounts what the user is editing. */}
+          <ConnectionBanner />
           <div key={location.pathname} className="page-enter">
             {/* keyed on the label version so renamed classifications repaint immediately */}
             <Outlet key={labelsVersion} />

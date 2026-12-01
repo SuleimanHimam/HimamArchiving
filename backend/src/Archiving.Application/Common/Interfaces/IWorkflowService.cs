@@ -9,6 +9,11 @@ public interface IWorkflowService
     Task<IReadOnlyList<WorkflowDefinitionListItem>> ListDefinitionsAsync(CancellationToken ct = default);
     Task<Result<WorkflowDefinitionDto>> GetDefinitionAsync(long id, CancellationToken ct = default);
     Task<Result<WorkflowDefinitionDto>> CreateDefinitionAsync(CreateWorkflowDefinitionRequest request, CancellationToken ct = default);
+    /// <summary>Replaces a route's settings and stages. Refused once any request has run on it.</summary>
+    Task<Result<WorkflowDefinitionDto>> UpdateDefinitionAsync(long id, CreateWorkflowDefinitionRequest request, CancellationToken ct = default);
+    Task<Result<WorkflowDefinitionDto>> SetDefinitionActiveAsync(long id, bool isActive, CancellationToken ct = default);
+    /// <summary>Soft delete. Refused while runs or other modules point at the route.</summary>
+    Task<Result<bool>> DeleteDefinitionAsync(long id, CancellationToken ct = default);
 
     // Instances
     Task<Result<WorkflowInstanceDto>> StartAsync(StartWorkflowRequest request, CancellationToken ct = default);

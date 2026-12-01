@@ -1281,6 +1281,82 @@
       "Reject": "Request rejected"
     }
   },
+  "conn": {
+    "lost": "Connection to the server was lost. Stay on this page: what you entered is kept, and the app reconnects on its own.",
+    "retry": "Retry"
+  },
+  "wfd": {
+    "newRoute": "New route",
+    "editRoute": "Edit route: {{name}} · version {{version}}",
+    "viewRoute": "View route: {{name}} · version {{version}}",
+    "locked": "{{count}} request(s) have run on this route, so its stages are read-only. To change them, switch it off and create a new route.",
+    "newButton": "New route",
+    "saveChanges": "Save changes",
+    "updated": "Route changes saved.",
+    "saveFailed": "Could not save the route.",
+    "actions": "Actions",
+    "runs": "Requests",
+    "open": "View and edit",
+    "activate": "Switch on",
+    "deactivate": "Switch off",
+    "delete": "Delete",
+    "confirmDelete": "Delete the route \"{{name}}\"? It is hidden from lists and kept in the record.",
+    "deleted": "Route deleted.",
+    "activated": "Route switched on.",
+    "deactivated": "Route switched off. Requests already on it finish; no new request starts on it.",
+    "actionFailed": "The action could not be completed.",
+    "triggerApproval": "From a module",
+    "triggerMail": "Internal mail",
+    "groupSystem": "From a module",
+    "groupMail": "Internal mail with classification",
+    "mailOption": "Internal mail: {{name}}",
+    "confirmDeleteStage": "Delete stage \"{{name}}\" and all its settings?",
+    "unnamedStage": "unnamed",
+    "lastStage": "The only stage of a route cannot be deleted.",
+    "quorumLabel": "Approvals needed",
+    "quorumHint": "Out of {{size}} stages in this group. Leave empty to require all.",
+    "rejectHint": "Applies when the approver presses Reject. \"Return to previous stage\" is a separate button, shown if ticked below.",
+    "firstStageReject": "First stage: there is no previous stage, so a rejection stops the route and informs the requester.",
+    "assignHint": {
+      "static": "Specified: the seat, unit or person you pick here.",
+      "deptHead": "Worked out on submit: the manager of the requester's own unit, so one route serves every unit.",
+      "hierarchy": "Worked out on submit: the manager of the unit above the requester's unit."
+    },
+    "cond": {
+      "field": "Field",
+      "operator": "Comparison",
+      "value": "Value",
+      "custom": "Custom field…",
+      "customKey": "Custom field key",
+      "hint": "Document fields exist only on routes started from a document; \"last action\" is always there.",
+      "fields": {
+        "action": "Last action",
+        "Title": "Document title",
+        "Status": "Document status",
+        "Confidentiality": "Confidentiality",
+        "DocumentTypeId": "Document type (id)"
+      },
+      "ops": {
+        "equals": "equals",
+        "notEquals": "does not equal",
+        "greaterThan": "greater than",
+        "lessThan": "less than",
+        "contains": "contains",
+        "isEmpty": "is empty"
+      }
+    },
+    "err": {
+      "stageName": "Every stage needs a name.",
+      "assignee": "Choose who is responsible for stage \"{{name}}\".",
+      "hours": "Response deadline on \"{{name}}\" must be between 1 and 8760 hours.",
+      "finals": "Only one final stage is allowed: the route ends at the first one.",
+      "quorum": "Approvals needed on \"{{name}}\" must be between 1 and {{size}} (stages in the group).",
+      "group": "Set the parallel group number on stage \"{{name}}\".",
+      "condition": "Complete the condition on stage \"{{name}}\": field, comparison and value.",
+      "firstReturn": "The first stage cannot return to a previous stage on reject.",
+      "duplicateName": "Another route already has this name."
+    }
+  },
   "workflowApproval": {
     "triggerField": "Starts when",
     "option": "Approval request from a module (personnel actions and others)",

@@ -132,8 +132,12 @@ const y = (row: number, rows: number, mid: number) => mid + (row - (rows - 1) / 
 
 /** The kind of step this is, in the two words that fit under a tile. */
 function stageKind(s: CanvasStage): { label: string; icon: React.ReactNode } {
-  if (s.conditionExpression) return { label: 'شرطية', icon: <Split size={22} /> }
-  if (s.parallelGroupId != null) return { label: 'متوازية', icon: <GitBranch size={22} /> }
+  // The chosen type wins: a conditional stage whose condition is still empty is still conditional,
+  // and must read so (the save refuses it until the condition is filled).
+  if (s.type === STAGE_TYPE.Conditional || (s.type == null && s.conditionExpression))
+    return { label: 'شرطية', icon: <Split size={22} /> }
+  if (s.type === STAGE_TYPE.Parallel || (s.type == null && s.parallelGroupId != null))
+    return { label: 'متوازية', icon: <GitBranch size={22} /> }
   if ((s.assignmentType ?? 0) !== ASSIGNMENT_TYPE.Static) return { label: 'ديناميكية', icon: <Users size={22} /> }
   if (s.assigneeType === ASSIGNEE_TYPE.OrgUnit) return { label: 'إدارة', icon: <Building2 size={22} /> }
   return { label: 'تسلسلية', icon: <UserCheck size={22} /> }

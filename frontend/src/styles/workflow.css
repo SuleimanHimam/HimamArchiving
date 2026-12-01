@@ -167,6 +167,29 @@
   text-align: start; padding: .45rem .6rem; border-block-end: 1px solid var(--color-border);
 }
 .wfd__table th { color: var(--color-muted-foreground); font-weight: 600; }
+.wfd__row { cursor: pointer; }
+.wfd__row:hover td { background: var(--color-accent); }
+.wfd__row.is-open td { background: color-mix(in srgb, var(--color-primary) 8%, var(--color-background)); }
+.wfd__link {
+  background: none; border: 0; padding: 0; font: inherit; color: var(--color-primary);
+  cursor: pointer; text-align: start;
+}
+.wfd__link:hover { text-decoration: underline; }
+.wfd__rowactions { white-space: nowrap; display: flex; gap: .3rem; }
+/* A refused action must look refused: a used route's delete, a locked route's save. */
+.wfd__rowactions .btn:disabled,
+.wfd__foot .btn:disabled,
+.page__headactions .btn:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+
+/* A route with history: shown, not edited. The fieldset greys every control at once. */
+.wfd__lockset { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.wfd__lockset:disabled { opacity: .75; }
+.wfd__locked {
+  margin: 0 0 .8rem; padding: .55rem .8rem; border-radius: var(--radius, 8px); font-size: .84rem;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-background));
+}
+.wfd__cond { margin-block-start: .8rem; }
 
 .wfd__grid {
   display: grid;

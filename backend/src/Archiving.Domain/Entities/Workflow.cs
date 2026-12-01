@@ -4,7 +4,9 @@ using Archiving.Domain.Enums;
 namespace Archiving.Domain.Entities;
 
 /// <summary>A reusable, admin-defined multi-stage route (the heart of the system).</summary>
-public class WorkflowDefinition : BaseEntity
+/// <remarks>Soft-deleted only, and only while no run and no module points at it; see
+/// <c>WorkflowService.DeleteDefinitionAsync</c>.</remarks>
+public class WorkflowDefinition : SoftDeleteEntity
 {
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }

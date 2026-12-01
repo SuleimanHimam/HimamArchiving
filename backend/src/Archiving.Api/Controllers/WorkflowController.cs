@@ -42,6 +42,30 @@ public sealed class WorkflowController(IWorkflowService service) : ControllerBas
             : BadRequest(new { error = r.Error });
     }
 
+    [HttpPut("definitions/{id:long}")]
+    [HasPermission("Workflow.Edit")]
+    public async Task<IActionResult> UpdateDefinition(long id, [FromBody] CreateWorkflowDefinitionRequest req, CancellationToken ct)
+    {
+        var r = await service.UpdateDefinitionAsync(id, req, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
+    [HttpPut("definitions/{id:long}/active")]
+    [HasPermission("Workflow.Edit")]
+    public async Task<IActionResult> SetDefinitionActive(long id, [FromBody] SetWorkflowActiveRequest req, CancellationToken ct)
+    {
+        var r = await service.SetDefinitionActiveAsync(id, req.IsActive, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
+    [HttpDelete("definitions/{id:long}")]
+    [HasPermission("Workflow.Edit")]
+    public async Task<IActionResult> DeleteDefinition(long id, CancellationToken ct)
+    {
+        var r = await service.DeleteDefinitionAsync(id, ct);
+        return r.Succeeded ? NoContent() : BadRequest(new { error = r.Error });
+    }
+
     // ---- Instances ----
 
     [HttpPost("instances")]

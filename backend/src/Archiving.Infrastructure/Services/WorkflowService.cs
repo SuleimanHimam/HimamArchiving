@@ -48,78 +48,166 @@ public sealed class WorkflowService(
     // ---- Definitions ----
 
     public async Task<IReadOnlyList<WorkflowDefinitionListItem>> ListDefinitionsAsync(CancellationToken ct = default) =>
-        await db.WorkflowDefinitions.OrderBy(d => d.Name)
+        await db.WorkflowDefinitions.Where(d => !d.IsDeleted).OrderBy(d => d.Name)
             .Select(d => new WorkflowDefinitionListItem(
                 d.Id, d.Name, d.TriggerModule, d.Version, d.IsActive, d.Stages.Count,
                 d.MailCategoryId,
-                db.MailCategories.Where(c => c.Id == d.MailCategoryId).Select(c => c.Name).FirstOrDefault()))
+                db.MailCategories.Where(c => c.Id == d.MailCategoryId).Select(c => c.Name).FirstOrDefault(),
+                db.WorkflowInstances.Count(i => i.WorkflowDefinitionId == d.Id)))
             .ToListAsync(ct);
 
     public async Task<Result<WorkflowDefinitionDto>> GetDefinitionAsync(long id, CancellationToken ct = default)
     {
         var def = await db.WorkflowDefinitions.Include(d => d.Stages)
-            .FirstOrDefaultAsync(d => d.Id == id, ct);
-        return def is null
-            ? Result<WorkflowDefinitionDto>.Fail("تعريف سير العمل غير موجود")
-            : Result<WorkflowDefinitionDto>.Ok(ToDefinitionDto(def));
+            .FirstOrDefaultAsync(d => d.Id == id && !d.IsDeleted, ct);
+        if (def is null) return Result<WorkflowDefinitionDto>.Fail("تعريف سير العمل غير موجود");
+        return Result<WorkflowDefinitionDto>.Ok(ToDefinitionDto(def, await RunCountAsync(id, ct)));
     }
 
     public async Task<Result<WorkflowDefinitionDto>> CreateDefinitionAsync(CreateWorkflowDefinitionRequest r, CancellationToken ct = default)
     {
-        if (r.Stages is null || r.Stages.Count == 0)
-            return Result<WorkflowDefinitionDto>.Fail("يجب تعريف مرحلة واحدة على الأقل");
+        if (await CheckDefinitionAsync(r, null, ct) is { } error) return Result<WorkflowDefinitionDto>.Fail(error);
+
+        var def = new WorkflowDefinition();
+        ApplyDefinition(def, r);
+        def.IsActive = r.IsActive;
+
+        db.WorkflowDefinitions.Add(def);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Created", "WorkflowDefinition", def.Id, def.Name, ct: ct);
+        return Result<WorkflowDefinitionDto>.Ok(ToDefinitionDto(def));
+    }
+
+    public async Task<Result<WorkflowDefinitionDto>> UpdateDefinitionAsync(long id, CreateWorkflowDefinitionRequest r, CancellationToken ct = default)
+    {
+        var def = await db.WorkflowDefinitions.Include(d => d.Stages)
+            .FirstOrDefaultAsync(d => d.Id == id && !d.IsDeleted, ct);
+        if (def is null) return Result<WorkflowDefinitionDto>.Fail("تعريف سير العمل غير موجود");
+
+        // Open tasks and the routing history reference these stages by id; rewriting them would
+        // change what a request already in flight, or already decided, was routed through.
+        var runs = await RunCountAsync(id, ct);
+        if (runs > 0)
+            return Result<WorkflowDefinitionDto>.Fail(
+                $"لا يمكن تعديل مراحل مسار مرّ عليه {runs} طلب. أوقفه وأنشئ مسارًا جديدًا بالتعديلات.");
+
+        if (await CheckDefinitionAsync(r, id, ct) is { } error) return Result<WorkflowDefinitionDto>.Fail(error);
+
+        var before = $"{def.Name} v{def.Version}, {def.Stages.Count} stages";
+        db.WorkflowStages.RemoveRange(def.Stages);
+        def.Stages.Clear();
+        ApplyDefinition(def, r);
+        def.Version += 1;
+
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Updated", "WorkflowDefinition", def.Id, def.Name,
+            oldValues: before, newValues: $"{def.Name} v{def.Version}, {def.Stages.Count} stages", ct: ct);
+        return Result<WorkflowDefinitionDto>.Ok(ToDefinitionDto(def));
+    }
+
+    public async Task<Result<WorkflowDefinitionDto>> SetDefinitionActiveAsync(long id, bool isActive, CancellationToken ct = default)
+    {
+        var def = await db.WorkflowDefinitions.Include(d => d.Stages)
+            .FirstOrDefaultAsync(d => d.Id == id && !d.IsDeleted, ct);
+        if (def is null) return Result<WorkflowDefinitionDto>.Fail("تعريف سير العمل غير موجود");
+        if (def.IsActive != isActive)
+        {
+            // Requests already on the route finish on it; only new ones stop starting.
+            def.IsActive = isActive;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync(isActive ? "Activated" : "Deactivated", "WorkflowDefinition", def.Id, def.Name, ct: ct);
+        }
+        return Result<WorkflowDefinitionDto>.Ok(ToDefinitionDto(def, await RunCountAsync(id, ct)));
+    }
+
+    public async Task<Result<bool>> DeleteDefinitionAsync(long id, CancellationToken ct = default)
+    {
+        var def = await db.WorkflowDefinitions.FirstOrDefaultAsync(d => d.Id == id && !d.IsDeleted, ct);
+        if (def is null) return Result<bool>.Fail("تعريف سير العمل غير موجود");
+
+        var runs = await RunCountAsync(id, ct);
+        if (runs > 0)
+            return Result<bool>.Fail($"مرّ على هذا المسار {runs} طلب، فيبقى للسجل. أوقفه بدل حذفه.");
+
+        // Read-only look at the modules that bind a route by id: deleting it would leave them
+        // pointing at nothing, and their requests would fail at submit.
+        var linkedTo = new List<string>();
+        if (await db.PersonnelActionTypes.AnyAsync(x => x.WorkflowDefinitionId == id && !x.IsDeleted, ct)) linkedTo.Add("أنواع الحركات الإدارية");
+        if (await db.LeaveTypes.AnyAsync(x => x.WorkflowDefinitionId == id && !x.IsDeleted, ct)) linkedTo.Add("أنواع الإجازات");
+        if (await db.DocumentTypes.AnyAsync(x => x.DefaultWorkflowDefinitionId == id, ct)) linkedTo.Add("أنواع الوثائق");
+        if (linkedTo.Count > 0)
+            return Result<bool>.Fail($"المسار مربوط بـ: {string.Join("، ", linkedTo)}. افصله عنها أولًا أو أوقفه.");
+
+        def.IsDeleted = true;
+        def.DeletedAt = DateTime.UtcNow;
+        def.DeletedBy = currentUser.UserId;
+        def.IsActive = false;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Deleted", "WorkflowDefinition", def.Id, def.Name, ct: ct);
+        return Result<bool>.Ok(true);
+    }
+
+    private Task<int> RunCountAsync(long definitionId, CancellationToken ct) =>
+        db.WorkflowInstances.CountAsync(i => i.WorkflowDefinitionId == definitionId, ct);
+
+    /// <summary>Structure first (<see cref="WorkflowDefinitionRules"/>), then what needs the database.</summary>
+    private async Task<string?> CheckDefinitionAsync(CreateWorkflowDefinitionRequest r, long? selfId, CancellationToken ct)
+    {
+        if (WorkflowDefinitionRules.Validate(r) is { } error) return error;
 
         // A mail-triggered route with no تصنيف can never fire: nothing about a composed message
         // would ever select it. Refused at creation rather than left to be discovered later as a
         // route that silently never runs.
         if (r.TriggerModule == InternalMailEntityType && r.MailCategoryId is null)
-            return Result<WorkflowDefinitionDto>.Fail("اختر تصنيف البريد الذي يُشغّل المسار");
+            return "اختر تصنيف البريد الذي يُشغّل المسار";
 
-        var def = new WorkflowDefinition
-        {
-            Name = r.Name,
-            Description = r.Description,
-            TriggerModule = r.TriggerModule,
-            DocumentTypeId = r.DocumentTypeId,
-            MailCategoryId = r.MailCategoryId,
-            IsActive = r.IsActive,
-        };
+        // Two routes with one name are indistinguishable wherever a route is picked from a list
+        // (HR action types, leave types).
+        var name = r.Name.Trim();
+        var other = selfId ?? 0;
+        if (await db.WorkflowDefinitions.AnyAsync(d => !d.IsDeleted && d.Id != other && d.Name == name, ct))
+            return $"يوجد مسار آخر باسم «{name}». اختر اسمًا مختلفًا.";
+        return null;
+    }
+
+    private static void ApplyDefinition(WorkflowDefinition def, CreateWorkflowDefinitionRequest r)
+    {
+        def.Name = r.Name.Trim();
+        def.Description = string.IsNullOrWhiteSpace(r.Description) ? null : r.Description.Trim();
+        def.TriggerModule = r.TriggerModule;
+        def.DocumentTypeId = r.DocumentTypeId;
+        def.MailCategoryId = r.MailCategoryId;
         foreach (var s in r.Stages.OrderBy(s => s.Order))
         {
             def.Stages.Add(new WorkflowStage
             {
-                Name = s.Name,
+                Name = s.Name.Trim(),
                 Order = s.Order,
                 AssigneeType = s.AssigneeType,
                 AssigneePositionId = s.AssigneePositionId,
                 AssigneeOrgUnitId = s.AssigneeOrgUnitId,
                 AssigneeUserId = s.AssigneeUserId,
-                ResponseHours = s.ResponseHours <= 0 ? 24 : s.ResponseHours,
+                ResponseHours = s.ResponseHours,
                 EscalateAfterHours = s.EscalateAfterHours,
                 EscalateToPositionId = s.EscalateToPositionId,
                 AllowedActions = s.AllowedActions == WorkflowActionType.None
                     ? WorkflowActionType.Approve | WorkflowActionType.Reject | WorkflowActionType.Forward | WorkflowActionType.Comment
                     : s.AllowedActions,
                 IsFinal = s.IsFinal,
-                // Phase 7 routing
+                // Phase 7 routing: only the field the stage's type gives meaning to is kept.
                 Type = s.Type,
-                ConditionExpression = s.ConditionExpression,
-                ParallelGroupId = s.ParallelGroupId,
+                ConditionExpression = s.Type == StageType.Conditional ? s.ConditionExpression : null,
+                ParallelGroupId = s.Type == StageType.Parallel ? s.ParallelGroupId : null,
                 RequiresAllParallelComplete = s.RequiresAllParallelComplete,
                 AssignmentType = s.AssignmentType,
                 AssignmentExpression = s.AssignmentExpression,
                 RequiresCorrespondence = s.RequiresCorrespondence,
                 RejectBehavior = s.RejectBehavior,
                 ReturnResume = s.ReturnResume,
-                MinimumApprovals = s.MinimumApprovals,
+                MinimumApprovals = s.Type == StageType.Parallel ? s.MinimumApprovals : null,
                 Color = NormalizeColor(s.Color),
             });
         }
-
-        db.WorkflowDefinitions.Add(def);
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("Created", "WorkflowDefinition", def.Id, def.Name, ct: ct);
-        return Result<WorkflowDefinitionDto>.Ok(ToDefinitionDto(def));
     }
 
     // ---- Instances ----
@@ -952,7 +1040,7 @@ public sealed class WorkflowService(
             : Result<WorkflowInstanceDto>.Ok(ToInstanceDto(instance));
     }
 
-    private static WorkflowDefinitionDto ToDefinitionDto(WorkflowDefinition d) => new(
+    private static WorkflowDefinitionDto ToDefinitionDto(WorkflowDefinition d, int runCount = 0) => new(
         d.Id, d.Name, d.Description, d.TriggerModule, d.DocumentTypeId, d.MailCategoryId, d.Version, d.IsActive,
         d.Stages.OrderBy(s => s.Order).Select(s => new WorkflowStageDto(
             s.Id, s.Name, s.Order, s.AssigneeType.ToString(), s.AssigneePositionId, s.AssigneeOrgUnitId,
@@ -960,7 +1048,8 @@ public sealed class WorkflowService(
             s.AllowedActions.ToString(), s.IsFinal,
             s.Type.ToString(), s.ConditionExpression, s.ParallelGroupId, s.RequiresAllParallelComplete,
             s.AssignmentType.ToString(), s.AssignmentExpression, s.RequiresCorrespondence,
-            s.RejectBehavior.ToString(), s.ReturnResume.ToString(), s.MinimumApprovals, s.Color)).ToList());
+            s.RejectBehavior.ToString(), s.ReturnResume.ToString(), s.MinimumApprovals, s.Color)).ToList(),
+        runCount);
 
     /// <summary>Keeps the column a palette key: anything longer, or with a character no key can
     /// contain, is dropped back to the default tile rather than stored and rendered as nothing.</summary>

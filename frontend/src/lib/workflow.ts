@@ -94,6 +94,8 @@ export interface WorkflowDefinitionListItem {
   stageCount: number
   mailCategoryId: number | null
   mailCategoryName: string | null
+  /** Requests that have run on this route; above zero its stages are frozen. */
+  runCount: number
 }
 
 export interface WorkflowStageDto {
@@ -133,6 +135,7 @@ export interface WorkflowDefinitionDto {
   version: number
   isActive: boolean
   stages: WorkflowStageDto[]
+  runCount: number
 }
 
 /** Numeric enum values as the API expects them on create. */
@@ -143,6 +146,37 @@ export const ASSIGNMENT_TYPE = {
 } as const
 export const REJECT_BEHAVIOR = { StopAndReturnToRequester: 0, ReturnToPreviousStage: 1 } as const
 export const RETURN_RESUME = { ResumeAtSameStage: 0, RestartFromStart: 1 } as const
+
+/** Operators the server's condition evaluator understands (WorkflowConditionEvaluator). */
+export const CONDITION_OPERATORS = ['equals', 'notEquals', 'greaterThan', 'lessThan', 'contains', 'isEmpty'] as const
+export type ConditionOperator = (typeof CONDITION_OPERATORS)[number]
+
+/** Values a condition can test, as the engine builds them for a run. Document fields exist only on
+ *  runs started from a document; `action` (the last action taken) exists on every run. */
+export const CONDITION_FIELDS = ['action', 'Title', 'Status', 'Confidentiality', 'DocumentTypeId'] as const
+
+export interface StageCondition { field: string; operator: ConditionOperator | ''; value: string }
+
+export function parseCondition(expression: string | null | undefined): StageCondition {
+  if (!expression) return { field: '', operator: '', value: '' }
+  try {
+    const o = JSON.parse(expression) as { field?: unknown; operator?: unknown; value?: unknown }
+    const op = CONDITION_OPERATORS.find((x) => x.toLowerCase() === String(o.operator ?? '').toLowerCase()) ?? ''
+    return { field: String(o.field ?? ''), operator: op, value: o.value == null ? '' : String(o.value) }
+  } catch {
+    return { field: '', operator: '', value: '' }
+  }
+}
+
+/** Numbers stay numbers so greaterThan/lessThan compare numerically on the server. */
+export function serializeCondition(c: StageCondition): string | null {
+  if (!c.field && !c.operator && !c.value) return null
+  const value = c.operator === 'isEmpty' ? undefined
+    : c.value.trim() !== '' && !Number.isNaN(Number(c.value)) ? Number(c.value) : c.value
+  return JSON.stringify(value === undefined
+    ? { field: c.field, operator: c.operator }
+    : { field: c.field, operator: c.operator, value })
+}
 
 export interface CreateStageRequest {
   name: string
@@ -184,6 +218,11 @@ export const workflow = {
   definition: (id: number) => api.get<WorkflowDefinitionDto>(`/workflow/definitions/${id}`).then((r) => r.data),
   createDefinition: (body: CreateDefinitionRequest) =>
     api.post<WorkflowDefinitionDto>('/workflow/definitions', body).then((r) => r.data),
+  updateDefinition: (id: number, body: CreateDefinitionRequest) =>
+    api.put<WorkflowDefinitionDto>(`/workflow/definitions/${id}`, body).then((r) => r.data),
+  setDefinitionActive: (id: number, isActive: boolean) =>
+    api.put<WorkflowDefinitionDto>(`/workflow/definitions/${id}/active`, { isActive }).then((r) => r.data),
+  deleteDefinition: (id: number) => api.delete(`/workflow/definitions/${id}`).then(() => undefined),
 
   // Runs
   instance: (id: number) => api.get(`/workflow/instances/${id}`).then((r) => r.data),
