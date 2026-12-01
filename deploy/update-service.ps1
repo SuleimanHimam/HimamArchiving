@@ -69,7 +69,7 @@ if (-not (Test-Path $settingsPath)) {
 
 # The port this install actually runs on, for the health check at the end.
 $port = 7070
-$settings = Get-Content $settingsPath -Raw | ConvertFrom-Json
+$settings = Get-Content $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($settings.Urls -match ':(\d+)') { $port = [int]$Matches[1] }
 
 Write-Host ""

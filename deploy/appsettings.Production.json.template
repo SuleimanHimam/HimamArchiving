@@ -1,8 +1,9 @@
 {
   "//": "Template. install-service.ps1 copies this to appsettings.Production.json, fills in the connection string, and generates the two secrets. Edit that file — not this one — afterwards.",
 
-  "//Urls": "HTTPS is mandatory: access tokens, session cookies and decrypted documents all cross this channel. Bind a real certificate here, or terminate TLS at IIS and bind this to loopback only (Setup-IIS does that for you). A 0.0.0.0 HTTP binding puts plaintext documents on the wire.",
+  "//Urls": "Set by install-service.ps1 (-Port). Plain HTTP is only acceptable where TLS ends at a device in front of this server (the data centre's WAF/load balancer) on a network users cannot reach directly; otherwise bind a real certificate in the Kestrel section, or terminate TLS at IIS (Setup-IIS).",
   "Urls": "https://0.0.0.0:7443",
+  "//Kestrel": "Removed by the installer while Subject is still the CHANGE_ME placeholder: an HTTPS endpoint with no certificate stops the service from starting.",
 
   "Kestrel": {
     "Endpoints": {
@@ -25,7 +26,7 @@
   },
 
   "ConnectionStrings": {
-    "Default": "Server=.;Database=Archiving;Integrated Security=true;TrustServerCertificate=true;MultipleActiveResultSets=true;"
+    "Default": "Server=.;Database=Archiving;Integrated Security=true;Encrypt=true;TrustServerCertificate=true;MultipleActiveResultSets=true;"
   },
 
   "Jwt": {
@@ -47,10 +48,12 @@
 
   "Kms": {
     "//": "Key management. There is no unencrypted path: if this section cannot produce a working KEK the service refuses to start rather than archive anything in the clear. Storage:EncryptionKey is gone — a single master key in a config file was the finding this replaces.",
-    "//Provider": "DpapiKeyring (Windows, machine-bound keyring file) | ExternalKms (Vault/HSM — prefer this where the archive host itself is in the threat model) | Insecure (Development only; refused elsewhere).",
+    "//Provider": "DpapiKeyring (Windows, machine-bound keyring file; one server only) | CertificateKeyring (keyring sealed with an RSA certificate installed on every application server; required for two servers behind a load balancer) | ExternalKms (Vault/HSM — prefer this where the archive host itself is in the threat model) | Insecure (Development only; refused elsewhere).",
     "Provider": "DpapiKeyring",
     "//KeyringPath": "Keep this OFF the object-store volume and out of the web root. Whoever holds both this file and the storage folder holds the plaintext, so they must never share a backup tape.",
     "KeyringPath": "C:\\ArchivingData\\keys\\keyring.dat",
+    "//CertificateThumbprint": "CertificateKeyring only: thumbprint of the certificate in the LocalMachine My store. Same certificate on every node; KeyringPath then points at the shared folder.",
+    "CertificateThumbprint": "",
     "//Endpoint": "ExternalKms only, e.g. https://vault.internal:8200/v1/transit — must be HTTPS.",
     "Endpoint": "",
     "KeyName": "",
@@ -71,12 +74,23 @@
     "RecheckInterval": "00:05:00"
   },
 
-  // Optional. Set it only when the SPA is not served from this same origin (a split deployment,
-  // or a proxy this server cannot see through): it is the address the QR printed on a document
-  // points at. Left empty, the address of the incoming request is used, which is correct for the
-  // packaged single-origin install.
   "App": {
+    "//PublicBaseUrl": "Optional. Set it only when the SPA is not served from this same origin (a split deployment, or a proxy this server cannot see through): it is the address the QR printed on a document points at. Left empty, the address of the incoming request is used.",
     "PublicBaseUrl": ""
+  },
+
+  "ForwardedHeaders": {
+    "//": "The WAF/load balancer in front of the application servers. Only these sources may set X-Forwarded-For/Proto; without an entry the audit log records the balancer's address for every user. Addresses in KnownProxies, CIDR ranges in KnownNetworks. Empty = no proxy trusted.",
+    "KnownProxies": [],
+    "KnownNetworks": []
+  },
+
+  "Cluster": {
+    "//": "Two application servers on one database. StartupLockMinutes: how long a node waits for the other to finish migrating. DrainSeconds: on stop, /health answers 503 this long before connections close, so the balancer moves traffic away first. Creating DrainFile beside the executable drains the node by hand ahead of an update.",
+    "StartupLockMinutes": 10,
+    "DrainSeconds": 10,
+    "ShutdownSeconds": 30,
+    "DrainFile": "drain.flag"
   },
   "Downloads": {
     "//": "The scan agent staff install on their own PCs, served by the API at /api/downloads/scan-agent. Set by the installer to the copy inside this folder.",

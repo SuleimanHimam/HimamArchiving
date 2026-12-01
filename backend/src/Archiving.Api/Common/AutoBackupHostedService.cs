@@ -8,6 +8,7 @@ namespace Archiving.Api.Common;
 /// folder once the configured interval has elapsed since the last successful/attempted run.</summary>
 public sealed class AutoBackupHostedService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<AutoBackupHostedService> logger) : BackgroundService
 {
@@ -18,7 +19,7 @@ public sealed class AutoBackupHostedService(
         using var timer = new PeriodicTimer(PollInterval);
         do
         {
-            try { await RunIfDueAsync(stoppingToken); }
+            try { if (await lease.HoldAsync("auto-backup", stoppingToken)) await RunIfDueAsync(stoppingToken); }
             catch (Exception ex) { logger.LogError(ex, "Auto-backup check failed"); }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));

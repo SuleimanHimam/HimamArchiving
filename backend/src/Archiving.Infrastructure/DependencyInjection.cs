@@ -158,7 +158,9 @@ public static class DependencyInjection
         services.AddScoped<ILetterheadService, Services.LetterheadService>();
         services.AddScoped<Services.LetterheadMigrator>();
 
-        // Background jobs
+        // Background jobs. Each one runs on a single node at a time (SQL lease), so two application
+        // servers behind the load balancer do not both send the same notifications or webhooks.
+        services.AddSingleton<Cluster.IJobLease, Cluster.SqlJobLease>();
         services.AddHostedService<Services.EscalationBackgroundService>();
         services.AddHostedService<Services.RetentionDispositionBackgroundService>();
         services.AddHostedService<Services.DelegationExpiryBackgroundService>();

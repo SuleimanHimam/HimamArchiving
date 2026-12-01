@@ -13,6 +13,7 @@ namespace Archiving.Infrastructure.Services;
 /// </summary>
 public sealed class TextExtractionBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IConfiguration config,
     ILogger<TextExtractionBackgroundService> logger) : BackgroundService
 {
@@ -28,6 +29,8 @@ public sealed class TextExtractionBackgroundService(
         while (!stoppingToken.IsCancellationRequested)
         {
             var processed = 0;
+            // Another node holds the job: idle, then ask again in case it went away.
+            if (await lease.HoldAsync("text-extraction", stoppingToken))
             try
             {
                 using var scope = scopeFactory.CreateScope();

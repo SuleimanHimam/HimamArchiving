@@ -20,6 +20,7 @@ namespace Archiving.Infrastructure.Security.KeyManagement;
 /// </summary>
 public sealed class KeyRotationBackgroundService(
     IServiceScopeFactory scopeFactory,
+    Archiving.Infrastructure.Cluster.IJobLease lease,
     IOptions<KmsOptions> options,
     ILogger<KeyRotationBackgroundService> logger) : BackgroundService
 {
@@ -39,7 +40,7 @@ public sealed class KeyRotationBackgroundService(
         using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
         do
         {
-            try { await SweepAsync(intervalDays, stoppingToken).ConfigureAwait(false); }
+            try { if (await lease.HoldAsync("kek-rotation", stoppingToken).ConfigureAwait(false)) await SweepAsync(intervalDays, stoppingToken).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { logger.LogError(ex, "KEK rotation sweep failed"); }
         }
