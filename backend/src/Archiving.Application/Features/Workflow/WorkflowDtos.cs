@@ -41,11 +41,17 @@ public sealed record WorkflowDefinitionDto(
     long? MailCategoryId,
     int Version,
     bool IsActive,
-    IReadOnlyList<WorkflowStageDto> Stages);
+    IReadOnlyList<WorkflowStageDto> Stages,
+    /// <summary>How many requests have run on this route. Above zero the stages are frozen: open
+    /// tasks and their history point at them.</summary>
+    int RunCount = 0);
 
 public sealed record WorkflowDefinitionListItem(
     long Id, string Name, string TriggerModule, int Version, bool IsActive, int StageCount,
-    long? MailCategoryId = null, string? MailCategoryName = null);
+    long? MailCategoryId = null, string? MailCategoryName = null, int RunCount = 0);
+
+/// <summary>Turns a route on or off without touching its stages.</summary>
+public sealed record SetWorkflowActiveRequest(bool IsActive);
 
 public sealed record CreateWorkflowStageRequest(
     string Name,

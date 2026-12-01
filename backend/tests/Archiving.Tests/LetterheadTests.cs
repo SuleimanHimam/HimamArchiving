@@ -400,6 +400,15 @@ internal sealed class NoopWorkflowService : IWorkflowService
     public Task<Archiving.Application.Common.Models.Result<Archiving.Application.Features.Workflow.WorkflowDefinitionDto>> CreateDefinitionAsync(Archiving.Application.Features.Workflow.CreateWorkflowDefinitionRequest request, CancellationToken ct = default)
         => throw new NotSupportedException();
 
+    public Task<Archiving.Application.Common.Models.Result<Archiving.Application.Features.Workflow.WorkflowDefinitionDto>> UpdateDefinitionAsync(long id, Archiving.Application.Features.Workflow.CreateWorkflowDefinitionRequest request, CancellationToken ct = default)
+        => throw new NotSupportedException();
+
+    public Task<Archiving.Application.Common.Models.Result<Archiving.Application.Features.Workflow.WorkflowDefinitionDto>> SetDefinitionActiveAsync(long id, bool isActive, CancellationToken ct = default)
+        => throw new NotSupportedException();
+
+    public Task<Archiving.Application.Common.Models.Result<bool>> DeleteDefinitionAsync(long id, CancellationToken ct = default)
+        => throw new NotSupportedException();
+
     public Task<Archiving.Application.Common.Models.Result<Archiving.Application.Features.Workflow.WorkflowInstanceDto>> StartAsync(Archiving.Application.Features.Workflow.StartWorkflowRequest request, CancellationToken ct = default)
         => throw new NotSupportedException();
 
