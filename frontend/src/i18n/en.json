@@ -1278,8 +1278,11 @@
     "done": {
       "Approve": "Request approved",
       "RequestChanges": "Request returned to the requester",
-      "Reject": "Request rejected"
-    }
+      "Reject": "Request rejected",
+      "Return": "Returned to the previous step"
+    },
+    "Return": "Return to previous step",
+    "reasonRequired": "A reason is required"
   },
   "conn": {
     "lost": "Connection to the server was lost. Stay on this page: what you entered is kept, and the app reconnects on its own.",
@@ -2140,6 +2143,19 @@
       "quotasHelp": "A monthly consumable quota per department: one automatic request a month needing approval only.",
       "monthlyQty": "Monthly quantity",
       "confirmRemoveQuota": "Remove the quota?"
+    }
+  },
+  "hrProgress": {
+    "title": "Approval path",
+    "waiting": "Waiting on",
+    "since": "since {{date}}",
+    "none": "Not sent for approval yet",
+    "loading": "Loading…",
+    "steps": {
+      "Approved": "approved",
+      "Rejected": "rejected",
+      "ChangesRequested": "returned for changes",
+      "Returned": "returned to the previous step"
     }
   }
 }

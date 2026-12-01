@@ -33,6 +33,9 @@ export interface PromptOptions {
   ltr?: boolean;
   /** Optional input: saving an empty value resolves "" instead of null (null stays "cancelled"). */
   allowEmpty?: boolean;
+  /** Mandatory input: an empty save keeps the dialog open and shows this message under the field,
+   *  instead of closing as if cancelled (a required reject reason must not fail silently). */
+  required?: string;
 }
 
 export interface ChooseOption {
@@ -59,7 +62,7 @@ const Ctx = createContext<ConfirmApi | null>(null);
 
 type State =
   | { kind: "confirm"; opts: ConfirmOptions }
-  | { kind: "prompt"; opts: PromptOptions; value: string }
+  | { kind: "prompt"; opts: PromptOptions; value: string; error?: string }
   | { kind: "choose"; opts: ChooseOptions }
   | null;
 
@@ -94,7 +97,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     }), []);
 
   const onConfirm = () => {
-    if (state?.kind === "prompt") settle(state.value.trim() === "" && !state.opts.allowEmpty ? null : state.value);
+    if (state?.kind === "prompt") {
+      const empty = state.value.trim() === "";
+      if (empty && state.opts.required) { setState({ ...state, error: state.opts.required }); return; }
+      settle(empty && !state.opts.allowEmpty ? null : state.value);
+    }
     else settle(true);
   };
   const onCancel = () => settle(state?.kind === "prompt" || state?.kind === "choose" ? null : false);
@@ -126,9 +133,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
                   dir={state.opts.ltr ? "ltr" : undefined}
                   value={state.value}
                   placeholder={state.opts.placeholder}
-                  onChange={(e) => setState((s) => (s && s.kind === "prompt" ? { ...s, value: e.target.value } : s))}
+                  aria-invalid={state.error ? true : undefined}
+                  onChange={(e) => setState((s) => (s && s.kind === "prompt" ? { ...s, value: e.target.value, error: undefined } : s))}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onConfirm(); } }}
                 />
+                {state.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
               </div>
             )}
 
