@@ -41,7 +41,9 @@ export default function PersonnelActionsPage() {
   })
 
   const formOpen = canCreate && (editing !== null || newEffect !== null)
-  const closeForm = () => { setEditing(null); if (newEffect) setParams({}) }
+  // `?new=` carries an empty value for the generic "new" button, so test for presence, not truthiness:
+  // a falsy check left the form open and filled after saving (QA H03), inviting a duplicate.
+  const closeForm = () => { setEditing(null); if (newEffect !== null) setParams({}) }
   const refresh = () => qc.invalidateQueries({ queryKey: ['hr', 'actions'] })
 
   async function act(a: PersonnelActionDto, kind: 'submit' | 'cancel') {
@@ -121,6 +123,7 @@ export default function PersonnelActionsPage() {
                         {a.beforeJson && <DetailField label={t('hr.actions.before')}><code dir="ltr">{a.beforeJson}</code></DetailField>}
                         {a.afterJson && <DetailField label={t('hr.actions.after')}><code dir="ltr">{a.afterJson}</code></DetailField>}
                       </DetailFields>
+                      {open && a.status !== 'Draft' && <ApprovalTrail actionId={a.id} />}
                     </ExpandedRow>
                   </Fragment>
                 )
@@ -137,6 +140,41 @@ export default function PersonnelActionsPage() {
         )}
       </section>
     </div>
+  )
+}
+
+/** Who holds the action's approval now, and who decided each level, when and why (QA H02/H03). */
+function ApprovalTrail({ actionId }: { actionId: number }) {
+  const { t } = useTranslation()
+  const { data, isLoading } = useQuery({
+    queryKey: ['hr', 'actions', actionId, 'progress'],
+    queryFn: () => hrApi.actionProgress(actionId),
+  })
+  if (isLoading) return <p className="muted">{t('hrProgress.loading')}</p>
+  if (!data || data.status === 'NotSubmitted') return null
+  return (
+    <DetailFields>
+      {data.waitingStage && (
+        <DetailField label={t('hrProgress.waiting')} wide>
+          <strong>{data.waitingStage}</strong>
+          {data.waitingWith && <> · {data.waitingWith}</>}
+          {data.waitingSince && <span className="muted"> · {t('hrProgress.since', { date: day(data.waitingSince) })}</span>}
+        </DetailField>
+      )}
+      {data.steps.length > 0 && (
+        <DetailField label={t('hrProgress.title')} wide>
+          <ol style={{ margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '.35rem' }}>
+            {data.steps.map((s, i) => (
+              <li key={i}>
+                <strong>{s.stageName}</strong>: {s.actorName ?? '—'} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
+                <span className="muted"> · {day(s.at)}</span>
+                {s.note && <div className="muted">{s.note}</div>}
+              </li>
+            ))}
+          </ol>
+        </DetailField>
+      )}
+    </DetailFields>
   )
 }
 

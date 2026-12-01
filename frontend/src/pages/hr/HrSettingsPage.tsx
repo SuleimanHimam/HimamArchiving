@@ -111,7 +111,8 @@ function ActionTypes() {
           <LabeledSelect label={t('hr.settings.workflow')} value={f.workflowDefinitionId ?? ''}
             onChange={(e) => setF((x) => ({ ...x, workflowDefinitionId: e.target.value ? Number(e.target.value) : null }))}>
             <option value="">{t('hr.actions.noPath')}</option>
-            {workflows.filter((w) => w.isActive).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            {/* Approval routes only (as leave types and supply already do): a mail-triggered route never runs for an HR action. */}
+            {workflows.filter((w) => w.isActive && w.triggerModule === 'ApprovalRequest').map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </LabeledSelect>
           <LabeledSelect label={t('hr.common.status')} value={f.isActive ? '1' : '0'} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.value === '1' }))}>
             <option value="1">{t('hr.common.active')}</option><option value="0">{t('hr.common.inactive')}</option>
