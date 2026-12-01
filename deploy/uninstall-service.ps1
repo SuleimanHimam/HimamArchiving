@@ -88,7 +88,7 @@ if ($RemoveAll) {
 # ── service ───────────────────────────────────────────────────────────────────
 $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
 if ($svc) {
-  if ($svc.Status -ne 'Stopped') { Stop-Service $ServiceName -Force; $svc.WaitForStatus('Stopped', '00:00:60') }
+  if ($svc.Status -ne 'Stopped') { Stop-Service $ServiceName -Force; $svc.WaitForStatus('Stopped', '00:01:00') }
   sc.exe delete $ServiceName | Out-Null
   Write-Host "service '$ServiceName' removed."
 } else {

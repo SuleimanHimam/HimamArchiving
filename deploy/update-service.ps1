@@ -107,7 +107,7 @@ if ($FullBackup) {
 if ($svc -and $svc.Status -ne 'Stopped') {
   Write-Host "stopping '$ServiceName' ..."
   Stop-Service $ServiceName -Force
-  $svc.WaitForStatus('Stopped', '00:00:60')
+  $svc.WaitForStatus('Stopped', '00:01:00')
   # The executable keeps its file lock for a moment after the service reports Stopped; copying
   # into it too early fails with "used by another process".
   Start-Sleep -Seconds 3
