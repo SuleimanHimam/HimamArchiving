@@ -116,6 +116,17 @@ public sealed class PersonnelActionService(
         return result;
     }
 
+    public async Task<Result<Archiving.Application.Features.Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default)
+    {
+        // Scoped like GetAsync: an action the caller cannot see has no progress to show either.
+        var requestId = await (await ScopedAsync(ct)).Where(a => a.Id == id).Select(a => (long?)a.ApprovalRequestId).FirstOrDefaultAsync(ct);
+        if (requestId is null && !await (await ScopedAsync(ct)).AnyAsync(a => a.Id == id, ct))
+            return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Fail(NotFound);
+        var progress = requestId is { } rid ? await approvals.ProgressAsync(rid, ct) : null;
+        return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Ok(
+            progress ?? new Archiving.Application.Features.Core.ApprovalProgressDto("NotSubmitted", null, null, null, []));
+    }
+
     public async Task<Result<PersonnelActionDto>> CancelAsync(long id, CancellationToken ct = default)
     {
         var a = await FindTrackedAsync(id, ct);

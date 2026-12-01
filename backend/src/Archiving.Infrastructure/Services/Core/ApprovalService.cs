@@ -94,6 +94,55 @@ public sealed class ApprovalService(
         }).ToList();
     }
 
+    public async Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default)
+    {
+        var request = await db.ApprovalRequests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
+        if (request is null) return null;
+        if (request.WorkflowInstanceId is not { } instanceId)
+            return new ApprovalProgressDto(request.Status.ToString(), null, null, null, []);
+
+        var tasks = await db.WorkflowTasks.AsNoTracking().Include(t => t.Stage)
+            .Where(t => t.WorkflowInstanceId == instanceId)
+            .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
+            .ToListAsync(ct);
+
+        var userIds = tasks.Select(t => t.CompletedByUserId).Concat(tasks.Select(t => t.AssignedToUserId))
+            .Where(u => u is not null).Select(u => u!.Value).Distinct().ToList();
+        var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        var positionIds = tasks.Where(t => t.AssignedToPositionId != null).Select(t => t.AssignedToPositionId!.Value).Distinct().ToList();
+        var positions = await db.Positions.AsNoTracking().Where(p => positionIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p.Title, ct);
+        string? UserName(long? id) => id is { } v && users.TryGetValue(v, out var n) ? n : null;
+
+        var steps = tasks.Where(t => t.CompletedAt != null && t.ActionTaken is not (WorkflowActionType.None
+                or WorkflowActionType.Comment or WorkflowActionType.Hold))
+            .Select(t => new ApprovalStepDto(t.Stage.Name, UserName(t.CompletedByUserId), t.ActionTaken switch
+            {
+                WorkflowActionType.Approve or WorkflowActionType.Close or WorkflowActionType.Forward => "Approved",
+                WorkflowActionType.Reject => "Rejected",
+                WorkflowActionType.RequestChanges => "ChangesRequested",
+                WorkflowActionType.Return => "Returned",
+                _ => t.ActionTaken.ToString(),
+            }, t.CompletedAt!.Value, t.Note))
+            .ToList();
+
+        // Pending: the open tasks name the desk(s) it is waiting on — the person when one is resolved,
+        // else the seat, so a vacant seat still says where the request is stuck.
+        string? stage = null, with = null;
+        DateTime? since = null;
+        var open = tasks.Where(t => t.CompletedAt == null).ToList();
+        if (request.Status == ApprovalRequestStatus.Pending && open.Count > 0)
+        {
+            stage = string.Join("، ", open.Select(t => t.Stage.Name).Distinct());
+            with = string.Join("، ", open.Select(t => UserName(t.AssignedToUserId)
+                ?? (t.AssignedToPositionId is { } p && positions.TryGetValue(p, out var title) ? title : null))
+                .Where(n => n is not null).Distinct());
+            since = open.Min(t => t.CreatedAt);
+        }
+        return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps);
+    }
+
     internal static ApprovalRequestDto ToDto(ApprovalRequest a) => new(a.Id, a.Number, a.RequestType, a.SourceModule,
         a.SourceId, a.Title, a.Status.ToString(), a.WorkflowInstanceId, a.CreatedAt, a.DecidedAt, a.DecisionNote);
 }
@@ -102,8 +151,13 @@ public sealed class ApprovalService(
 /// Turns the end of a run into the request's outcome. Called by <c>WorkflowService.ActOnTaskAsync</c>
 /// before it saves the decision, inside the same transaction, so an effect that fails undoes the decision.
 /// </summary>
-public sealed class ApprovalOutcomeHandler(AppDbContext db, IEnumerable<IApprovalEffect> effects) : IApprovalOutcomeHandler
+public sealed class ApprovalOutcomeHandler(
+    AppDbContext db, IEnumerable<IApprovalEffect> effects, ICurrentUser? currentUser = null) : IApprovalOutcomeHandler
 {
+    /// <summary>Notification entity type for a request's result; the client maps the request type to
+    /// the screen that lists it (e.g. "approval:hr.action" → الحركات الإدارية).</summary>
+    public const string NotificationEntityPrefix = "approval:";
+
     public async Task HandleAsync(long approvalRequestId, WorkflowStatus runStatus, string? note, CancellationToken ct)
     {
         var outcome = runStatus switch
@@ -140,5 +194,37 @@ public sealed class ApprovalOutcomeHandler(AppDbContext db, IEnumerable<IApprova
                 await effect.OnReturnedAsync(request, reason, ct);
                 break;
         }
+
+        await NotifyRequesterAsync(request, status, reason, ct);
+    }
+
+    /// <summary>
+    /// Tells the person who submitted the request how it ended (QA H02/H03: they had to go looking).
+    /// Saved with the decision, in the same transaction. In-app only: the system has no e-mail channel yet.
+    /// </summary>
+    private async Task NotifyRequesterAsync(ApprovalRequest request, ApprovalRequestStatus status, string reason, CancellationToken ct)
+    {
+        if (request.RequesterUserId is not { } requester) return;
+        var decider = currentUser?.UserId is { } me
+            ? await db.Users.Where(u => u.Id == me).Select(u => u.FullName).FirstOrDefaultAsync(ct)
+            : null;
+        var by = decider is null ? string.Empty : $" بواسطة {decider}";
+
+        var (title, body) = status switch
+        {
+            ApprovalRequestStatus.Approved => ($"اعتُمد طلبك {request.Number}", $"{request.Title}. اكتملت كل مستويات الاعتماد{by}."),
+            ApprovalRequestStatus.Rejected => ($"رُفض طلبك {request.Number}", $"{request.Title}. رُفض{by}. السبب: {reason}"),
+            _ => ($"أُعيد طلبك {request.Number} للتعديل", $"{request.Title}. أُعيد{by}. السبب: {reason}"),
+        };
+        db.Notifications.Add(new Archiving.Domain.Entities.Notification
+        {
+            RecipientUserId = requester,
+            Title = title,
+            Body = body,
+            Type = status == ApprovalRequestStatus.Approved ? NotificationType.Info : NotificationType.Task,
+            Channels = NotificationChannel.InApp,
+            EntityType = NotificationEntityPrefix + request.RequestType,
+            EntityId = request.SourceId,
+        });
     }
 }

@@ -90,6 +90,8 @@ public class HrPhase1Tests
             Task.FromResult<IReadOnlyList<ApprovalRequestDto>>([]);
         public Task<IReadOnlyList<ApprovalInboxItem>> InboxAsync(CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<ApprovalInboxItem>>([]);
+        public Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default) =>
+            Task.FromResult<ApprovalProgressDto?>(null);
     }
 
     /// <summary>Workflow engine stand-in that answers only the worklist; any other call is a test bug.</summary>

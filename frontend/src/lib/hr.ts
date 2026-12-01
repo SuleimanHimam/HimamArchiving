@@ -81,6 +81,15 @@ export interface ActionPayload {
 
 export type ActionStatus = 'Draft' | 'Submitted' | 'Executed' | 'Rejected' | 'Returned' | 'Cancelled'
 
+/** Where an approval request stands (core approvals engine): who holds it, and each level's decision. */
+export interface ApprovalProgress {
+  status: string
+  waitingStage: string | null
+  waitingWith: string | null
+  waitingSince: string | null
+  steps: { stageName: string; actorName: string | null; action: 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | string; at: string; note: string | null }[]
+}
+
 export interface PersonnelActionDto {
   id: number; number: string | null; actionTypeId: number; actionTypeName: string; effect: ActionEffect
   employeeId: number | null; employeeName: string | null; status: ActionStatus; effectiveDate: string
@@ -153,6 +162,7 @@ export const hrApi = {
   updateAction: (id: number, b: SavePersonnelAction) => d(api.put<PersonnelActionDto>(`/hr/actions/${id}`, b)),
   submitAction: (id: number) => d(api.post<PersonnelActionDto>(`/hr/actions/${id}/submit`)),
   cancelAction: (id: number) => d(api.post<PersonnelActionDto>(`/hr/actions/${id}/cancel`)),
+  actionProgress: (id: number) => d(api.get<ApprovalProgress>(`/hr/actions/${id}/progress`)),
 
   // clearance
   clearances: (status?: string) => d(api.get<ClearanceDto[]>('/hr/clearances', { params: { status } })),

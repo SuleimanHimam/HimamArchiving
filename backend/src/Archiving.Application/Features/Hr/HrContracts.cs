@@ -112,6 +112,8 @@ public interface IPersonnelActionService
     /// <summary>Sends a draft (or returned) action into its type's approval path.</summary>
     Task<Result<PersonnelActionDto>> SubmitAsync(long id, CancellationToken ct = default);
     Task<Result<PersonnelActionDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Who holds the action's approval request now, and who decided each level.</summary>
+    Task<Result<Archiving.Application.Features.Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
 }
 
 // ---- Clearance ----

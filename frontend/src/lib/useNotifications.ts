@@ -19,8 +19,12 @@ export function useUnreadCount() {
     queryKey: UNREAD_COUNT_KEY,
     queryFn: notifications.unreadCount,
     enabled: auth.isAuthenticated(),
-    refetchInterval: 30_000,
-    initialData: 0,
+    // The badge is how an approver learns a request reached them (QA H02: it lagged until the next
+    // page change). 15 s, plus a refetch when the window regains focus; screens that act on tasks
+    // also invalidate it directly.
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: 'always',
+    placeholderData: 0,
   })
 }
 

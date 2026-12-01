@@ -21,8 +21,18 @@ function routeFor(n: NotificationDto): string | null {
     case 'Destruction': return '/app/disposition'
     case 'Disposition': return '/app/disposition'
     case 'Correspondence': return '/app/incoming'
-    default: return null
+    // An approval task waiting on the reader.
+    case 'ApprovalRequest': return '/app/approvals'
+    default: return APPROVAL_RESULT_ROUTES[n.entityType] ?? null
   }
+}
+
+/** A request's result, sent to its requester: "approval:<request type>" → the screen that lists it. */
+const APPROVAL_RESULT_ROUTES: Record<string, string> = {
+  'approval:hr.action': '/app/hr-actions',
+  'approval:hr.leave': '/app/hr-leave',
+  'approval:supply.issue': '/app/supply-requests',
+  'approval:supply.document': '/app/supply-documents',
 }
 
 export default function NotificationBell() {

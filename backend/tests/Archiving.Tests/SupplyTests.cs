@@ -43,6 +43,7 @@ public partial class SupplyTests
                 "Pending", null, DateTime.UtcNow, null, null)));
         public Task<IReadOnlyList<ApprovalRequestDto>> ListMineAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ApprovalRequestDto>>([]);
         public Task<IReadOnlyList<ApprovalInboxItem>> InboxAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ApprovalInboxItem>>([]);
+        public Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default) => Task.FromResult<ApprovalProgressDto?>(null);
     }
 
     private sealed record Fixture(AppDbContext Db, Item Laptop, Item Paper, Item Fuse, Employee Keeper, Employee Staff);

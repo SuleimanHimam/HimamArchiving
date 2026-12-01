@@ -171,6 +171,32 @@ export const RESOURCE_LABELS: Record<string, string> = {
   TableColumns:   'تخصيص أعمدة الجداول',
   Scanner:        'الأجهزة (طابعة / ماسح)',
   Backup:         'النسخ الاحتياطي',
+  Letterhead:     'ترويسات الإدارات',
+  IncomingMail:   'البريد الوارد',
+  Approvals:      'صندوق الموافقات',
+  Sites:          'المعابر والمواقع',
+  Lookups:        'القوائم المرجعية',
+  // الموارد البشرية — shown as their codes (e.g. "HrActions") until named here (QA H02).
+  Employees:      'الموظفون',
+  HrProfile:      'الملف الوظيفي',
+  HrSensitive:    'البيانات الحساسة للموظف',
+  HrActions:      'الحركات الإدارية',
+  HrLeave:        'الإجازات',
+  HrAttendance:   'الدوام',
+  HrShifts:       'المناوبات',
+  HrClearance:    'براءة الذمة',
+  HrPayroll:      'الرواتب',
+  HrSettings:     'إعدادات الموارد البشرية',
+  SelfService:    'الخدمة الذاتية',
+  // اللوازم والمخازن
+  SupplyItems:       'الأصناف',
+  SupplyStock:       'أرصدة المخزون',
+  SupplyRequests:    'طلبات الصرف',
+  SupplyDocuments:   'محاضر اللوازم',
+  SupplyCount:       'الجرد',
+  SupplyMaintenance: 'الصيانة',
+  SupplyOpening:     'الأرصدة الافتتاحية',
+  SupplyAdmin:       'إدارة اللوازم',
 }
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -188,13 +214,13 @@ export const ACTION_LABELS: Record<string, string> = {
 export const ACTION_ORDER = ['View', 'Create', 'Edit', 'Delete', 'Approve', 'Forward', 'Print', 'Archive']
 
 // Resource groups — controls section headings, row order, and per-section column labels.
-// The four groups together must cover every key in RESOURCE_LABELS: RolesAdmin renders rows
+// The groups together must cover every key in RESOURCE_LABELS: RolesAdmin renders rows
 // group by group, so a resource listed in none of them is invisible in the matrix and can
 // never be granted, however faithfully the server enforces it.
 export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels: Record<string, string> }[] = [
   {
     label: 'المراسلات والوثائق',
-    resources: ['Correspondence', 'Documents', 'Notes', 'Export'],
+    resources: ['Correspondence', 'IncomingMail', 'Documents', 'Notes', 'Export'],
     actionLabels: {
       View:    'استعراض',
       Create:  'تسجيل',
@@ -222,7 +248,7 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
   },
   {
     label: 'الرقابة والحوكمة',
-    resources: ['Workflow', 'Audit'],
+    resources: ['Workflow', 'Approvals', 'Audit'],
     actionLabels: {
       View:    'استعراض',
       Create:  'إنشاء',
@@ -236,7 +262,7 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
   },
   {
     label: 'إدارة النظام',
-    resources: ['Users', 'Organization', 'PrintDesign', 'Letterhead', 'Settings', 'Classification', 'CustomFields', 'TableColumns', 'Scanner', 'Backup'],
+    resources: ['Users', 'Organization', 'Sites', 'Lookups', 'PrintDesign', 'Letterhead', 'Settings', 'Classification', 'CustomFields', 'TableColumns', 'Scanner', 'Backup'],
     actionLabels: {
       View:    'استعراض',
       Create:  'إنشاء',
@@ -246,6 +272,34 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
       Forward: 'تفويض',
       Print:   'طباعة',
       Archive: 'نسخ',
+    },
+  },
+  {
+    label: 'الموارد البشرية',
+    resources: ['Employees', 'HrProfile', 'HrSensitive', 'HrActions', 'HrLeave', 'HrAttendance', 'HrShifts', 'HrClearance', 'HrPayroll', 'HrSettings', 'SelfService'],
+    actionLabels: {
+      View:    'عرض',
+      Create:  'إضافة',
+      Edit:    'تعديل',
+      Delete:  'حذف',
+      Approve: 'اعتماد',
+      Forward: 'إحالة',
+      Print:   'طباعة',
+      Archive: 'أرشفة',
+    },
+  },
+  {
+    label: 'اللوازم والمخازن',
+    resources: ['SupplyItems', 'SupplyStock', 'SupplyRequests', 'SupplyDocuments', 'SupplyCount', 'SupplyMaintenance', 'SupplyOpening', 'SupplyAdmin'],
+    actionLabels: {
+      View:    'عرض',
+      Create:  'إضافة',
+      Edit:    'تعديل',
+      Delete:  'حذف',
+      Approve: 'اعتماد',
+      Forward: 'إحالة',
+      Print:   'طباعة',
+      Archive: 'أرشفة',
     },
   },
 ]

@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Undo2, X } from 'lucide-react'
+import { Check, CornerUpRight, Undo2, X } from 'lucide-react'
 import { approvalsApi, type ApprovalInboxItem } from '../../lib/approvals'
 import { stageAllows, workflow, WF_ACTION, type WfActionName } from '../../lib/workflow'
 import { apiError } from '../../lib/hr'
 import { day } from '../../lib/hrHooks'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
+import { UNREAD_COUNT_KEY } from '../../lib/useNotifications'
 import { PageHead } from '../hr/hrShared'
 import './approvals.css'
 
-type Decision = Extract<WfActionName, 'Approve' | 'RequestChanges' | 'Reject'>
+type Decision = Extract<WfActionName, 'Approve' | 'RequestChanges' | 'Return' | 'Reject'>
 
 /** صندوق الموافقات (standards §5.1): every open approval task assigned to the caller, from any module.
  *  The server re-checks task ownership and requires a reason for reject and return. */
@@ -28,7 +29,9 @@ export default function ApprovalsInboxPage() {
     if (decision === 'Approve') {
       if (!(await confirm({ title: t('approvals.Approve'), message: t('approvals.approveConfirm', { number: item.number }) }))) return
     } else {
-      note = await prompt({ title: `${t(`approvals.${decision}`)}: ${item.number}`, label: t('approvals.reason') })
+      // Required: an empty reason keeps the dialog open with a message (it used to close silently).
+      note = await prompt({ title: `${t(`approvals.${decision}`)}: ${item.number}`, label: t('approvals.reason'),
+        required: t('approvals.reasonRequired') })
       if (note === null) return
     }
     setBusy(item.taskId)
@@ -37,6 +40,9 @@ export default function ApprovalsInboxPage() {
       toast.success(t(`approvals.done.${decision}`))
       await qc.invalidateQueries({ queryKey: ['approvals'] })
       await qc.invalidateQueries({ queryKey: ['hr'] })
+      // The task's notification is marked read by the server as the decision is taken.
+      await qc.invalidateQueries({ queryKey: UNREAD_COUNT_KEY })
+      await qc.invalidateQueries({ queryKey: ['notifications'] })
     } catch (err) { toast.error(apiError(err, t('approvals.failed'))) }
     finally { setBusy(null) }
   }
@@ -44,6 +50,8 @@ export default function ApprovalsInboxPage() {
   const buttons: { decision: Decision; Icon: typeof Check; cls: string }[] = [
     { decision: 'Approve', Icon: Check, cls: 'btn-primary' },
     { decision: 'RequestChanges', Icon: Undo2, cls: 'btn-ghost' },
+    // Shown only where the stage allows it (stageAllows below); it was never drawn before.
+    { decision: 'Return', Icon: CornerUpRight, cls: 'btn-ghost' },
     { decision: 'Reject', Icon: X, cls: 'btn-ghost' },
   ]
 

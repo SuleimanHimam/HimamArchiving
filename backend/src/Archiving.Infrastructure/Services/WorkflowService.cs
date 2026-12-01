@@ -554,6 +554,9 @@ public sealed class WorkflowService(
             return Result<WorkflowInstanceDto>.Fail("سبب الرفض مطلوب");
         if (r.Action is WorkflowActionType.RequestChanges && string.IsNullOrWhiteSpace(r.Note))
             return Result<WorkflowInstanceDto>.Fail("سبب الإعادة للتعديل مطلوب");
+        // Standards §8.2: a return (إرجاع) needs its reason like a rejection does.
+        if (r.Action is WorkflowActionType.Return && string.IsNullOrWhiteSpace(r.Note))
+            return Result<WorkflowInstanceDto>.Fail("سبب الإرجاع مطلوب");
 
         // A letterhead edit may not be cleared by the person who made it. The generic engine has
         // no opinion on self-approval — for most modules the assignee is a different seat by
@@ -572,6 +575,12 @@ public sealed class WorkflowService(
 
         var instance = task.WorkflowInstance;
         var def = instance.WorkflowDefinition;
+
+        // Nothing precedes the first stage: completing the task with nowhere to send it would leave
+        // the run with no open task at all. (The archive-intake return below has its own meaning.)
+        if (r.Action == WorkflowActionType.Return && instance.EntityType != "Document"
+            && def.Stages.OrderBy(s => s.Order).FirstOrDefault()?.Id == task.StageId)
+            return Result<WorkflowInstanceDto>.Fail("هذه المرحلة الأولى، فلا توجد مرحلة سابقة يُرجَع إليها");
 
         // ── Scan-to-archive integration: this Document instance carries archive side-effects ──
         var archiveDoc = instance.EntityType == "Document"
@@ -614,6 +623,18 @@ public sealed class WorkflowService(
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("Held", instance.EntityType, instance.EntityId, def.Name, newValues: r.Note, ct: ct);
             return await LoadInstanceResultAsync(instance.Id, ct);
+        }
+
+        // The "new task" notification that brought the approver here is answered now; left unread it
+        // keeps the bell counting work that is already done (QA H03).
+        if (currentUser.UserId is { } actor)
+        {
+            var answered = await db.Notifications
+                .Where(n => n.RecipientUserId == actor && !n.IsRead && n.Type == NotificationType.Task
+                    && n.EntityType == instance.EntityType && n.EntityId == instance.EntityId)
+                .ToListAsync(ct);
+            var now = DateTime.UtcNow;
+            foreach (var n in answered) { n.IsRead = true; n.ReadAt = now; }
         }
 
         // Complete the current task (immutable routing history).
