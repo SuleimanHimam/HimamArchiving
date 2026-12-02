@@ -1,7 +1,8 @@
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Zap, UserCheck, Users, Building2, GitBranch, Split, CheckCircle2, Plus, Mail, X, GripVertical,
-  Copy, Trash2, Flag, Palette, Shapes, ChevronsLeft, ChevronsRight,
+  Copy, Trash2, Flag, Palette, Shapes, ChevronsLeft, ChevronsRight, AlertCircle,
 } from 'lucide-react'
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator,
@@ -32,22 +33,30 @@ import { ASSIGNEE_TYPE, ASSIGNMENT_TYPE, STAGE_TYPE } from '../../lib/workflow'
  *  routes — and a colour that no longer exists falls back to the default tile
  *  instead of rendering as nothing. */
 export const STAGE_COLORS = {
-  slate:  { label: 'رمادي',   bg: '#23233a', fg: '#e8e9f5', accent: '#6b7280' },
-  violet: { label: 'بنفسجي',  bg: '#2e2150', fg: '#c9a6ff', accent: '#8b5cf6' },
-  blue:   { label: 'أزرق',    bg: '#15294c', fg: '#8fbcff', accent: '#3b82f6' },
-  teal:   { label: 'فيروزي',  bg: '#0f3230', fg: '#7fded0', accent: '#14b8a6' },
-  green:  { label: 'أخضر',    bg: '#16351f', fg: '#7ee2a8', accent: '#22c55e' },
-  amber:  { label: 'كهرماني', bg: '#38290e', fg: '#f4c76b', accent: '#d97706' },
-  orange: { label: 'برتقالي', bg: '#3a2413', fg: '#ffab76', accent: '#ea580c' },
-  rose:   { label: 'وردي',    bg: '#3a1622', fg: '#ff9ab0', accent: '#e11d48' },
+  slate:  { label: 'رمادي' },
+  violet: { label: 'بنفسجي' },
+  blue:   { label: 'أزرق' },
+  teal:   { label: 'فيروزي' },
+  green:  { label: 'أخضر' },
+  amber:  { label: 'كهرماني' },
+  orange: { label: 'برتقالي' },
+  rose:   { label: 'وردي' },
 } as const
 
 export type StageColor = keyof typeof STAGE_COLORS
 
 export const DEFAULT_STAGE_COLOR: StageColor = 'slate'
 
+/** The colour a stage is drawn with when the administrator has not picked one: one per kind of
+ *  step, so a sequential desk, a committee and a conditional step read apart at a glance. */
+const TYPE_COLOR: Record<string, StageColor> = {
+  sequential: 'blue', parallel: 'violet', conditional: 'amber', dynamic: 'teal', unit: 'teal',
+}
+
+/** The tokens a palette key paints with (light and dark values live in workflow.css). */
 export function stageColor(key?: string | null) {
-  return STAGE_COLORS[(key ?? '') as StageColor] ?? STAGE_COLORS[DEFAULT_STAGE_COLOR]
+  const k: StageColor = (key ?? '') in STAGE_COLORS ? (key as StageColor) : DEFAULT_STAGE_COLOR
+  return { key: k, bg: `var(--wfc-${k}-bg)`, fg: `var(--wfc-${k}-fg)`, accent: `var(--wfc-${k}-accent)` }
 }
 
 /** What the canvas needs to know about a stage. Deliberately narrower than the
@@ -62,9 +71,15 @@ export interface CanvasStage {
   minimumApprovals?: number | null
   conditionExpression?: string | null
   isFinal: boolean
-  /** Palette key chosen by the administrator; undefined draws the default tile. */
+  /** Palette key chosen by the administrator; undefined draws the colour of the stage's kind. */
   color?: string | null
   type?: number
+  /** Parallel group: every member must approve (when no quorum is set). */
+  requiresAll?: boolean
+  /** A conditional stage's test in words, e.g. "أثر الحركة = تعيين". */
+  conditionLabel?: string | null
+  /** Why the stage cannot be saved yet; drawn as a marker on the tile. */
+  problem?: string | null
 }
 
 /** What the right-click menu can do to a stage.
@@ -131,28 +146,30 @@ function layout(stages: CanvasStage[]): { placed: Placed[]; cols: number; maxRow
 const y = (row: number, rows: number, mid: number) => mid + (row - (rows - 1) / 2) * ROW_H
 
 /** The kind of step this is, in the two words that fit under a tile. */
-function stageKind(s: CanvasStage): { label: string; icon: React.ReactNode } {
+function stageKind(s: CanvasStage): { label: string; icon: React.ReactNode; kind: keyof typeof TYPE_COLOR } {
   // The chosen type wins: a conditional stage whose condition is still empty is still conditional,
   // and must read so (the save refuses it until the condition is filled).
   if (s.type === STAGE_TYPE.Conditional || (s.type == null && s.conditionExpression))
-    return { label: 'شرطية', icon: <Split size={22} /> }
+    return { label: 'شرطية', icon: <Split size={22} />, kind: 'conditional' }
   if (s.type === STAGE_TYPE.Parallel || (s.type == null && s.parallelGroupId != null))
-    return { label: 'متوازية', icon: <GitBranch size={22} /> }
-  if ((s.assignmentType ?? 0) !== ASSIGNMENT_TYPE.Static) return { label: 'ديناميكية', icon: <Users size={22} /> }
-  if (s.assigneeType === ASSIGNEE_TYPE.OrgUnit) return { label: 'إدارة', icon: <Building2 size={22} /> }
-  return { label: 'تسلسلية', icon: <UserCheck size={22} /> }
+    return { label: 'متوازية', icon: <GitBranch size={22} />, kind: 'parallel' }
+  if ((s.assignmentType ?? 0) !== ASSIGNMENT_TYPE.Static) return { label: 'ديناميكية', icon: <Users size={22} />, kind: 'dynamic' }
+  if (s.assigneeType === ASSIGNEE_TYPE.OrgUnit) return { label: 'إدارة', icon: <Building2 size={22} />, kind: 'unit' }
+  return { label: 'تسلسلية', icon: <UserCheck size={22} />, kind: 'sequential' }
 }
 
 export default function WorkflowCanvas({
   stages, triggerLabel, triggerTitle, selectedKey, onSelect, onInsertAfter, onReorder, onDelete, menu,
 }: Props) {
+  const { t } = useTranslation()
   const { placed, cols, maxRows } = React.useMemo(() => layout(stages), [stages])
   const [dragKey, setDragKey] = React.useState<string | null>(null)
   const [overKey, setOverKey] = React.useState<string | null>(null)
 
-  const mid = (Math.max(maxRows, 1) * ROW_H) / 2 + 20
+  // Headroom above the tiles: a committee's frame title and a conditional step's skip wire live there.
+  const mid = (Math.max(maxRows, 1) * ROW_H) / 2 + 44
   const width = cols * COL_W + 80
-  const height = Math.max(maxRows * ROW_H + 90, 260)
+  const height = Math.max(maxRows * ROW_H + 120, 290)
 
   // Right to left: column 0 (the trigger) sits at the right edge and the route
   // walks leftwards. Every coordinate below goes through here.
@@ -170,23 +187,34 @@ export default function WorkflowCanvas({
     return map
   }, [placed])
 
-  const edges: { from: string; to: string; label?: string }[] = []
+  const edges: { from: string; to: string }[] = []
   for (let c = 0; c < cols - 1; c++) {
-    const left = byCol.get(c) ?? []
-    const right = byCol.get(c + 1) ?? []
-    for (const a of left) {
-      for (const b of right) {
-        const quorum = b.stage?.minimumApprovals
-        edges.push({
-          from: a.id,
-          to: b.id,
-          // Only the first edge of a fan-out carries the quorum, or the label
-          // repeats once per branch and the picture gets noisy.
-          label: quorum && b.row === 0 ? `${quorum} من ${b.rows}` : undefined,
-        })
-      }
+    for (const a of byCol.get(c) ?? []) {
+      for (const b of byCol.get(c + 1) ?? []) edges.push({ from: a.id, to: b.id })
     }
   }
+
+  // A conditional step can be passed over: a dashed wire from the step before it to the step after it.
+  const skips: { from: string; to: string }[] = []
+  for (let c = 1; c < cols - 1; c++) {
+    const here = byCol.get(c) ?? []
+    if (here.length !== 1 || stageKind(here[0].stage!).kind !== 'conditional') continue
+    const before = byCol.get(c - 1)?.[0]
+    const after = byCol.get(c + 1)?.[0]
+    if (before && after) skips.push({ from: before.id, to: after.id })
+  }
+
+  // Committees (parallel groups) are framed, with their rule as the frame's title.
+  const committees = [...byCol.entries()]
+    .filter(([, ps]) => ps.length > 1 && ps[0].stage)
+    .map(([col, ps]) => {
+      const first = ps[0].stage!
+      const quorum = ps.map((p) => p.stage?.minimumApprovals).find((q) => q != null && q > 0)
+      const rule = quorum && quorum < ps.length
+        ? t('wfc.quorum', { count: quorum, size: ps.length })
+        : first.requiresAll ? t('wfc.all') : t('wfc.any')
+      return { col, rows: ps.length, rule }
+    })
 
   const dropOn = (toKey: string) => {
     if (dragKey && onReorder && dragKey !== toKey) onReorder(dragKey, toKey)
@@ -239,12 +267,12 @@ export default function WorkflowCanvas({
           </ContextMenuSubTrigger>
           <ContextMenuSubContent className="wfc__menu">
             <ContextMenuRadioGroup
-              value={(s.color ?? DEFAULT_STAGE_COLOR)}
+              value={s.color ?? TYPE_COLOR[stageKind(s).kind]}
               onValueChange={(v) => menu.setColor!(s.key, v as StageColor)}
             >
               {(Object.keys(STAGE_COLORS) as StageColor[]).map((k) => (
                 <ContextMenuRadioItem key={k} value={k}>
-                  <span className="wfc__menudot" style={{ background: STAGE_COLORS[k].accent }} aria-hidden />
+                  <span className="wfc__menudot" style={{ background: stageColor(k).accent }} aria-hidden />
                   {STAGE_COLORS[k].label}
                 </ContextMenuRadioItem>
               ))}
@@ -301,25 +329,52 @@ export default function WorkflowCanvas({
         <div className="wfc__stage" style={{ width, height }}>
           <svg className="wfc__wires" width={width} height={height} aria-hidden="true">
             <defs>
-              {/* Points the way the route runs — leftwards. */}
-              <marker id="wfc-arrow" viewBox="0 0 8 8" refX="7" refY="4"
+              {/* orient="auto" turns the marker's +x axis along the wire, so the tip is drawn at +x:
+                  the head then points the way the route runs (leftwards). It used to be drawn at
+                  -x, which put every arrow head backwards. */}
+              <marker id="wfc-arrow" viewBox="0 0 8 8" refX="8" refY="4"
                 markerWidth="7" markerHeight="7" orient="auto">
-                <path d="M 8 0 L 0 4 L 8 8 z" className="wfc__arrow" />
+                <path d="M 0 0 L 8 4 L 0 8 z" className="wfc__arrow" />
+              </marker>
+              <marker id="wfc-arrow-skip" viewBox="0 0 8 8" refX="8" refY="4"
+                markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 0 L 8 4 L 0 8 z" className="wfc__arrow wfc__arrow--skip" />
               </marker>
             </defs>
+            {committees.map((c) => {
+              const left = x(c.col) - 40
+              const top = y(0, c.rows, mid) - 30
+              const bottom = y(c.rows - 1, c.rows, mid) + NODE + 58
+              return (
+                <g key={`committee-${c.col}`}>
+                  <rect x={left} y={top} width={NODE + 80} height={bottom - top} rx="14" className="wfc__committee" />
+                  <foreignObject x={left} y={top - 11} width={NODE + 80} height="22">
+                    <span className="wfc__committeelabel">{c.rule}</span>
+                  </foreignObject>
+                </g>
+              )
+            })}
             {edges.map((e, i) => {
               const a = at(e.from)
               const b = at(e.to)
               const dx = Math.max(40, (a.cx - b.cx) / 2)
-              const d = `M ${a.cx - NODE / 2} ${a.cy} C ${a.cx - dx} ${a.cy}, ${b.cx + dx} ${b.cy}, ${b.cx + NODE / 2 + 8} ${b.cy}`
+              const d = `M ${a.cx - NODE / 2} ${a.cy} C ${a.cx - dx} ${a.cy}, ${b.cx + dx} ${b.cy}, ${b.cx + NODE / 2 + 2} ${b.cy}`
+              return <path key={i} d={d} className="wfc__wire" markerEnd="url(#wfc-arrow)" />
+            })}
+            {skips.map((e, i) => {
+              const a = at(e.from)
+              const b = at(e.to)
+              // Leaving a committee, the wire starts from its frame, not from one member.
+              const fromFrame = committees.find((c) => byCol.get(c.col)?.some((p) => p.id === e.from))
+              const startY = fromFrame ? y(0, fromFrame.rows, mid) - 30 : a.cy - NODE / 2
+              const top = Math.min(startY, b.cy - NODE / 2) - 34
+              const d = `M ${a.cx} ${startY} C ${a.cx} ${top}, ${b.cx} ${top}, ${b.cx} ${b.cy - NODE / 2 - 2}`
               return (
-                <g key={i}>
-                  <path d={d} className="wfc__wire" markerEnd="url(#wfc-arrow)" />
-                  {e.label && (
-                    <foreignObject x={(a.cx + b.cx) / 2 - 34} y={(a.cy + b.cy) / 2 - 22} width="68" height="20">
-                      <span className="wfc__wirelabel">{e.label}</span>
-                    </foreignObject>
-                  )}
+                <g key={`skip-${i}`}>
+                  <path d={d} className="wfc__wire wfc__wire--skip" markerEnd="url(#wfc-arrow-skip)" />
+                  <foreignObject x={(a.cx + b.cx) / 2 - 60} y={top + 14} width="120" height="22">
+                    <span className="wfc__wirelabel wfc__wirelabel--skip">{t('wfc.otherwise')}</span>
+                  </foreignObject>
                 </g>
               )
             })}
@@ -372,7 +427,7 @@ export default function WorkflowCanvas({
 
             const s = p.stage!
             const kind = stageKind(s)
-            const paint = stageColor(s.color)
+            const paint = stageColor(s.color ?? TYPE_COLOR[kind.kind])
             const selected = selectedKey === s.key
             const index = stages.findIndex((st) => st.key === s.key)
             return (
@@ -390,8 +445,8 @@ export default function WorkflowCanvas({
                   >
                     <button
                       type="button"
-                      className={`wfc__tile ${selected ? 'is-selected' : ''}`}
-                      style={{ background: paint.bg, color: paint.fg }}
+                      className={`wfc__tile ${selected ? 'is-selected' : ''} ${s.problem ? 'has-problem' : ''}`}
+                      style={{ background: paint.bg, color: paint.fg, borderColor: paint.accent }}
                       aria-pressed={selected}
                       draggable={!!onReorder}
                       onDragStart={() => { setDragKey(s.key); onSelect(s.key) }}
@@ -403,15 +458,18 @@ export default function WorkflowCanvas({
                           onDelete(s.key)
                         }
                       }}
-                      title={`${s.name || 'مرحلة بلا اسم'} — ${kind.label}`}
+                      title={s.problem ?? `${s.name || 'مرحلة بلا اسم'} — ${kind.label}`}
                     >
                       {kind.icon}
+                      <span className="wfc__step" aria-label={t('wfc.step', { n: p.col })}>{p.col}</span>
+                      {s.problem && <span className="wfc__problem" aria-hidden><AlertCircle size={14} /></span>}
                       {s.isFinal && <span className="wfc__final" aria-hidden />}
                       {onReorder && <span className="wfc__grip" aria-hidden><GripVertical size={11} /></span>}
                     </button>
                     <span className="wfc__label">
                       {s.name || 'مرحلة بلا اسم'}
                       <em>{s.assigneeName || assigneeHint(s)}</em>
+                      {s.conditionLabel && <em className="wfc__cond" title={s.conditionLabel}>{t('wfc.if', { condition: s.conditionLabel })}</em>}
                       <b className="wfc__kind" style={{ color: paint.accent, borderColor: paint.accent }}>{kind.label}</b>
                     </span>
                     {/* Insert after this stage — the connector is where you think about
@@ -460,6 +518,16 @@ export default function WorkflowCanvas({
 
       {/* Plain text, no inline icon: an LTR glyph inside an Arabic sentence drags the
           bidi reordering around and the line reads back to front. */}
+      <div className="wfc__legend" aria-label={t('wfc.legend')}>
+        {(['sequential', 'parallel', 'conditional', 'dynamic'] as const).map((k) => {
+          const c = stageColor(TYPE_COLOR[k])
+          return (
+            <span key={k}><i style={{ background: c.bg, borderColor: c.accent }} />{t(`wfc.kinds.${k}`)}</span>
+          )
+        })}
+        <span><i className="wfc__legend-final" />{t('wfc.final')}</span>
+        <span><i className="wfc__legend-problem" />{t('wfc.incomplete')}</span>
+      </div>
       <p className="wfc__hint">
         انقر أي مرحلة لتحرير إعداداتها، واسحبها لتغيير ترتيبها، وانقر بالزر الأيمن لقائمة الإجراءات.
       </p>
