@@ -111,7 +111,9 @@ public interface IPersonnelActionService
     Task<Result<PersonnelActionDto>> UpdateAsync(long id, SavePersonnelActionRequest request, CancellationToken ct = default);
     /// <summary>Sends a draft (or returned) action into its type's approval path.</summary>
     Task<Result<PersonnelActionDto>> SubmitAsync(long id, CancellationToken ct = default);
-    Task<Result<PersonnelActionDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Cancels a draft or returned action, or withdraws one still with the approvers (sender or
+    /// System Admin only). The reason is required (standards §8.2).</summary>
+    Task<Result<PersonnelActionDto>> CancelAsync(long id, string? reason, CancellationToken ct = default);
     /// <summary>Who holds the action's approval request now, and who decided each level.</summary>
     Task<Result<Archiving.Application.Features.Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
 }
@@ -124,6 +126,7 @@ public sealed record ClearanceDto(long Id, string Number, long EmployeeId, strin
     DateTime? IssuedAt, IReadOnlyList<ClearanceItemDto> Items);
 
 public sealed record ClearItemRequest(string? Note);
+public sealed record CancelActionRequest(string? Reason);
 
 public interface IClearanceService
 {

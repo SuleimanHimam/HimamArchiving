@@ -1,10 +1,11 @@
-import { Fragment, useState, type FormEvent } from 'react'
+import { Fragment, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Pencil, Plus, Send } from 'lucide-react'
+import { Ban, Pencil, Plus, Send, Undo2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { organization } from '../../lib/organization'
+import { connection } from '../../lib/connection'
 import {
   apiError, hrApi, type ActionEffect, type ActionPayload, type ActionTypeDto, type EmployeeCategory,
   type PersonnelActionDto, type SavePersonnelAction,
@@ -23,7 +24,7 @@ const today = () => new Date().toISOString().slice(0, 10)
 export default function PersonnelActionsPage() {
   const { t } = useTranslation()
   const toast = useToast()
-  const { confirm } = useConfirmDialog()
+  const { confirm, prompt } = useConfirmDialog()
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const [status, setStatus] = useState('')
@@ -47,11 +48,19 @@ export default function PersonnelActionsPage() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['hr', 'actions'] })
 
   async function act(a: PersonnelActionDto, kind: 'submit' | 'cancel') {
-    const ok = await confirm({ message: t(kind === 'submit' ? 'hr.actions.confirmSubmit' : 'hr.actions.confirmCancel'), destructive: kind === 'cancel' })
-    if (!ok) return
+    // Cancelling (or withdrawing a request still with the approvers) needs a reason, like a rejection.
+    let reason: string | null = null
+    if (kind === 'cancel') {
+      reason = await prompt({
+        title: t(a.status === 'Submitted' ? 'hr.actions.withdrawTitle' : 'hr.actions.cancelTitle'),
+        message: t(a.status === 'Submitted' ? 'hr.actions.confirmWithdraw' : 'hr.actions.confirmCancel'),
+        label: t('hr.actions.cancelReason'), required: t('hr.actions.cancelReasonRequired'),
+      })
+      if (reason === null) return
+    } else if (!await confirm({ message: t('hr.actions.confirmSubmit') })) return
     try {
       if (kind === 'submit') await hrApi.submitAction(a.id)
-      else await hrApi.cancelAction(a.id)
+      else await hrApi.cancelAction(a.id, reason!)
       toast.success(t(kind === 'submit' ? 'hr.actions.submitted' : 'hr.actions.cancelled'))
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -114,6 +123,11 @@ export default function PersonnelActionsPage() {
                               onClick={() => act(a, 'cancel')}><Ban size={14} aria-hidden /></button>
                           </>
                         )}
+                        {/* Pending with the approvers: the sender or the System Admin may withdraw it (server checks). */}
+                        {canCreate && a.status === 'Submitted' && (
+                          <button className="btn btn-ghost btn-sm" title={t('hr.actions.withdraw')} aria-label={t('hr.actions.withdraw')}
+                            onClick={() => act(a, 'cancel')}><Undo2 size={14} aria-hidden /></button>
+                        )}
                       </td>
                     </tr>
                     <ExpandedRow colSpan={7} expanded={open}>
@@ -151,7 +165,7 @@ function ApprovalTrail({ actionId }: { actionId: number }) {
     queryFn: () => hrApi.actionProgress(actionId),
   })
   if (isLoading) return <p className="muted">{t('hrProgress.loading')}</p>
-  if (!data || data.status === 'NotSubmitted') return null
+  if (!data || (data.status === 'NotSubmitted' && data.steps.length === 0)) return null
   return (
     <DetailFields>
       {data.waitingStage && (
@@ -166,7 +180,7 @@ function ApprovalTrail({ actionId }: { actionId: number }) {
           <ol style={{ margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '.35rem' }}>
             {data.steps.map((s, i) => (
               <li key={i}>
-                <strong>{s.stageName}</strong>: {s.actorName ?? '—'} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
+                {s.stageName && <><strong>{s.stageName}</strong>: </>}{s.actorName ?? '—'} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
                 <span className="muted"> · {day(s.at)}</span>
                 {s.note && <div className="muted">{s.note}</div>}
               </li>
@@ -200,6 +214,8 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
     ? { actionTypeId: existing.actionTypeId, employeeId: existing.employeeId, effectiveDate: existing.effectiveDate, reason: existing.reason, payload: existing.payload, rowVersion: existing.rowVersion }
     : { actionTypeId: preset?.id ?? 0, employeeId: null, effectiveDate: today(), reason: '', payload: {} })
   const [busy, setBusy] = useState(false)
+  // Empty lists while the server is unreachable read as "no departments" (QA bug 19): say so, and hold the save.
+  const offline = useSyncExternalStore(connection.subscribe, connection.isLost)
   const type = types.find((x) => x.id === f.actionTypeId)
   const effect = type?.effect
   const p = f.payload
@@ -234,7 +250,12 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
   const positionSelect = (
     <LabeledSelect label={t('hr.actions.newPosition')} value={p.positionId ?? ''} onChange={(e) => setP({ positionId: num(e.target.value) })}>
       <option value="">{t('hr.actions.keepCurrent')}</option>
-      {positions.filter((x) => x.isActive).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+      {/* A seat a login holds cannot take a second person (QA bug 26); the server also checks employees on it. */}
+      {positions.filter((x) => x.isActive).map((x) => (
+        <option key={x.id} value={x.id} disabled={x.currentOccupantUserId != null && x.id !== p.positionId}>
+          {x.currentOccupantName ? t('hr.actions.seatTaken', { title: x.title, name: x.currentOccupantName }) : x.title}
+        </option>
+      ))}
     </LabeledSelect>
   )
   const siteSelect = (label: string, required = false) => (
@@ -316,8 +337,10 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
         )}
         {type && !type.workflowDefinitionId && <p className="muted field--wide">{t('hr.actions.noPathHint')}</p>}
 
+        {offline && <p className="field--wide" role="alert" style={{ color: 'var(--seal)' }}>{t('hr.actions.listsFailed')}</p>}
+
         <div className="form-actions">
-          <button className="btn btn-primary" disabled={busy || !effect}>{t('hr.common.save')}</button>
+          <button className="btn btn-primary" disabled={busy || !effect || offline}>{t('hr.common.save')}</button>
           <button type="button" className="btn btn-ghost" onClick={onCancel}>{t('hr.common.cancel')}</button>
         </div>
       </form>

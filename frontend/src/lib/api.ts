@@ -6,10 +6,17 @@ const baseURL = import.meta.env.VITE_API_URL ?? 'http://localhost:5105/api'
 
 export const api = axios.create({ baseURL })
 
-// Attach the bearer token to every request.
+/** A server that accepts the connection but never answers left screens on "Loading…" with no
+    message (QA bug 19). Past this, the call fails and the connection banner takes over. Uploads and
+    file downloads are exempt: they can legitimately take longer. */
+export const REQUEST_TIMEOUT_MS = 20_000
+
+// Attach the bearer token to every request, and a timeout to ordinary calls.
 api.interceptors.request.use((config) => {
   const token = auth.getAccessToken()
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const transfer = config.data instanceof FormData || config.responseType === 'blob' || config.responseType === 'arraybuffer'
+  if (!config.timeout && !transfer) config.timeout = REQUEST_TIMEOUT_MS
   return config
 })
 

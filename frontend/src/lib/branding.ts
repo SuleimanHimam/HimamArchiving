@@ -51,6 +51,25 @@ export const brandingApi = {
   update: (body: BrandingData) => api.put<BrandingData>('/branding', body).then((r) => r.data),
 }
 
+/** Last branding the server returned, so a failed load (server down) keeps the institution's name and
+ *  colours instead of falling back to the product default (QA bug 19: the header changed name). */
+const CACHE_KEY = 'branding.last'
+
+function readCached(): BrandingData | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY)
+    return raw ? { ...EMPTY_BRANDING, ...JSON.parse(raw) } : null
+  } catch { return null }
+}
+
+function writeCached(b: BrandingData) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(b)) }
+  catch {
+    // Quota: the logo is the large part; keep the rest.
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ...b, logoBase64: null })) } catch { /* storage unavailable */ }
+  }
+}
+
 let _branding: BrandingData = { ...EMPTY_BRANDING }
 const _listeners = new Set<() => void>()
 
@@ -63,6 +82,7 @@ export function subscribeBranding(fn: () => void) {
 
 export function applyBranding(b: BrandingData) {
   _branding = b
+  writeCached(b)
   const root = document.documentElement
   if (b.colorPrimary) {
     root.style.setProperty('--ink',      b.colorPrimary)
@@ -114,7 +134,9 @@ export async function loadBranding() {
     const b = await brandingApi.get()
     applyBranding(b)
   } catch {
-    // silently ignore — fall back to CSS defaults
+    // Server unreachable: keep showing the last known branding, else the CSS defaults.
+    const cached = readCached()
+    if (cached) applyBranding(cached)
   }
 }
 

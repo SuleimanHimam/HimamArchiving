@@ -16,6 +16,7 @@ import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ActionStatusPill, EmployeeStatusPill, PageHead } from './hrShared'
 import { day, lookupName, useLookups } from '../../lib/hrHooks'
 import { hrTime } from '../../lib/hrTime'
+import { organization } from '../../lib/organization'
 
 /** الملف الوظيفي (operations sequence §8.2). Each tab saves on its own; the server re-checks scope on every call. */
 export default function EmployeeFilePage() {
@@ -267,6 +268,12 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
   const e = file.employee
   // Computed from the org structure (unit manager seat, walking up), never stored on the employee.
   const manager = useQuery({ queryKey: ['hr', 'manager', e.id], queryFn: () => hrTime.manager(e.id) }).data
+  // The seat, by title (QA bug 26: a hire's seat was saved but not shown anywhere).
+  const seat = useQuery({
+    queryKey: ['hr', 'positions', e.orgUnitId],
+    queryFn: () => organization.positions(e.orgUnitId),
+    enabled: e.positionId != null,
+  }).data?.find((p) => p.id === e.positionId)
   return (
     <section className="doc-card">
       <div className="form-grid">
@@ -275,6 +282,7 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
         <Field label={t('hr.employees.hireDate')}>{day(e.hireDate)}</Field>
         <Field label={t('hr.employees.unit')}>{e.orgUnitName ?? '—'}</Field>
         <Field label={t('hr.employees.jobTitle')}>{e.jobTitle}</Field>
+        <Field label={t('hr.file.seat')}>{seat?.title ?? '—'}</Field>
         <Field label={t('hr.employees.site')}>{e.siteName ?? '—'}</Field>
         <Field label={t('hrt.org.directManager')}>{manager ? manager.fullName : t('hrt.org.noManagerFound')}</Field>
         <Field label={t('hr.file.grade')}>{lookupName(grades, file.profile.gradeId) ?? '—'}</Field>

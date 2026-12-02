@@ -25,7 +25,8 @@ export default function ConnectionBanner() {
   const check = useCallback(async () => {
     setChecking(true)
     try {
-      const r = await fetch(healthUrl(), { cache: 'no-store' })
+      // Bounded: a hung server must not leave the retry button disabled for good.
+      const r = await fetch(healthUrl(), { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
       // 503 "draining" is a server that is up but leaving the pool: still not usable.
       if (r.ok) connection.set(false)
     } catch {

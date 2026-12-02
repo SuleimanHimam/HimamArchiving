@@ -36,6 +36,12 @@ public interface IApprovalService
     /// <summary>Where a request stands: who holds it now and what each level decided. The caller's
     /// module checks the caller may see the source record before asking.</summary>
     Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default);
+    /// <summary>Puts a returned request back on its path, on the same number, resuming where the returning
+    /// stage was configured to (earlier approvals kept). The caller's module checks who may.</summary>
+    Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default);
+    /// <summary>Withdraws a request still on its path (pending or returned): it leaves every approver's inbox.
+    /// The reason is required. The caller's module checks who may, and updates its own record.</summary>
+    Task<Result<bool>> WithdrawAsync(long approvalRequestId, string reason, CancellationToken ct = default);
 }
 
 /// <summary>One decision on a request's path, in order. Action: Approved | Rejected | ChangesRequested | Returned.</summary>
@@ -49,7 +55,7 @@ public sealed record ApprovalProgressDto(
 public sealed record ApprovalInboxItem(
     long TaskId, long RequestId, string Number, string RequestType, string SourceModule, long SourceId,
     string Title, string? RequesterName, DateTime SubmittedAt, string StageName, DateTime DueAt, bool IsOverdue,
-    string AllowedActions);
+    string AllowedActions, bool IsOwnRequest = false);
 
 /// <summary>Called by the workflow engine for runs whose entity is an approval request.</summary>
 public interface IApprovalOutcomeHandler

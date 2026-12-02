@@ -235,8 +235,8 @@ public sealed class WorkflowService(
         db.WorkflowInstances.Add(instance);
         await db.SaveChangesAsync(ct);
 
-        var firstStage = def.Stages.OrderBy(s => s.Order).First();
-        await OpenTaskForStageAsync(instance, firstStage, ct);
+        var ordered = def.Stages.OrderBy(s => s.Order).ToList();
+        await OpenStageOrGroupAsync(instance, ordered, ordered[0], ct);
         await db.SaveChangesAsync(ct);
         await FlushStepMailsAsync(instance.Id, ct);
 
@@ -358,20 +358,50 @@ public sealed class WorkflowService(
         if (instance is null) return Result<WorkflowInstanceDto>.Fail("سير العمل غير موجود");
         if (instance.Status != WorkflowStatus.ChangesRequested)
             return Result<WorkflowInstanceDto>.Fail("سير العمل ليس بانتظار تعديل");
+        // An approval request is resubmitted from its own module's screen (IApprovalService.ResubmitAsync),
+        // which keeps the request and the source record in step with the run.
+        if (instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType)
+            return Result<WorkflowInstanceDto>.Fail("يُعاد إرسال طلب الموافقة من شاشة الطلب نفسه");
         if (instance.InitiatedByUserId != currentUser.UserId)
             return Result<WorkflowInstanceDto>.Fail("إعادة الإرسال من حق مُنشئ الطلب وحده");
+        return await ResumeCoreAsync(instance, note, ct);
+    }
 
+    public async Task<Result<WorkflowInstanceDto>> ResumeForModuleAsync(long instanceId, string? note, CancellationToken ct = default)
+    {
+        var instance = await db.WorkflowInstances
+            .Include(i => i.WorkflowDefinition).ThenInclude(d => d.Stages)
+            .FirstOrDefaultAsync(i => i.Id == instanceId, ct);
+        if (instance is null) return Result<WorkflowInstanceDto>.Fail("سير العمل غير موجود");
+        if (instance.Status != WorkflowStatus.ChangesRequested)
+            return Result<WorkflowInstanceDto>.Fail("سير العمل ليس بانتظار تعديل");
+        return await ResumeCoreAsync(instance, note, ct);
+    }
+
+    private async Task<Result<WorkflowInstanceDto>> ResumeCoreAsync(WorkflowInstance instance, string? note, CancellationToken ct)
+    {
         var ordered = instance.WorkflowDefinition.Stages.OrderBy(s => s.Order).ToList();
         if (ordered.Count == 0) return Result<WorkflowInstanceDto>.Fail("التعريف لا يحتوي على مراحل");
 
         var askedBy = ordered.FirstOrDefault(x => x.Id == instance.ChangesRequestedByStageId);
-        var resume = askedBy is null || askedBy.ReturnResume == ReturnResumeMode.RestartFromStart
-            ? ordered[0]
-            : askedBy;
+        var restart = askedBy is null || askedBy.ReturnResume == ReturnResumeMode.RestartFromStart;
+        var resume = restart ? ordered[0] : askedBy!;
 
         instance.Status = WorkflowStatus.Running;
         instance.ChangesRequestedByStageId = null;
-        await OpenTaskForStageAsync(instance, resume, ct);
+        if (!restart && resume.ParallelGroupId is { } group)
+        {
+            // Resuming inside a committee: members who already approved keep their vote; everyone else
+            // (including the member who asked for the changes) is asked again.
+            var votes = await LatestVotesAsync(instance.Id, GroupStageIds(ordered, group), ct);
+            var approved = votes.Where(IsApproval).Select(t => t.StageId).ToHashSet();
+            foreach (var s in ordered.Where(s => s.ParallelGroupId == group && !approved.Contains(s.Id)))
+                await OpenTaskForStageAsync(instance, s, ct);
+        }
+        else
+        {
+            await OpenStageOrGroupAsync(instance, ordered, resume, ct);
+        }
         await db.SaveChangesAsync(ct);
         await FlushStepMailsAsync(instance.Id, ct);
 
@@ -576,6 +606,13 @@ public sealed class WorkflowService(
         var instance = task.WorkflowInstance;
         var def = instance.WorkflowDefinition;
 
+        // An approval request is decided by others (QA bug 24: the requester sat on the committee and
+        // rejected his own hire). His task stays open, read-only; a committee quorum is reached without it.
+        if (instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
+            && r.Action != WorkflowActionType.Comment
+            && instance.InitiatedByUserId is { } requester && requester == currentUser.UserId)
+            return Result<WorkflowInstanceDto>.Fail("لا يمكنك اتخاذ قرار في طلب قدّمته بنفسك");
+
         // Nothing precedes the first stage: completing the task with nowhere to send it would leave
         // the run with no open task at all. (The archive-intake return below has its own meaning.)
         if (r.Action == WorkflowActionType.Return && instance.EntityType != "Document"
@@ -654,8 +691,17 @@ public sealed class WorkflowService(
             TriggeredByUserId = currentUser.UserId?.ToString(),
         });
 
+        // A "no" inside a committee with a quorum is one vote: the request dies only once the quorum
+        // can no longer be reached (QA bug 23).
+        var rejectIsVote = r.Action == WorkflowActionType.Reject
+            && task.Stage.RejectBehavior != RejectBehavior.ReturnToPreviousStage
+            && await QuorumStillReachableAsync(instance.Id, orderedStages, task.Stage, ct);
+
         switch (r.Action)
         {
+            case WorkflowActionType.Reject when rejectIsVote:
+                break;
+
             case WorkflowActionType.Reject
                 when task.Stage.RejectBehavior == RejectBehavior.ReturnToPreviousStage && currentIndex > 0:
                 // Bounced one desk back rather than killed: the previous approver corrects and re-approves,
@@ -707,6 +753,11 @@ public sealed class WorkflowService(
                 await AdvanceAfterApprovalAsync(instance, orderedStages, task, eventDocumentId, ct);
                 break;
         }
+
+        // A run that ended (approved, rejected, or parked on the requester) leaves no task behind: the
+        // other committee members' tasks would otherwise stay in their worklists.
+        if (instance.Status != WorkflowStatus.Running)
+            await CloseOpenTasksAsync(instance.Id, null, "(أُغلقت — انتهى المسار)", ct);
 
         // Approval requests: the request's effect runs before the decision is saved, in the same
         // transaction (opened by ActOnTaskAsync), so neither is committed without the other.
@@ -853,7 +904,10 @@ public sealed class WorkflowService(
         instance.CurrentAssigneePositionId = positionId;
         instance.DueAt = due;
 
-        if (userId is { } uid)
+        // The requester sitting on his own request's path cannot act on it, so is not told to.
+        var ownRequest = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
+            && userId is not null && userId == instance.InitiatedByUserId;
+        if (userId is { } uid && !ownRequest)
             await NotifyAsync(uid, $"مهمة جديدة: {stage.Name}",
                 $"لديك معاملة بانتظار إجراءك في مرحلة \"{stage.Name}\".",
                 instance.EntityType, instance.EntityId, ct);
@@ -872,34 +926,27 @@ public sealed class WorkflowService(
         // --- Parallel join ---
         if (completedStage.ParallelGroupId is { } groupId)
         {
-            var groupStages = orderedStages.Where(s => s.ParallelGroupId == groupId).ToList();
-            var groupStageIds = groupStages.Select(s => s.Id).ToHashSet();
+            var groupStageIds = GroupStageIds(orderedStages, groupId);
+            // Each member's current vote — including the one being cast now, which is not saved yet.
+            var votes = await LatestVotesAsync(instance.Id, groupStageIds, ct);
+            var approvals = votes.Count(IsApproval);
+            var stillOpen = votes.Any(t => t.CompletedAt == null);
 
-            // Quorum ("2 of 3") wins over the all/any flag when it is set, and is read from whichever
-            // stage in the group carries it — an admin setting it on one stage means it for the group.
-            var quorum = groupStages.Select(s => s.MinimumApprovals).FirstOrDefault(v => v is > 0);
-
-            if (quorum is { } needed && needed < groupStages.Count)
+            if (QuorumOf(orderedStages, groupId) is { } needed)
             {
-                var approvals = await db.WorkflowTasks.CountAsync(t => t.WorkflowInstanceId == instance.Id
-                    && t.CompletedAt != null && groupStageIds.Contains(t.StageId)
-                    && (t.ActionTaken == WorkflowActionType.Approve || t.ActionTaken == WorkflowActionType.Close), ct);
                 if (approvals < needed) return;
-                await CloseRemainingParallelAsync(instance.Id, groupStageIds,
-                    $"(تم تجاوزها — اكتمل النصاب {needed} من {groupStages.Count})", ct);
+                await CloseOpenTasksAsync(instance.Id, groupStageIds,
+                    $"(تم تجاوزها — اكتمل النصاب {needed} من {groupStageIds.Count})", ct);
             }
             else if (completedStage.RequiresAllParallelComplete)
             {
                 // AND join: wait until every parallel task in the group is completed.
-                var stillOpen = await db.WorkflowTasks.AnyAsync(t => t.WorkflowInstanceId == instance.Id
-                    && t.CompletedAt == null && groupStageIds.Contains(t.StageId), ct);
                 if (stillOpen) return;
             }
             else
             {
                 // OR join: the first approval releases; the rest are closed as superseded.
-                await CloseRemainingParallelAsync(instance.Id, groupStageIds,
-                    "(تم تجاوزها — اكتمل مسار متوازٍ)", ct);
+                await CloseOpenTasksAsync(instance.Id, groupStageIds, "(تم تجاوزها — اكتمل مسار متوازٍ)", ct);
             }
 
             currentIndex = orderedStages.FindLastIndex(s => s.ParallelGroupId == groupId);
@@ -911,27 +958,100 @@ public sealed class WorkflowService(
         var nextIndex = NextOpenableIndex(orderedStages, currentIndex, context);
         if (nextIndex < 0) { CompleteInstance(instance, eventDocumentId); return; }
 
-        var nextStage = orderedStages[nextIndex];
-        if (nextStage.ParallelGroupId is { } ng)
-            foreach (var ps in orderedStages.Where(s => s.ParallelGroupId == ng))
-                await OpenTaskForStageAsync(instance, ps, ct);
-        else
-            await OpenTaskForStageAsync(instance, nextStage, ct);
+        await OpenStageOrGroupAsync(instance, orderedStages, orderedStages[nextIndex], ct);
     }
 
-    /// <summary>Closes the still-open tasks of a parallel group once the join has released, so they
-    /// leave every worklist at the same moment the run moves on.</summary>
-    private async Task CloseRemainingParallelAsync(long instanceId, HashSet<long> groupStageIds, string note,
-        CancellationToken ct)
+    /// <summary>Opens a stage, or — when it belongs to a parallel group — every stage of the group.</summary>
+    private async Task OpenStageOrGroupAsync(WorkflowInstance instance, List<WorkflowStage> orderedStages,
+        WorkflowStage stage, CancellationToken ct)
     {
-        var remaining = await db.WorkflowTasks.Where(t => t.WorkflowInstanceId == instanceId
-            && t.CompletedAt == null && groupStageIds.Contains(t.StageId)).ToListAsync(ct);
+        if (stage.ParallelGroupId is { } group)
+            foreach (var ps in orderedStages.Where(s => s.ParallelGroupId == group))
+                await OpenTaskForStageAsync(instance, ps, ct);
+        else
+            await OpenTaskForStageAsync(instance, stage, ct);
+    }
+
+    private static HashSet<long> GroupStageIds(List<WorkflowStage> orderedStages, int groupId) =>
+        orderedStages.Where(s => s.ParallelGroupId == groupId).Select(s => s.Id).ToHashSet();
+
+    /// <summary>The group's quorum ("2 of 3"), read from whichever stage carries it — an admin setting it
+    /// on one stage means it for the group. Null when unset or not below the group size (then the
+    /// all/any flag decides).</summary>
+    private static int? QuorumOf(List<WorkflowStage> orderedStages, int groupId)
+    {
+        var group = orderedStages.Where(s => s.ParallelGroupId == groupId).ToList();
+        var quorum = group.Select(s => s.MinimumApprovals).FirstOrDefault(v => v is > 0);
+        return quorum is { } q && q < group.Count ? q : null;
+    }
+
+    private static bool IsApproval(WorkflowTask t) =>
+        t.CompletedAt != null && t.ActionTaken is WorkflowActionType.Approve or WorkflowActionType.Close;
+
+    /// <summary>The latest task of each stage in the group: that member's current vote. A member asked
+    /// again (resubmission, or a reject bounced back) is judged on the newest task only.
+    /// Tracked tasks come back with their in-memory state, so a decision made in this call counts.</summary>
+    private async Task<List<WorkflowTask>> LatestVotesAsync(long instanceId, HashSet<long> groupStageIds, CancellationToken ct)
+    {
+        var tasks = await db.WorkflowTasks
+            .Where(t => t.WorkflowInstanceId == instanceId && groupStageIds.Contains(t.StageId))
+            .ToListAsync(ct);
+        return tasks.GroupBy(t => t.StageId).Select(g => g.OrderByDescending(t => t.Id).First()).ToList();
+    }
+
+    /// <summary>True when the stage sits in a committee with a quorum that the open members can still
+    /// reach after this rejection.</summary>
+    private async Task<bool> QuorumStillReachableAsync(long instanceId, List<WorkflowStage> orderedStages,
+        WorkflowStage stage, CancellationToken ct)
+    {
+        if (stage.ParallelGroupId is not { } group || QuorumOf(orderedStages, group) is not { } needed) return false;
+        var votes = await LatestVotesAsync(instanceId, GroupStageIds(orderedStages, group), ct);
+        return votes.Count(IsApproval) + votes.Count(t => t.CompletedAt == null) >= needed;
+    }
+
+    /// <summary>Closes a run's still-open tasks (all of them, or one group's), so they leave every worklist
+    /// at the moment the run moves on, and clears the "new task" notifications that pointed at them.</summary>
+    private async Task CloseOpenTasksAsync(long instanceId, HashSet<long>? stageIds, string note, CancellationToken ct)
+    {
+        // Loaded without a status filter: the database still sees a task decided in this call as open.
+        var tasks = await db.WorkflowTasks.Include(t => t.WorkflowInstance)
+            .Where(t => t.WorkflowInstanceId == instanceId).ToListAsync(ct);
+        var remaining = tasks.Where(t => t.CompletedAt == null && (stageIds is null || stageIds.Contains(t.StageId))).ToList();
+        if (remaining.Count == 0) return;
+
+        var now = DateTime.UtcNow;
         foreach (var rem in remaining)
         {
             rem.Status = WorkflowTaskStatus.Completed;
-            rem.CompletedAt = DateTime.UtcNow;
+            rem.CompletedAt = now;
             rem.Note = note;
         }
+
+        var instance = remaining[0].WorkflowInstance;
+        var users = remaining.Where(t => t.AssignedToUserId != null).Select(t => t.AssignedToUserId!.Value).ToList();
+        if (users.Count == 0) return;
+        var stale = await db.Notifications
+            .Where(n => users.Contains(n.RecipientUserId) && !n.IsRead && n.Type == NotificationType.Task
+                && n.EntityType == instance.EntityType && n.EntityId == instance.EntityId)
+            .ToListAsync(ct);
+        foreach (var n in stale) { n.IsRead = true; n.ReadAt = now; }
+    }
+
+    public async Task<Result<bool>> CancelRunAsync(long instanceId, string reason, CancellationToken ct = default)
+    {
+        var instance = await db.WorkflowInstances.FirstOrDefaultAsync(i => i.Id == instanceId, ct);
+        if (instance is null) return Result<bool>.Fail("سير العمل غير موجود");
+        if (instance.Status is not (WorkflowStatus.Running or WorkflowStatus.ChangesRequested))
+            return Result<bool>.Fail("سير العمل منتهٍ");
+
+        await CloseOpenTasksAsync(instance.Id, null, "(أُغلقت — سُحب الطلب)", ct);
+        instance.Status = WorkflowStatus.Cancelled;
+        instance.CompletedAt = DateTime.UtcNow;
+        instance.CurrentStageId = null;
+        instance.CurrentAssigneePositionId = null;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Cancelled", instance.EntityType, instance.EntityId, null, newValues: reason, ct: ct);
+        return Result<bool>.Ok(true);
     }
 
     /// <summary>Closes the loop with the requester when a run ends: approved, rejected, or returned for

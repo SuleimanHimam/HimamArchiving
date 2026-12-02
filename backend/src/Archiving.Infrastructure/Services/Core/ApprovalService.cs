@@ -85,12 +85,15 @@ public sealed class ApprovalService(
         var names = await db.Users.AsNoTracking().Where(u => requesterIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
 
+        var me = currentUser.UserId;
         return tasks.Where(t => requests.ContainsKey(t.EntityId)).Select(t =>
         {
             var a = requests[t.EntityId];
+            // The requester's own request is shown, read-only: the engine refuses his decision on it.
+            var own = me is not null && a.RequesterUserId == me;
             return new ApprovalInboxItem(t.TaskId, a.Id, a.Number, a.RequestType, a.SourceModule, a.SourceId, a.Title,
                 a.RequesterUserId is { } u ? names.GetValueOrDefault(u) : null, a.CreatedAt,
-                t.StageName, t.DueAt, t.IsOverdue, t.AllowedActions);
+                t.StageName, t.DueAt, t.IsOverdue, own ? "None" : t.AllowedActions, own);
         }).ToList();
     }
 
@@ -107,6 +110,7 @@ public sealed class ApprovalService(
             .ToListAsync(ct);
 
         var userIds = tasks.Select(t => t.CompletedByUserId).Concat(tasks.Select(t => t.AssignedToUserId))
+            .Append(request.UpdatedBy)
             .Where(u => u is not null).Select(u => u!.Value).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
@@ -127,6 +131,10 @@ public sealed class ApprovalService(
             }, t.CompletedAt!.Value, t.Note))
             .ToList();
 
+        // Withdrawn: who pulled it back, when, and why.
+        if (request.Status == ApprovalRequestStatus.Cancelled && request.DecidedAt is { } withdrawnAt)
+            steps.Add(new ApprovalStepDto(string.Empty, UserName(request.UpdatedBy), "Withdrawn", withdrawnAt, request.DecisionNote));
+
         // Pending: the open tasks name the desk(s) it is waiting on — the person when one is resolved,
         // else the seat, so a vacant seat still says where the request is stuck.
         string? stage = null, with = null;
@@ -141,6 +149,51 @@ public sealed class ApprovalService(
             since = open.Min(t => t.CreatedAt);
         }
         return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps);
+    }
+
+    public Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default) =>
+        // Loaded inside the body: a retried transaction starts from a cleared change tracker.
+        db.InTransactionAsync(async () =>
+        {
+            var request = await db.ApprovalRequests.FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
+            if (request is null) return Result<ApprovalRequestDto>.Fail("طلب الموافقة غير موجود");
+            if (request.Status != ApprovalRequestStatus.Returned || request.WorkflowInstanceId is not { } instanceId)
+                return Result<ApprovalRequestDto>.Fail("الطلب ليس معاداً للتعديل");
+
+            request.Status = ApprovalRequestStatus.Pending;
+            request.DecidedAt = null;
+            request.DecisionNote = null;
+            var resumed = await workflow.ResumeForModuleAsync(instanceId, null, ct);
+            if (!resumed.Succeeded) return Result<ApprovalRequestDto>.Fail(resumed.Error ?? "تعذّر إعادة إرسال الطلب");
+            await audit.WriteAsync("Resubmitted", "ApprovalRequest", request.Id, request.Number, ct: ct);
+            return Result<ApprovalRequestDto>.Ok(ToDto(request));
+        }, result => result.Succeeded, ct);
+
+    public async Task<Result<bool>> WithdrawAsync(long approvalRequestId, string reason, CancellationToken ct = default)
+    {
+        reason = reason?.Trim() ?? string.Empty;
+        if (reason.Length is 0 or > 2000) return Result<bool>.Fail("سبب السحب مطلوب ولا يتجاوز 2000 حرف");
+
+        return await db.InTransactionAsync(async () =>
+        {
+            var request = await db.ApprovalRequests.FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
+            if (request is null) return Result<bool>.Fail("طلب الموافقة غير موجود");
+            if (request.Status is not (ApprovalRequestStatus.Pending or ApprovalRequestStatus.Returned))
+                return Result<bool>.Fail("الطلب منتهٍ ولا يمكن سحبه");
+
+            request.Status = ApprovalRequestStatus.Cancelled;
+            request.DecidedAt = DateTime.UtcNow;
+            request.DecisionNote = reason;
+            if (request.WorkflowInstanceId is { } instanceId)
+            {
+                // Saves the request with the run.
+                var cancelled = await workflow.CancelRunAsync(instanceId, reason, ct);
+                if (!cancelled.Succeeded) return cancelled;
+            }
+            else await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Withdrawn", "ApprovalRequest", request.Id, request.Number, newValues: reason, ct: ct);
+            return Result<bool>.Ok(true);
+        }, result => result.Succeeded, ct);
     }
 
     internal static ApprovalRequestDto ToDto(ApprovalRequest a) => new(a.Id, a.Number, a.RequestType, a.SourceModule,

@@ -132,7 +132,8 @@ public sealed class HrPersonnelActionsController(IPersonnelActionService actions
 
     [HttpPost("{id:long}/cancel")]
     [HasPermission("HrActions.Create")]
-    public async Task<IActionResult> Cancel(long id, CancellationToken ct) => this.From(await actions.CancelAsync(id, ct));
+    public async Task<IActionResult> Cancel(long id, [FromBody] CancelActionRequest? request, CancellationToken ct) =>
+        this.From(await actions.CancelAsync(id, request?.Reason, ct));
 
     [HttpGet("{id:long}/progress")]
     [HasPermission("HrActions.View")]

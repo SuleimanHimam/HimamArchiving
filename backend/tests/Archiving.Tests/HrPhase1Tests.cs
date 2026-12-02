@@ -92,6 +92,10 @@ public class HrPhase1Tests
             Task.FromResult<IReadOnlyList<ApprovalInboxItem>>([]);
         public Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default) =>
             Task.FromResult<ApprovalProgressDto?>(null);
+        public Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<Result<bool>> WithdrawAsync(long approvalRequestId, string reason, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>Workflow engine stand-in that answers only the worklist; any other call is a test bug.</summary>
@@ -343,6 +347,70 @@ public class HrPhase1Tests
             new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0001", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق")));
 
         Assert.False(r.Succeeded);
+    }
+
+    // QA bug 26: a hire onto a held seat went through and the seat was silently dropped.
+    private static long AddSeat(Ctx c, long? occupant = null)
+    {
+        var seat = new Position { Title = "مقعد تجريبي", OrgUnitId = UnitA, CurrentOccupantUserId = occupant };
+        c.Db.Positions.Add(seat);
+        c.Db.SaveChanges();
+        return seat.Id;
+    }
+
+    [Fact]
+    public async Task Hire_onto_a_seat_a_login_occupies_is_refused()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c, occupant: UserOne);
+
+        var r = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Hire], null,
+            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0300", "موظف جديد", null, "Civil", UnitA, seat, "مدقق")));
+
+        Assert.False(r.Succeeded);
+        Assert.Contains("مشغول", r.Error);
+    }
+
+    [Fact]
+    public async Task Hire_onto_a_seat_filled_while_pending_is_refused_at_execution()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
+            new PersonnelActionPayload("T-0301", "موظف جديد", null, "Civil", UnitA, seat, "مدقق"));
+        var holder = AddEmployee(c.Db, "T-0302", user: null);
+        holder.PositionId = seat;
+        await c.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => DecideAsync(c, id, WorkflowStatus.Completed));
+        Assert.Contains("مشغول", ex.Message);
+    }
+
+    [Fact]
+    public async Task Hire_onto_a_vacant_seat_puts_the_employee_on_it()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
+            new PersonnelActionPayload("T-0303", "موظف جديد", null, "Civil", UnitA, seat, "مدقق"));
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Equal(seat, (await c.Db.Employees.SingleAsync(x => x.EmployeeNumber == "T-0303")).PositionId);
+    }
+
+    [Fact]
+    public async Task Cancel_needs_a_reason_and_records_it()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        var id = await DraftAsync(c, PersonnelActionEffect.Penalty, e.Id, new PersonnelActionPayload(Notes: "ملاحظة"));
+
+        Assert.False((await Actions(c).CancelAsync(id, "  ")).Succeeded);
+        var r = await Actions(c).CancelAsync(id, "أُدخلت بالخطأ");
+
+        Assert.True(r.Succeeded, r.Error);
+        Assert.Equal(("Cancelled", "أُدخلت بالخطأ"), (r.Value!.Status, r.Value.DecisionNote));
     }
 
     [Fact]

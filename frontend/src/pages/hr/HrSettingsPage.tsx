@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Trash2 } from 'lucide-react'
@@ -40,6 +40,18 @@ export default function HrSettingsPage() {
   )
 }
 
+/** The edit form sits under the table: bring it into view when a row's ✏ is pressed (QA bug 22),
+ *  so the click visibly does something even on a long list. */
+function useRevealOnEdit(editing: unknown) {
+  const ref = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (!editing || !ref.current) return
+    ref.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    ref.current.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled])')?.focus({ preventScroll: true })
+  }, [editing])
+  return ref
+}
+
 function ActionTypes() {
   const { t } = useTranslation()
   const toast = useToast()
@@ -49,6 +61,7 @@ function ActionTypes() {
   const workflows = useQuery({ queryKey: ['workflow', 'definitions'], queryFn: workflow.definitions, enabled: canEdit }).data ?? []
   const empty: SaveActionType = { code: '', name: '', effect: 'Penalty', workflowDefinitionId: null, isActive: true }
   const [editing, setEditing] = useState<ActionTypeDto | null>(null)
+  const formRef = useRevealOnEdit(editing)
   const [f, setF] = useState<SaveActionType>(empty)
   const [busy, setBusy] = useState(false)
 
@@ -101,7 +114,7 @@ function ActionTypes() {
         </table>
       </div>
       {canEdit && (
-        <form className="form-grid" onSubmit={submit} style={{ marginTop: '1rem' }}>
+        <form ref={formRef} className="form-grid" onSubmit={submit} style={{ marginTop: '1rem' }}>
           <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{editing ? t('hr.common.edit') : t('hr.settings.addType')}</h4>
           <LabeledInput label={t('hr.settings.code')} required dir="ltr" value={f.code} onChange={(e) => setF((x) => ({ ...x, code: e.target.value }))} />
           <LabeledInput label={t('hr.settings.name')} required value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} containerClassName="field--wide" />
@@ -137,6 +150,7 @@ function Lists() {
   const rows = useQuery({ queryKey: ['hr', 'lookups', 'admin', category], queryFn: () => hrApi.lookups(category) })
   const empty = (): SaveLookup => ({ category, code: '', name: '', nameEn: null, sortOrder: 0, isActive: true })
   const [editing, setEditing] = useState<LookupDto | null>(null)
+  const formRef = useRevealOnEdit(editing)
   const [f, setF] = useState<SaveLookup>(empty)
   const [busy, setBusy] = useState(false)
 
@@ -206,7 +220,7 @@ function Lists() {
         </table>
       </div>
       {canEdit && (
-        <form className="form-grid" onSubmit={submit} style={{ marginTop: '1rem' }}>
+        <form ref={formRef} className="form-grid" onSubmit={submit} style={{ marginTop: '1rem' }}>
           <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{editing ? t('hr.common.edit') : t('hr.settings.addValue')}</h4>
           <LabeledInput label={t('hr.settings.code')} required dir="ltr" value={f.code} onChange={(e) => setF((x) => ({ ...x, code: e.target.value }))} />
           <LabeledInput label={t('hr.settings.name')} required value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} />

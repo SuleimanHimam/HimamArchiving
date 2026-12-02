@@ -429,6 +429,12 @@ internal sealed class NoopWorkflowService : IWorkflowService
     public Task<Archiving.Application.Common.Models.Result<Archiving.Application.Features.Workflow.WorkflowInstanceDto>> ResubmitAsync(long instanceId, string? note, CancellationToken ct = default)
         => throw new NotSupportedException();
 
+    public Task<Archiving.Application.Common.Models.Result<Archiving.Application.Features.Workflow.WorkflowInstanceDto>> ResumeForModuleAsync(long instanceId, string? note, CancellationToken ct = default)
+        => throw new NotSupportedException();
+
+    public Task<Archiving.Application.Common.Models.Result<bool>> CancelRunAsync(long instanceId, string reason, CancellationToken ct = default)
+        => throw new NotSupportedException();
+
     public Task<Archiving.Application.Features.Workflow.WorkflowMailContextDto?> ContextForInternalMailAsync(long internalMailId, CancellationToken ct = default)
         => Task.FromResult<Archiving.Application.Features.Workflow.WorkflowMailContextDto?>(null);
 
