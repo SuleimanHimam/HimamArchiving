@@ -20,7 +20,8 @@ public sealed class PersonnelActionService(
     AppDbContext db,
     IAccessScope scope,
     IAuditWriter audit,
-    IApprovalService approvals) : IPersonnelActionService
+    IApprovalService approvals,
+    ICurrentUser? currentUser = null) : IPersonnelActionService
 {
     public const string RequestType = "hr.action";
     private const string NotFound = "الحركة غير موجودة";
@@ -100,6 +101,23 @@ public sealed class PersonnelActionService(
         if (error is not null) return Result<PersonnelActionDto>.Fail(error);
 
         var title = $"{a.ActionType.Name}: {await SubjectNameAsync(a, ct)}";
+
+        // A returned action goes back on its own request: same number, resuming where the returning
+        // stage says, with the approvals already given kept (QA bug 20).
+        if (a.Status == PersonnelActionStatus.Returned && a.ApprovalRequestId is { } returnedRequest)
+        {
+            return await db.InTransactionAsync(async () =>
+            {
+                var resumed = await approvals.ResubmitAsync(returnedRequest, ct);
+                if (!resumed.Succeeded) return Result<PersonnelActionDto>.Fail(resumed.Error!);
+                a.Status = PersonnelActionStatus.Submitted;
+                a.DecisionNote = null;
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("Resubmitted", "PersonnelAction", a.Id, title, ct: ct);
+                return Result<PersonnelActionDto>.Ok((await ToDtosAsync(db, [a], ct))[0]);
+            }, r => r.Succeeded, ct);
+        }
+
         var result = await db.InTransactionAsync(async () =>
         {
             var submitted = await approvals.SubmitAsync(
@@ -119,24 +137,57 @@ public sealed class PersonnelActionService(
     public async Task<Result<Archiving.Application.Features.Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default)
     {
         // Scoped like GetAsync: an action the caller cannot see has no progress to show either.
-        var requestId = await (await ScopedAsync(ct)).Where(a => a.Id == id).Select(a => (long?)a.ApprovalRequestId).FirstOrDefaultAsync(ct);
-        if (requestId is null && !await (await ScopedAsync(ct)).AnyAsync(a => a.Id == id, ct))
-            return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Fail(NotFound);
-        var progress = requestId is { } rid ? await approvals.ProgressAsync(rid, ct) : null;
+        var a = await (await ScopedAsync(ct)).Where(x => x.Id == id)
+            .Select(x => new { x.ApprovalRequestId, x.Status, x.UpdatedBy, x.UpdatedAt, x.DecisionNote })
+            .FirstOrDefaultAsync(ct);
+        if (a is null) return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Fail(NotFound);
+        if (a.ApprovalRequestId is { } rid && await approvals.ProgressAsync(rid, ct) is { } progress)
+            return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Ok(progress);
+
+        // Never submitted. A cancelled draft still says who cancelled it, when, and why.
+        IReadOnlyList<Archiving.Application.Features.Core.ApprovalStepDto> steps = [];
+        if (a.Status == PersonnelActionStatus.Cancelled && a.UpdatedAt is { } at)
+        {
+            var by = a.UpdatedBy is { } u ? await db.Users.Where(x => x.Id == u).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
+            steps = [new(string.Empty, by, "Withdrawn", at, a.DecisionNote)];
+        }
         return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Ok(
-            progress ?? new Archiving.Application.Features.Core.ApprovalProgressDto("NotSubmitted", null, null, null, []));
+            new Archiving.Application.Features.Core.ApprovalProgressDto(
+                a.Status == PersonnelActionStatus.Cancelled ? "Cancelled" : "NotSubmitted", null, null, null, steps));
     }
 
-    public async Task<Result<PersonnelActionDto>> CancelAsync(long id, CancellationToken ct = default)
+    public async Task<Result<PersonnelActionDto>> CancelAsync(long id, string? reason, CancellationToken ct = default)
     {
+        var why = CoreGuards.Clean(reason);
+        if (why.Length is 0 or > 2000) return Result<PersonnelActionDto>.Fail("سبب الإلغاء مطلوب ولا يتجاوز 2000 حرف");
         var a = await FindTrackedAsync(id, ct);
         if (a is null) return Result<PersonnelActionDto>.Fail(NotFound);
-        if (a.Status is not (PersonnelActionStatus.Draft or PersonnelActionStatus.Returned))
-            return Result<PersonnelActionDto>.Fail("لا تُلغى إلا مسودة أو حركة معادة");
-        a.Status = PersonnelActionStatus.Cancelled;
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("Cancelled", "PersonnelAction", a.Id, a.ActionType.Name, ct: ct);
-        return Result<PersonnelActionDto>.Ok((await ToDtosAsync(db, [a], ct))[0]);
+        if (a.Status is not (PersonnelActionStatus.Draft or PersonnelActionStatus.Returned or PersonnelActionStatus.Submitted))
+            return Result<PersonnelActionDto>.Fail("لا تُلغى إلا حركة لم تُنفّذ ولم تُرفض");
+
+        // Withdrawing a request still with the approvers is for the person who sent it, or the System Admin
+        // (QA bug 25). Draft and returned actions stay with whoever may create actions.
+        if (a.Status == PersonnelActionStatus.Submitted && a.ApprovalRequestId is { } pendingId)
+        {
+            var requester = await db.ApprovalRequests.Where(r => r.Id == pendingId).Select(r => r.RequesterUserId).FirstOrDefaultAsync(ct);
+            if (requester != currentUser?.UserId && !await scope.IsSystemAdminAsync(ct))
+                return Result<PersonnelActionDto>.Fail("سحب الطلب من حق مقدّمه أو مدير النظام");
+        }
+
+        return await db.InTransactionAsync(async () =>
+        {
+            // A submitted or returned action has a request on the path: withdraw it, so it leaves every inbox.
+            if (a.ApprovalRequestId is { } requestId && a.Status != PersonnelActionStatus.Draft)
+            {
+                var withdrawn = await approvals.WithdrawAsync(requestId, why, ct);
+                if (!withdrawn.Succeeded) return Result<PersonnelActionDto>.Fail(withdrawn.Error!);
+            }
+            a.Status = PersonnelActionStatus.Cancelled;
+            a.DecisionNote = why;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Cancelled", "PersonnelAction", a.Id, a.ActionType.Name, newValues: why, ct: ct);
+            return Result<PersonnelActionDto>.Ok((await ToDtosAsync(db, [a], ct))[0]);
+        }, r => r.Succeeded, ct);
     }
 
     // ---- internals ----
@@ -200,6 +251,8 @@ public sealed class PersonnelActionService(
             _ => null,
         };
         error ??= await ValidateReferencesAsync(p, ct);
+        if (error is null && type.Effect == PersonnelActionEffect.Transfer && p.PositionId is { } seat && seat != employee.PositionId)
+            error = await SeatTakenAsync(db, seat, employee.Id, employee.UserId, ct);
         return error is null ? (type, null) : (null, error);
     }
 
@@ -214,7 +267,25 @@ public sealed class PersonnelActionService(
         if (p.OrgUnitId is null) return "الوحدة التنظيمية مطلوبة";
         if (await db.Employees.IgnoreQueryFilters().AnyAsync(e => e.EmployeeNumber == p.EmployeeNumber, ct))
             return "الرقم الوظيفي مستخدم";
-        return await ValidateReferencesAsync(p, ct);
+        return await ValidateReferencesAsync(p, ct)
+            ?? (p.PositionId is { } seat ? await SeatTakenAsync(db, seat, null, null, ct) : null);
+    }
+
+    /// <summary>
+    /// A seat has one holder (QA bug 26: a hire onto a held seat went through and the choice was dropped).
+    /// Held = a login occupies it, or another employee still in service is on it. Checked on save, on
+    /// submit, and again when the action is executed.
+    /// </summary>
+    internal static async Task<string?> SeatTakenAsync(AppDbContext db, long positionId, long? employeeId,
+        long? employeeUserId, CancellationToken ct)
+    {
+        var seat = await db.Positions.Where(x => x.Id == positionId)
+            .Select(x => new { x.Title, x.CurrentOccupantUserId }).FirstOrDefaultAsync(ct);
+        if (seat is null) return "المقعد الوظيفي غير موجود";
+        var taken = (seat.CurrentOccupantUserId is { } occupant && occupant != employeeUserId)
+            || await db.Employees.AnyAsync(e => e.PositionId == positionId && e.Id != employeeId
+                && e.Status != EmployeeStatus.Terminated, ct);
+        return taken ? $"المقعد «{seat.Title}» مشغول. اختر مقعداً شاغراً، أو انقل شاغله أولاً" : null;
     }
 
     private async Task<string?> ValidateReferencesAsync(PersonnelActionPayload p, CancellationToken ct)

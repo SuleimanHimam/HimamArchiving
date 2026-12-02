@@ -1167,7 +1167,8 @@
       "primary": "Primary",
       "salaryLater": "Basic salary and allowances are managed in payroll",
       "laterPhase": "Built in a later phase",
-      "noProfile": "No data entered yet"
+      "noProfile": "No data entered yet",
+      "seat": "Seat"
     },
     "actionStatus": {
       "Draft": "Draft",
@@ -1217,7 +1218,15 @@
       "keepCurrent": "Unchanged",
       "noPath": "No approval path",
       "noPathHint": "Set the approval path in HR settings before submitting",
-      "recordOnly": "Recorded on the file; its payroll effect applies with the payroll module"
+      "recordOnly": "Recorded on the file; its payroll effect applies with the payroll module",
+      "withdraw": "Withdraw from approval",
+      "withdrawTitle": "Withdraw request",
+      "cancelTitle": "Cancel action",
+      "confirmWithdraw": "The request leaves the approvers' inboxes and the action is cancelled. Who withdrew it, when and why are recorded.",
+      "cancelReason": "Reason",
+      "cancelReasonRequired": "A reason is required",
+      "seatTaken": "{{title}} (taken: {{name}})",
+      "listsFailed": "The lists could not be loaded from the server. Try again before saving."
     },
     "clearance": {
       "title": "Clearances",
@@ -1282,7 +1291,9 @@
       "Return": "Returned to the previous step"
     },
     "Return": "Return to previous step",
-    "reasonRequired": "A reason is required"
+    "reasonRequired": "A reason is required",
+    "ownRequest": "Your request: decided by others",
+    "ownRequestHint": "You submitted this request, so you do not decide it. The other members reach the quorum."
   },
   "conn": {
     "lost": "Connection to the server was lost. Stay on this page: what you entered is kept, and the app reconnects on its own.",
@@ -2155,7 +2166,8 @@
       "Approved": "approved",
       "Rejected": "rejected",
       "ChangesRequested": "returned for changes",
-      "Returned": "returned to the previous step"
+      "Returned": "returned to the previous step",
+      "Withdrawn": "withdrew the request"
     }
   }
 }

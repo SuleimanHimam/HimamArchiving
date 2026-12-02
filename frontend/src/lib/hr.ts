@@ -161,7 +161,7 @@ export const hrApi = {
   createAction: (b: SavePersonnelAction) => d(api.post<PersonnelActionDto>('/hr/actions', b)),
   updateAction: (id: number, b: SavePersonnelAction) => d(api.put<PersonnelActionDto>(`/hr/actions/${id}`, b)),
   submitAction: (id: number) => d(api.post<PersonnelActionDto>(`/hr/actions/${id}/submit`)),
-  cancelAction: (id: number) => d(api.post<PersonnelActionDto>(`/hr/actions/${id}/cancel`)),
+  cancelAction: (id: number, reason: string) => d(api.post<PersonnelActionDto>(`/hr/actions/${id}/cancel`, { reason })),
   actionProgress: (id: number) => d(api.get<ApprovalProgress>(`/hr/actions/${id}/progress`)),
 
   // clearance

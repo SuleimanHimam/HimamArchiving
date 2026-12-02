@@ -15,6 +15,8 @@ export interface ApprovalInboxItem {
   dueAt: string
   isOverdue: boolean
   allowedActions: string
+  /** The caller submitted it: shown read-only, decided by the other members. */
+  isOwnRequest: boolean
 }
 
 export const approvalsApi = {

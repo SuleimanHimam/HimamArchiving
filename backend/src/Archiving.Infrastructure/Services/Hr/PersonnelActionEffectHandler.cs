@@ -59,6 +59,9 @@ public sealed class PersonnelActionEffectHandler(
             case PersonnelActionEffect.Transfer:
             {
                 var e = await EmployeeAsync(a, ct);
+                if (p.PositionId is { } seat && seat != e.PositionId
+                    && await PersonnelActionService.SeatTakenAsync(db, seat, e.Id, e.UserId, ct) is { } taken)
+                    throw new DomainException(taken + ". أعد الحركة لتصحيحها");
                 before = new { e.OrgUnitId, e.PositionId, e.JobTitle, e.SiteId };
                 e.OrgUnitId = p.OrgUnitId!.Value;
                 e.PositionId = p.PositionId ?? e.PositionId;
@@ -138,6 +141,9 @@ public sealed class PersonnelActionEffectHandler(
             throw new DomainException("الرقم الوظيفي مستخدم. أعد الحركة لتصحيحه");
         if (p.OrgUnitId is not { } unitId || !await db.OrgUnits.AnyAsync(u => u.Id == unitId, ct))
             throw new DomainException("الوحدة التنظيمية غير موجودة");
+        // Re-checked at execution: the seat may have been filled while the request was in the path.
+        if (p.PositionId is { } seat && await PersonnelActionService.SeatTakenAsync(db, seat, null, null, ct) is { } taken)
+            throw new DomainException(taken + ". أعد الحركة لتصحيحها");
 
         var employee = new Employee
         {

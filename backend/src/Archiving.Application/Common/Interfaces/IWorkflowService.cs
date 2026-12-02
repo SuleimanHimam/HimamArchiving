@@ -32,6 +32,13 @@ public interface IWorkflowService
     /// approved — is preserved.</summary>
     Task<Result<WorkflowInstanceDto>> ResubmitAsync(long instanceId, string? note, CancellationToken ct = default);
 
+    /// <summary>Resubmission of an approval run by its owning module, which has already checked who may
+    /// resubmit. Resumes where the returning stage was configured to, keeping earlier approvals.</summary>
+    Task<Result<WorkflowInstanceDto>> ResumeForModuleAsync(long instanceId, string? note, CancellationToken ct = default);
+
+    /// <summary>Withdraws a run that is still in flight: its open tasks leave every worklist.</summary>
+    Task<Result<bool>> CancelRunAsync(long instanceId, string reason, CancellationToken ct = default);
+
     /// <summary>The run attached to a piece of internal correspondence, with its timeline. Null when
     /// the correspondence is not part of a workflow.</summary>
     Task<WorkflowMailContextDto?> ContextForInternalMailAsync(long internalMailId, CancellationToken ct = default);

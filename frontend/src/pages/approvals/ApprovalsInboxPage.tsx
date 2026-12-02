@@ -85,6 +85,7 @@ export default function ApprovalsInboxPage() {
                     {i.isOverdue && <span className="status-pill s-overdue" style={{ marginInlineStart: '.4rem' }}>{t('approvals.overdue')}</span>}
                   </td>
                   <td className="row-actions">
+                    {i.isOwnRequest && <span className="muted" title={t('approvals.ownRequestHint')}>{t('approvals.ownRequest')}</span>}
                     {buttons.filter((b) => stageAllows(i.allowedActions, b.decision)).map(({ decision, Icon, cls }) => (
                       <button key={decision} className={`btn btn-sm ${cls}`} disabled={busy === i.taskId}
                         onClick={() => decide(i, decision)}>
