@@ -16,6 +16,11 @@ public interface IApprovalEffect
     Task OnApprovedAsync(ApprovalRequest request, CancellationToken ct);
     Task OnRejectedAsync(ApprovalRequest request, string reason, CancellationToken ct);
     Task OnReturnedAsync(ApprovalRequest request, string reason, CancellationToken ct);
+
+    /// <summary>The request's own values a conditional stage may test (e.g. "hr.effect" = "Hire").
+    /// Keys are prefixed with the module; values are invariant strings (enum names, ids, numbers).</summary>
+    Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(ApprovalRequest request, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
 }
 
 public sealed record SubmitApprovalRequest(
@@ -64,6 +69,10 @@ public interface IApprovalOutcomeHandler
 
     /// <summary>Maps the run's new state to the request status and calls the effect.</summary>
     Task HandleAsync(long approvalRequestId, Archiving.Domain.Enums.WorkflowStatus runStatus, string? note, CancellationToken ct);
+
+    /// <summary>What a conditional stage on this request's path can test: the request type, plus the
+    /// fields its module's effect exposes.</summary>
+    Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(long approvalRequestId, CancellationToken ct);
 }
 
 // ---- Reference lists ----

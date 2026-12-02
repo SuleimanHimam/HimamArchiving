@@ -400,6 +400,23 @@ public class HrPhase1Tests
     }
 
     [Fact]
+    public async Task A_hire_exposes_its_form_values_to_path_conditions()
+    {
+        var c = NewCtx();
+        var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
+            new PersonnelActionPayload("T-0304", "موظف جديد", null, "Contract", UnitB, JobTitle: "مدقق", GradeId: c.Grade2));
+        var effect = new PersonnelActionEffectHandler(c.Db, new NumberingService(c.Db, new NoopAuditWriter()), new NoopAuditWriter());
+
+        var fields = await ((IApprovalEffect)effect).ConditionFieldsAsync(new ApprovalRequest { SourceId = id }, CancellationToken.None);
+
+        Assert.Equal("Hire", fields["hr.effect"]);
+        Assert.Equal("HIRE", fields["hr.actionType"]);
+        Assert.Equal(UnitB.ToString(), fields["hr.orgUnitId"]);
+        Assert.Equal("Contract", fields["hr.category"]);
+        Assert.Equal(c.Grade2.ToString(), fields["hr.gradeId"]);
+    }
+
+    [Fact]
     public async Task Cancel_needs_a_reason_and_records_it()
     {
         var c = NewCtx();

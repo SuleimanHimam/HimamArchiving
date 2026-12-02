@@ -1347,7 +1347,17 @@
         "Title": "عنوان الوثيقة",
         "Status": "حالة الوثيقة",
         "Confidentiality": "درجة السرية",
-        "DocumentTypeId": "نوع الوثيقة (رقم)"
+        "DocumentTypeId": "نوع الوثيقة (رقم)",
+        "requestType": "نوع الطلب",
+        "hr": {
+          "actionType": "نوع الحركة الإدارية",
+          "effect": "أثر الحركة",
+          "orgUnitId": "الوحدة التنظيمية",
+          "category": "فئة الموظف",
+          "gradeId": "الدرجة",
+          "appointmentTypeId": "نوع التعيين",
+          "siteId": "مكان العمل"
+        }
       },
       "ops": {
         "equals": "يساوي",
@@ -1356,6 +1366,22 @@
         "lessThan": "أصغر من",
         "contains": "يحتوي",
         "isEmpty": "فارغ"
+      },
+      "pick": "— اختر —",
+      "hintApproval": "حقول الطلب نفسه: لحركة على موظف قائم تُفحص القيمة الجديدة إن غيّرتها الحركة، وإلا الحالية.",
+      "actions": {
+        "Approve": "اعتماد",
+        "Forward": "تحويل"
+      },
+      "requestTypes": {
+        "hr": {
+          "action": "حركة إدارية",
+          "leave": "إجازة"
+        },
+        "supply": {
+          "issue": "طلب صرف",
+          "document": "محضر لوازم"
+        }
       }
     },
     "err": {

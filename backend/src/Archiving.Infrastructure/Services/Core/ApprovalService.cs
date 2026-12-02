@@ -251,6 +251,18 @@ public sealed class ApprovalOutcomeHandler(
         await NotifyRequesterAsync(request, status, reason, ct);
     }
 
+    public async Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(long approvalRequestId, CancellationToken ct)
+    {
+        var fields = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var request = await db.ApprovalRequests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
+        if (request is null) return fields;
+        fields["requestType"] = request.RequestType;
+        if (effects.FirstOrDefault(e => e.RequestType == request.RequestType) is { } effect)
+            foreach (var (key, value) in await effect.ConditionFieldsAsync(request, ct))
+                fields[key] = value;
+        return fields;
+    }
+
     /// <summary>
     /// Tells the person who submitted the request how it ended (QA H02/H03: they had to go looking).
     /// Saved with the decision, in the same transaction. In-app only: the system has no e-mail channel yet.

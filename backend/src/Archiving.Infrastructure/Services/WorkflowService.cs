@@ -613,10 +613,17 @@ public sealed class WorkflowService(
             && instance.InitiatedByUserId is { } requester && requester == currentUser.UserId)
             return Result<WorkflowInstanceDto>.Fail("لا يمكنك اتخاذ قرار في طلب قدّمته بنفسك");
 
-        // Nothing precedes the first stage: completing the task with nowhere to send it would leave
+        // Where a return (or a reject configured to bounce back) goes: the step before this one that the
+        // run passed through. A committee is one step, on either side (QA: a member's return went to
+        // another member, and a return to a committee reopened only its last member).
+        WorkflowStage? previous = null;
+        if (r.Action == WorkflowActionType.Return
+            || (r.Action == WorkflowActionType.Reject && task.Stage.RejectBehavior == RejectBehavior.ReturnToPreviousStage))
+            previous = await PreviousStepAsync(instance.Id, def.Stages.OrderBy(s => s.Order).ToList(), task.Stage, ct);
+
+        // Nothing precedes the first step: completing the task with nowhere to send it would leave
         // the run with no open task at all. (The archive-intake return below has its own meaning.)
-        if (r.Action == WorkflowActionType.Return && instance.EntityType != "Document"
-            && def.Stages.OrderBy(s => s.Order).FirstOrDefault()?.Id == task.StageId)
+        if (r.Action == WorkflowActionType.Return && instance.EntityType != "Document" && previous is null)
             return Result<WorkflowInstanceDto>.Fail("هذه المرحلة الأولى، فلا توجد مرحلة سابقة يُرجَع إليها");
 
         // ── Scan-to-archive integration: this Document instance carries archive side-effects ──
@@ -682,7 +689,6 @@ public sealed class WorkflowService(
         task.CompletedByUserId = currentUser.UserId;
 
         var orderedStages = def.Stages.OrderBy(s => s.Order).ToList();
-        var currentIndex = orderedStages.FindIndex(s => s.Id == task.StageId);
 
         var eventDocumentId = instance.EntityType == "Document" ? instance.EntityId : (long?)null;
         instance.AddDomainEvent(new WorkflowStageCompletedEvent(
@@ -703,10 +709,10 @@ public sealed class WorkflowService(
                 break;
 
             case WorkflowActionType.Reject
-                when task.Stage.RejectBehavior == RejectBehavior.ReturnToPreviousStage && currentIndex > 0:
-                // Bounced one desk back rather than killed: the previous approver corrects and re-approves,
+                when task.Stage.RejectBehavior == RejectBehavior.ReturnToPreviousStage && previous is not null:
+                // Bounced one step back rather than killed: the previous approver corrects and re-approves,
                 // and the run keeps its history. Configured per stage — see RejectBehavior.
-                await OpenTaskForStageAsync(instance, orderedStages[currentIndex - 1], ct);
+                await SendBackAsync(instance, orderedStages, previous, ct);
                 break;
 
             case WorkflowActionType.Reject:
@@ -737,9 +743,9 @@ public sealed class WorkflowService(
                 break;
 
             case WorkflowActionType.Return:
-                // Send back to the previous stage (if any), otherwise stay.
-                if (currentIndex > 0)
-                    await OpenTaskForStageAsync(instance, orderedStages[currentIndex - 1], ct);
+                // Send back to the previous step (if any), otherwise stay.
+                if (previous is not null)
+                    await SendBackAsync(instance, orderedStages, previous, ct);
                 break;
 
             case WorkflowActionType.Forward when r.ForwardToPositionId is { } pos:
@@ -961,6 +967,31 @@ public sealed class WorkflowService(
         await OpenStageOrGroupAsync(instance, orderedStages, orderedStages[nextIndex], ct);
     }
 
+    /// <summary>The step before <paramref name="stage"/>'s step that this run passed through, or null
+    /// when there is none. A parallel group is one step; a conditional stage the run skipped is none.</summary>
+    private async Task<WorkflowStage?> PreviousStepAsync(long instanceId, List<WorkflowStage> orderedStages,
+        WorkflowStage stage, CancellationToken ct)
+    {
+        var start = stage.ParallelGroupId is { } g
+            ? orderedStages.FindIndex(s => s.ParallelGroupId == g)
+            : orderedStages.FindIndex(s => s.Id == stage.Id);
+        if (start <= 0) return null;
+        var visited = (await db.WorkflowTasks.Where(t => t.WorkflowInstanceId == instanceId)
+            .Select(t => t.StageId).Distinct().ToListAsync(ct)).ToHashSet();
+        for (var i = start - 1; i >= 0; i--)
+            if (visited.Contains(orderedStages[i].Id)) return orderedStages[i];
+        return null;
+    }
+
+    /// <summary>Sends the run back to <paramref name="previous"/>'s step: whatever is still open here
+    /// (the rest of a committee) closes, and a committee being returned to votes again in full.</summary>
+    private async Task SendBackAsync(WorkflowInstance instance, List<WorkflowStage> orderedStages,
+        WorkflowStage previous, CancellationToken ct)
+    {
+        await CloseOpenTasksAsync(instance.Id, null, "(أُغلقت — أُرجع الطلب لمرحلة سابقة)", ct);
+        await OpenStageOrGroupAsync(instance, orderedStages, previous, ct);
+    }
+
     /// <summary>Opens a stage, or — when it belongs to a parallel group — every stage of the group.</summary>
     private async Task OpenStageOrGroupAsync(WorkflowInstance instance, List<WorkflowStage> orderedStages,
         WorkflowStage stage, CancellationToken ct)
@@ -1119,6 +1150,13 @@ public sealed class WorkflowService(
                     .ToListAsync(ct);
                 foreach (var cf in cfs) ctx[cf.FieldKey] = cf.Value;
             }
+        }
+        else if (approvalOutcomes is not null
+                 && instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType)
+        {
+            // An approval request: its module says what can be tested (e.g. a hire's unit or grade).
+            foreach (var (key, value) in await approvalOutcomes.ConditionFieldsAsync(instance.EntityId, ct))
+                ctx[key] = value;
         }
         return ctx;
     }

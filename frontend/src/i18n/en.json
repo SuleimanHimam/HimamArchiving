@@ -1348,7 +1348,17 @@
         "Title": "Document title",
         "Status": "Document status",
         "Confidentiality": "Confidentiality",
-        "DocumentTypeId": "Document type (id)"
+        "DocumentTypeId": "Document type (id)",
+        "requestType": "Request type",
+        "hr": {
+          "actionType": "Personnel action type",
+          "effect": "Action effect",
+          "orgUnitId": "Organizational unit",
+          "category": "Employee category",
+          "gradeId": "Grade",
+          "appointmentTypeId": "Appointment type",
+          "siteId": "Work location"
+        }
       },
       "ops": {
         "equals": "equals",
@@ -1357,6 +1367,22 @@
         "lessThan": "less than",
         "contains": "contains",
         "isEmpty": "is empty"
+      },
+      "pick": "— Choose —",
+      "hintApproval": "Fields of the request itself: for an action on an existing employee, the new value if the action changes it, else the current one.",
+      "actions": {
+        "Approve": "Approve",
+        "Forward": "Forward"
+      },
+      "requestTypes": {
+        "hr": {
+          "action": "Personnel action",
+          "leave": "Leave"
+        },
+        "supply": {
+          "issue": "Issue request",
+          "document": "Supply document"
+        }
       }
     },
     "err": {

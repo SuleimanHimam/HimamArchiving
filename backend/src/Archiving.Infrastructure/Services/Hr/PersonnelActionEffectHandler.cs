@@ -132,6 +132,45 @@ public sealed class PersonnelActionEffectHandler(
         await audit.WriteAsync("Returned", "PersonnelAction", a.Id, a.ActionType.Name, newValues: reason, ct: ct);
     }
 
+    /// <summary>
+    /// What a conditional stage on a personnel action's path can test. For a hire, the values on the
+    /// form; for an action on an existing employee, the new value where the action sets one (transfer,
+    /// promotion), else the employee's current one.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var a = await db.PersonnelActions.AsNoTracking().Include(x => x.ActionType)
+            .FirstOrDefaultAsync(x => x.Id == request.SourceId, ct);
+        if (a is null) return new Dictionary<string, string?>();
+        var p = PersonnelActionService.Payload(a);
+        var e = a.EmployeeId is { } id ? await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) : null;
+        var profile = e is null ? null : await db.EmployeeProfiles.AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeId == e.Id, ct);
+
+        static string? Str(long? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            [ConditionFields.ActionType] = a.ActionType.Code,
+            [ConditionFields.Effect] = a.ActionType.Effect.ToString(),
+            [ConditionFields.OrgUnit] = Str(p.OrgUnitId ?? e?.OrgUnitId),
+            [ConditionFields.Category] = p.Category ?? e?.Category.ToString(),
+            [ConditionFields.Grade] = Str(p.GradeId ?? profile?.GradeId),
+            [ConditionFields.AppointmentType] = Str(p.AppointmentTypeId ?? profile?.AppointmentTypeId),
+            [ConditionFields.Site] = Str(p.SiteId ?? e?.SiteId),
+        };
+    }
+
+    /// <summary>Condition keys for personnel actions. The workflow designer lists the same keys.</summary>
+    public static class ConditionFields
+    {
+        public const string ActionType = "hr.actionType";
+        public const string Effect = "hr.effect";
+        public const string OrgUnit = "hr.orgUnitId";
+        public const string Category = "hr.category";
+        public const string Grade = "hr.gradeId";
+        public const string AppointmentType = "hr.appointmentTypeId";
+        public const string Site = "hr.siteId";
+    }
+
     // ---- effects ----
 
     private async Task<(object, object)> HireAsync(PersonnelAction a, PersonnelActionPayload p, CancellationToken ct)
