@@ -1395,7 +1395,8 @@
       "condition": "Complete the condition on stage \"{{name}}\": field, comparison and value.",
       "firstReturn": "The first stage cannot return to a previous stage on reject.",
       "duplicateName": "Another route already has this name."
-    }
+    },
+    "viewOnly": "View only: approval paths are edited by the System Administrator."
   },
   "workflowApproval": {
     "triggerField": "Starts when",
@@ -2195,5 +2196,24 @@
       "Returned": "returned to the previous step",
       "Withdrawn": "withdrew the request"
     }
+  },
+  "wfc": {
+    "quorum": "Committee · {{count}} of {{size}}",
+    "all": "Committee · all must approve",
+    "any": "Committee · any one member",
+    "otherwise": "otherwise skipped",
+    "if": "if {{condition}}",
+    "step": "Step {{n}}",
+    "legend": "Colour key",
+    "kinds": {
+      "sequential": "Sequential",
+      "parallel": "Committee (parallel)",
+      "conditional": "Conditional",
+      "dynamic": "From the structure"
+    },
+    "final": "Final step",
+    "incomplete": "Needs completing",
+    "auto": "Auto",
+    "autoColor": "Colour by step kind"
   }
 }

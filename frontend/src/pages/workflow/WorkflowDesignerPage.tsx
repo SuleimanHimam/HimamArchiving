@@ -14,10 +14,11 @@ import { documents } from '../../lib/documents'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { Card, CardContent, CardHeader } from '../../components/ui/card'
 import WorkflowCanvas, {
-  STAGE_COLORS, DEFAULT_STAGE_COLOR, type CanvasStage, type CanvasMenuActions, type StageColor,
+  STAGE_COLORS, stageColor, type CanvasStage, type CanvasMenuActions, type StageColor,
 } from '../../components/workflow/WorkflowCanvas'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
+import { auth } from '../../lib/auth'
 import ConditionValueField from './ConditionValueField'
 import '../../styles/workflow.css'
 import '../../styles/forms.css'
@@ -28,8 +29,6 @@ import '../../styles/forms.css'
 
 type StageDraft = CreateStageRequest & { key: string }
 
-/** Cycled when a stage is created; the administrator overrides it per stage. */
-const PALETTE = Object.keys(STAGE_COLORS) as (keyof typeof STAGE_COLORS)[]
 
 const ACTION_CHOICES: { value: number; label: string }[] = [
   { value: WF_ACTION.Approve, label: 'اعتماد' },
@@ -57,9 +56,9 @@ function newStage(order: number): StageDraft {
     rejectBehavior: REJECT_BEHAVIOR.StopAndReturnToRequester,
     returnResume: RETURN_RESUME.ResumeAtSameStage,
     type: STAGE_TYPE.Sequential,
-    // Each stage drawn gets the next colour in the palette, so a fresh route is already legible
-    // before anyone opens the picker — and two adjacent stages never land on the same tile.
-    color: PALETTE[(order - 1) % PALETTE.length],
+    // No colour of its own: the canvas paints it by kind (sequential, committee, conditional), so the
+    // colours say something. The administrator can still pick one per stage.
+    color: null,
   }
 }
 
@@ -126,29 +125,35 @@ const hasAssignee = (s: StageDraft) => {
 const groupSize = (stages: StageDraft[], s: StageDraft) =>
   stages.filter((x) => x.type === STAGE_TYPE.Parallel && x.parallelGroupId === s.parallelGroupId).length
 
-/** The designer's copy of the server's save rules (WorkflowDefinitionRules), so the administrator is
- *  taken to the stage at fault. The server checks again; its answer is the one that counts. */
+/** The designer's copy of the server's save rules (WorkflowDefinitionRules) for one stage, so the
+ *  administrator is taken to the stage at fault. The server checks again; its answer is the one that counts. */
+function stageProblem(s: StageDraft, i: number, stages: StageDraft[], t: (k: string, o?: Record<string, unknown>) => string)
+  : string | null {
+  const name = s.name.trim()
+  if (!name) return t('wfd.err.stageName')
+  if (!hasAssignee(s)) return t('wfd.err.assignee', { name })
+  if (!(s.responseHours >= 1 && s.responseHours <= 8760)) return t('wfd.err.hours', { name })
+  if (i === 0 && s.rejectBehavior === REJECT_BEHAVIOR.ReturnToPreviousStage) return t('wfd.err.firstReturn')
+  if (s.type === STAGE_TYPE.Parallel) {
+    if (!s.parallelGroupId || s.parallelGroupId < 1) return t('wfd.err.group', { name })
+    const size = groupSize(stages, s)
+    if (s.minimumApprovals != null && (s.minimumApprovals < 1 || s.minimumApprovals > size))
+      return t('wfd.err.quorum', { name, size })
+  }
+  if (s.type === STAGE_TYPE.Conditional) {
+    const c = parseCondition(s.conditionExpression)
+    if (!c.field.trim() || !c.operator || (c.operator !== 'isEmpty' && !c.value.trim()))
+      return t('wfd.err.condition', { name })
+  }
+  return null
+}
+
 function firstProblem(stages: StageDraft[], t: (k: string, o?: Record<string, unknown>) => string)
   : { key?: string; message: string } | null {
   if (stages.filter((s) => s.isFinal).length > 1) return { message: t('wfd.err.finals') }
   for (const [i, s] of stages.entries()) {
-    const name = s.name.trim()
-    if (!name) return { key: s.key, message: t('wfd.err.stageName') }
-    if (!hasAssignee(s)) return { key: s.key, message: t('wfd.err.assignee', { name }) }
-    if (!(s.responseHours >= 1 && s.responseHours <= 8760)) return { key: s.key, message: t('wfd.err.hours', { name }) }
-    if (i === 0 && s.rejectBehavior === REJECT_BEHAVIOR.ReturnToPreviousStage)
-      return { key: s.key, message: t('wfd.err.firstReturn') }
-    if (s.type === STAGE_TYPE.Parallel) {
-      if (!s.parallelGroupId || s.parallelGroupId < 1) return { key: s.key, message: t('wfd.err.group', { name }) }
-      const size = groupSize(stages, s)
-      if (s.minimumApprovals != null && (s.minimumApprovals < 1 || s.minimumApprovals > size))
-        return { key: s.key, message: t('wfd.err.quorum', { name, size }) }
-    }
-    if (s.type === STAGE_TYPE.Conditional) {
-      const c = parseCondition(s.conditionExpression)
-      if (!c.field.trim() || !c.operator || (c.operator !== 'isEmpty' && !c.value.trim()))
-        return { key: s.key, message: t('wfd.err.condition', { name }) }
-    }
+    const message = stageProblem(s, i, stages, t)
+    if (message) return { key: s.key, message }
   }
   return null
 }
@@ -180,6 +185,10 @@ export default function WorkflowDesignerPage() {
   const [open, setOpen] = useState<OpenRoute | null>(null)
   // A route requests have already run on is shown, not edited: its stages are their history.
   const locked = (open?.runCount ?? 0) > 0
+  // Paths are institution-wide: only the System Administrator (Workflow.Edit) changes them. Everyone
+  // else who can open the designer sees the paths read-only; the server refuses their writes anyway.
+  const canEdit = auth.hasPermission('Workflow.Edit')
+  const readOnly = locked || !canEdit
 
   // Binding a route to an outgoing-only classification would build a trigger that can never fire.
   const usableCategories = useMemo(
@@ -285,7 +294,35 @@ export default function WorkflowDesignerPage() {
       : s)))
 
   /** The stage list as the canvas needs it, with assignees resolved to names. */
-  const canvasStages: CanvasStage[] = useMemo(() => stages.map((s) => ({
+  /** A stage's condition in words for the canvas ("أثر الحركة = تعيين"), values named from the
+   *  lists the condition builder already loaded. */
+  const conditionText = (expression: string | null | undefined): string | null => {
+    const c = parseCondition(expression)
+    if (!c.field.trim() || !c.operator) return null
+    const field = t(`wfd.cond.fields.${c.field.trim()}`, { defaultValue: c.field.trim() })
+    const op = t(`wfd.cond.ops.${c.operator}`)
+    if (c.operator === 'isEmpty') return `${field} ${op}`
+    const byId = (key: readonly unknown[]) =>
+      qc.getQueryData<{ id: number; name: string }[]>(key)?.find((x) => String(x.id) === c.value)
+    const value = (() => {
+      switch (c.field.trim()) {
+        case 'hr.effect': return t(`hr.effect.${c.value}`, { defaultValue: c.value })
+        case 'hr.category': return t(`hr.category.${c.value}`, { defaultValue: c.value })
+        case 'action': return t(`wfd.cond.actions.${c.value}`, { defaultValue: c.value })
+        case 'hr.orgUnitId': return byId(['hr', 'orgUnits'])?.name ?? orgUnits?.find((u) => String(u.id) === c.value)?.name
+        case 'hr.siteId': return byId(['hr', 'sites'])?.name
+        case 'hr.gradeId': return byId(['hr', 'lookups', 'grade'])?.name
+        case 'hr.appointmentTypeId': return byId(['hr', 'lookups', 'appointment_type'])?.name
+        case 'hr.actionType':
+          return (qc.getQueryData<{ code: string; name: string }[]>(['hr', 'actionTypes', 'all']) ?? [])
+            .find((x) => x.code.toLowerCase() === c.value.toLowerCase())?.name
+        default: return undefined
+      }
+    })() ?? c.value
+    return `${field} ${op} ${value}`
+  }
+
+  const canvasStages: CanvasStage[] = useMemo(() => stages.map((s, i) => ({
     key: s.key,
     name: s.name,
     assignmentType: s.assignmentType,
@@ -296,6 +333,9 @@ export default function WorkflowDesignerPage() {
     isFinal: s.isFinal,
     color: s.color,
     type: s.type,
+    requiresAll: s.requiresAllParallelComplete ?? false,
+    conditionLabel: s.type === STAGE_TYPE.Conditional ? conditionText(s.conditionExpression) : null,
+    problem: stageProblem(s, i, stages, t),
     assigneeName:
       (s.assignmentType ?? 0) !== ASSIGNMENT_TYPE.Static ? null
         : s.assigneeType === ASSIGNEE_TYPE.Position
@@ -305,7 +345,7 @@ export default function WorkflowDesignerPage() {
             : s.assigneeType === ASSIGNEE_TYPE.User
               ? users?.find((u) => u.id === s.assigneeUserId)?.fullName ?? null
               : null,
-  })), [stages, positions, orgUnits, users])
+  })), [stages, positions, orgUnits, users, t]) // eslint-disable-line react-hooks/exhaustive-deps -- conditionText reads the query cache
 
   const current = stages.find((s) => s.key === selected) ?? null
   const currentIndex = stages.findIndex((s) => s.key === selected)
@@ -357,7 +397,7 @@ export default function WorkflowDesignerPage() {
   }
 
   async function save() {
-    if (locked) return
+    if (readOnly) return
     if (!name.trim()) { toast.error('اسم سير العمل مطلوب.'); return }
     if (!categoryId) { toast.error('اختر تصنيف البريد الذي يُشغّل سير العمل.'); return }
     if (!stages.length) { toast.error('أضف مرحلة واحدة على الأقل.'); return }
@@ -419,14 +459,16 @@ export default function WorkflowDesignerPage() {
           </p>
         </div>
         <div className="page__headactions">
-          {open && (
+          {open && canEdit && (
             <button type="button" className="btn btn-ghost" onClick={startNew}>
               <Plus size={14} aria-hidden /> {t('wfd.newButton')}
             </button>
           )}
-          <button type="button" className="btn btn-primary" disabled={saving || locked} onClick={save}>
-            {open ? t('wfd.saveChanges') : 'حفظ المسار'}
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn-primary" disabled={saving || locked} onClick={save}>
+              {open ? t('wfd.saveChanges') : 'حفظ المسار'}
+            </button>
+          )}
         </div>
       </header>
 
@@ -434,12 +476,13 @@ export default function WorkflowDesignerPage() {
         <CardHeader>
           <h2 className="wfd__h2">
             {!open ? t('wfd.newRoute')
-              : t(locked ? 'wfd.viewRoute' : 'wfd.editRoute', { name: open.name, version: open.version })}
+              : t(readOnly ? 'wfd.viewRoute' : 'wfd.editRoute', { name: open.name, version: open.version })}
           </h2>
         </CardHeader>
         <CardContent>
-          {locked && <p className="wfd__locked" role="status">{t('wfd.locked', { count: open?.runCount ?? 0 })}</p>}
-          <fieldset className="wfd__lockset" disabled={locked}>
+          {!canEdit && <p className="wfd__locked" role="status">{t('wfd.viewOnly')}</p>}
+          {canEdit && locked && <p className="wfd__locked" role="status">{t('wfd.locked', { count: open?.runCount ?? 0 })}</p>}
+          <fieldset className="wfd__lockset" disabled={readOnly}>
           <div className="wfd__grid">
             <LabeledInput label="اسم سير العمل" value={name} required
               onChange={(e) => setName(e.target.value)} />
@@ -472,17 +515,19 @@ export default function WorkflowDesignerPage() {
               triggerTitle={isApproval ? t('workflowApproval.triggerTitle') : undefined}
               selectedKey={selected}
               onSelect={setSelected}
-              onInsertAfter={locked ? () => toast.error(t('wfd.locked', { count: open?.runCount ?? 0 })) : insertAfter}
-              onReorder={locked ? undefined : reorder}
-              onDelete={locked ? undefined : removeStage}
-              menu={locked ? undefined : canvasMenu}
+              onInsertAfter={readOnly
+                ? () => toast.error(canEdit ? t('wfd.locked', { count: open?.runCount ?? 0 }) : t('wfd.viewOnly'))
+                : insertAfter}
+              onReorder={readOnly ? undefined : reorder}
+              onDelete={readOnly ? undefined : removeStage}
+              menu={readOnly ? undefined : canvasMenu}
             />
           </div>
 
           {!current ? (
             <p className="wfd__empty">اختر مرحلة من المخطّط لتحرير إعداداتها.</p>
           ) : (
-            <fieldset className="wfd__lockset" disabled={locked}>
+            <fieldset className="wfd__lockset" disabled={readOnly}>
             <section className="wfd__stage">
               <div className="wfd__panelhead">
                 <span className="wfd__num">{currentIndex + 1}</span>
@@ -503,8 +548,15 @@ export default function WorkflowDesignerPage() {
                   reading a single label, and it costs one click. */}
               <div className="wfd__swatches" role="radiogroup" aria-label="لون المرحلة">
                 <span className="wfd__swatches__label">لون المرحلة</span>
+                {/* "Auto" paints the stage by its kind, which is what makes the canvas readable. */}
+                <button type="button" role="radio" aria-checked={current.color == null}
+                  className={`wfd__swatch wfd__swatch--auto ${current.color == null ? 'is-on' : ''}`}
+                  title={t('wfc.autoColor')} onClick={() => patch(current.key, { color: null })}>
+                  {t('wfc.auto')}
+                </button>
                 {(Object.keys(STAGE_COLORS) as (keyof typeof STAGE_COLORS)[]).map((k) => {
-                  const on = (current.color ?? DEFAULT_STAGE_COLOR) === k
+                  const on = current.color === k
+                  const c = stageColor(k)
                   return (
                     <button
                       key={k}
@@ -512,7 +564,7 @@ export default function WorkflowDesignerPage() {
                       role="radio"
                       aria-checked={on}
                       className={`wfd__swatch ${on ? 'is-on' : ''}`}
-                      style={{ background: STAGE_COLORS[k].bg, color: STAGE_COLORS[k].fg }}
+                      style={{ background: c.bg, color: c.fg, borderColor: c.accent }}
                       title={STAGE_COLORS[k].label}
                       onClick={() => patch(current.key, { color: k })}
                     >
@@ -703,9 +755,11 @@ export default function WorkflowDesignerPage() {
               <Users size={14} aria-hidden />
               تنتهي كل مسارات المراسلات بإعادة النتيجة تلقائيًا إلى مُقدّم الطلب.
             </span>
-            <button type="button" className="btn btn-primary" disabled={saving || locked} onClick={save}>
-              {open ? t('wfd.saveChanges') : 'حفظ المسار'}
-            </button>
+            {canEdit && (
+              <button type="button" className="btn btn-primary" disabled={saving || locked} onClick={save}>
+                {open ? t('wfd.saveChanges') : 'حفظ المسار'}
+              </button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -748,16 +802,20 @@ export default function WorkflowDesignerPage() {
                           aria-label={t('wfd.open')} onClick={() => openRoute(d.id)}>
                           <Eye size={14} aria-hidden />
                         </button>
-                        <button type="button" className="btn btn-ghost btn-sm"
-                          title={d.isActive ? t('wfd.deactivate') : t('wfd.activate')}
-                          aria-label={d.isActive ? t('wfd.deactivate') : t('wfd.activate')}
-                          onClick={() => toggleActive(d)}>
-                          <Power size={14} aria-hidden />
-                        </button>
-                        <button type="button" className="btn btn-seal btn-sm" title={t('wfd.delete')}
-                          aria-label={t('wfd.delete')} disabled={d.runCount > 0} onClick={() => deleteRoute(d)}>
-                          <Trash2 size={14} aria-hidden />
-                        </button>
+                        {canEdit && (
+                          <>
+                            <button type="button" className="btn btn-ghost btn-sm"
+                              title={d.isActive ? t('wfd.deactivate') : t('wfd.activate')}
+                              aria-label={d.isActive ? t('wfd.deactivate') : t('wfd.activate')}
+                              onClick={() => toggleActive(d)}>
+                              <Power size={14} aria-hidden />
+                            </button>
+                            <button type="button" className="btn btn-seal btn-sm" title={t('wfd.delete')}
+                              aria-label={t('wfd.delete')} disabled={d.runCount > 0} onClick={() => deleteRoute(d)}>
+                              <Trash2 size={14} aria-hidden />
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ))}

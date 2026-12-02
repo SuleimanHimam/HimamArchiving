@@ -126,7 +126,10 @@ public static class PermissionCatalog
                 // Managers may request, approve, and execute destruction directly
                 || (p.Resource == "Destruction" && p.Action is PermissionAction.Create or PermissionAction.Delete
                     or PermissionAction.Approve)
-                || (p.Resource is "LegalHold" or "Workflow" && p.Action == PermissionAction.Edit)
+                // Workflow.Edit (approval paths, escalation rules) is not here: a path is institution-wide,
+                // so a department head editing one would change how every other department's requests
+                // are approved. It stays with the System Administrator (migration RevokeWorkflowEditFromManager).
+                || (p.Resource == "LegalHold" && p.Action == PermissionAction.Edit)
                 // A department head curates their own department's monitoring log. AuditController
                 // scopes both reading and hiding to their department, so this never reaches another
                 // department's entries — and hiding is a soft-hide: the hash chain stays intact and

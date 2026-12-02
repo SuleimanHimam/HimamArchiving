@@ -265,6 +265,45 @@
    including in this RTL app — the arrows carry the direction, and Arabic labels
    stay right-to-left inside their own boxes via unicode-bidi. */
 
+/* ── Canvas colour tokens ─────────────────────────────────────────────────
+   One set per palette key (WorkflowCanvas STAGE_COLORS). Light tiles are tinted with a strong
+   icon and border so neighbouring kinds read apart; dark tiles are deep tints of the same hue. */
+.wfc, .wfd__swatches, .wfc__menu {
+  --wfc-slate-bg: #eef0f4;  --wfc-slate-fg: #374151;  --wfc-slate-accent: #6b7280;
+  --wfc-violet-bg: #ede9fe; --wfc-violet-fg: #6d28d9; --wfc-violet-accent: #7c3aed;
+  --wfc-blue-bg: #dbeafe;   --wfc-blue-fg: #1d4ed8;   --wfc-blue-accent: #2563eb;
+  --wfc-teal-bg: #ccfbf1;   --wfc-teal-fg: #0f766e;   --wfc-teal-accent: #0d9488;
+  --wfc-green-bg: #dcfce7;  --wfc-green-fg: #15803d;  --wfc-green-accent: #16a34a;
+  --wfc-amber-bg: #fef3c7;  --wfc-amber-fg: #b45309;  --wfc-amber-accent: #d97706;
+  --wfc-orange-bg: #ffedd5; --wfc-orange-fg: #c2410c; --wfc-orange-accent: #ea580c;
+  --wfc-rose-bg: #ffe4e6;   --wfc-rose-fg: #be123c;   --wfc-rose-accent: #e11d48;
+  --wfc-danger: #dc2626;
+}
+:root[data-theme='dark'] :is(.wfc, .wfd__swatches, .wfc__menu), .dark :is(.wfc, .wfd__swatches, .wfc__menu) {
+  --wfc-slate-bg: #262b36;  --wfc-slate-fg: #d1d5db;  --wfc-slate-accent: #9ca3af;
+  --wfc-violet-bg: #2e1f5e; --wfc-violet-fg: #c4b5fd; --wfc-violet-accent: #a78bfa;
+  --wfc-blue-bg: #172a54;   --wfc-blue-fg: #93c5fd;   --wfc-blue-accent: #60a5fa;
+  --wfc-teal-bg: #0f3633;   --wfc-teal-fg: #5eead4;   --wfc-teal-accent: #2dd4bf;
+  --wfc-green-bg: #14361f;  --wfc-green-fg: #86efac;  --wfc-green-accent: #4ade80;
+  --wfc-amber-bg: #3d2b0a;  --wfc-amber-fg: #fcd34d;  --wfc-amber-accent: #fbbf24;
+  --wfc-orange-bg: #40220f; --wfc-orange-fg: #fdba74; --wfc-orange-accent: #fb923c;
+  --wfc-rose-bg: #401423;   --wfc-rose-fg: #fda4af;   --wfc-rose-accent: #fb7185;
+  --wfc-danger: #f87171;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) :is(.wfc, .wfd__swatches, .wfc__menu) {
+    --wfc-slate-bg: #262b36;  --wfc-slate-fg: #d1d5db;  --wfc-slate-accent: #9ca3af;
+    --wfc-violet-bg: #2e1f5e; --wfc-violet-fg: #c4b5fd; --wfc-violet-accent: #a78bfa;
+    --wfc-blue-bg: #172a54;   --wfc-blue-fg: #93c5fd;   --wfc-blue-accent: #60a5fa;
+    --wfc-teal-bg: #0f3633;   --wfc-teal-fg: #5eead4;   --wfc-teal-accent: #2dd4bf;
+    --wfc-green-bg: #14361f;  --wfc-green-fg: #86efac;  --wfc-green-accent: #4ade80;
+    --wfc-amber-bg: #3d2b0a;  --wfc-amber-fg: #fcd34d;  --wfc-amber-accent: #fbbf24;
+    --wfc-orange-bg: #40220f; --wfc-orange-fg: #fdba74; --wfc-orange-accent: #fb923c;
+    --wfc-rose-bg: #401423;   --wfc-rose-fg: #fda4af;   --wfc-rose-accent: #fb7185;
+    --wfc-danger: #f87171;
+  }
+}
+
 .wfc {
   border: 1px solid var(--color-border);
   border-radius: 12px;
@@ -313,14 +352,14 @@
   display: grid;
   place-items: center;
   border-radius: 14px;
-  border: 1px solid color-mix(in oklab, var(--color-foreground) 14%, transparent);
-  background: #23233a;
-  color: #e8e9f5;
+  border: 1.5px solid var(--wfc-slate-accent);
+  background: var(--wfc-slate-bg);
+  color: var(--wfc-slate-fg);
   cursor: pointer;
   padding: 0;
   transition: box-shadow .12s ease, transform .12s ease;
 }
-button.wfc__tile:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgb(0 0 0 / .28); }
+button.wfc__tile:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgb(0 0 0 / .18); }
 button.wfc__tile:active { transform: translateY(0); }
 button.wfc__tile[draggable="true"] { cursor: grab; }
 button.wfc__tile[draggable="true"]:active { cursor: grabbing; }
@@ -349,8 +388,11 @@ button.wfc__tile[draggable="true"]:active { cursor: grabbing; }
 
 /* The rounded cap marks where the route starts, so it faces the right — the side an Arabic
    reader begins on and the side the trigger now sits at. */
-.wfc__tile--trigger { background: #2b2140; color: #f4c76b; border-radius: 14px 50% 50% 14px; }
-.wfc__tile--result  { background: #16351f; color: #7ee2a8; }
+.wfc__tile--trigger {
+  background: var(--color-primary); color: var(--color-primary-foreground);
+  border-color: var(--color-primary); border-radius: 14px 50% 50% 14px;
+}
+.wfc__tile--result { background: var(--wfc-green-bg); color: var(--wfc-green-fg); border-color: var(--wfc-green-accent); }
 
 /* A final stage is where the route can end — marked on the tile, not in prose. */
 .wfc__final {
@@ -359,9 +401,86 @@ button.wfc__tile[draggable="true"]:active { cursor: grabbing; }
   inset-inline-end: -3px;
   width: 10px; height: 10px;
   border-radius: 999px;
-  background: #7ee2a8;
+  background: var(--wfc-green-accent);
   border: 2px solid var(--color-muted);
 }
+
+/* Step number: a committee's members share one, since they are one step. */
+.wfc__step {
+  position: absolute;
+  inset-block-start: -7px;
+  left: -7px;
+  min-width: 18px; height: 18px;
+  padding: 0 4px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  color: var(--color-foreground);
+  font-size: .62rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* A stage the save would refuse: ringed and flagged, its reason in the tooltip. */
+.wfc__tile.has-problem { box-shadow: 0 0 0 2px var(--wfc-danger); }
+.wfc__problem {
+  position: absolute;
+  inset-block-end: -7px;
+  left: -7px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: var(--color-card);
+  color: var(--wfc-danger);
+}
+
+/* A committee (parallel group) is framed as one step, its approval rule as the title. */
+.wfc__committee {
+  fill: color-mix(in oklab, var(--wfc-violet-accent) 7%, transparent);
+  stroke: var(--wfc-violet-accent);
+  stroke-width: 1.2;
+  stroke-dasharray: 5 4;
+}
+.wfc__committeelabel {
+  display: block;
+  width: fit-content;
+  margin: 0 auto;
+  padding: .1rem .55rem;
+  border-radius: 999px;
+  border: 1px solid var(--wfc-violet-accent);
+  background: var(--color-card);
+  color: var(--wfc-violet-fg);
+  font-size: .64rem;
+  font-weight: 700;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+}
+
+/* The way past a conditional step when its condition does not hold. */
+.wfc__wire--skip { stroke: var(--wfc-amber-accent); stroke-dasharray: 5 4; }
+.wfc__arrow--skip { fill: var(--wfc-amber-accent); }
+.wfc__wirelabel--skip {
+  display: block; width: fit-content; margin: 0 auto; padding: .05rem .45rem;
+  color: var(--wfc-amber-fg); border-color: var(--wfc-amber-accent);
+}
+.wfc__label em.wfc__cond { color: var(--wfc-amber-fg); font-weight: 600; }
+
+/* What the colours and marks mean. */
+.wfc__legend {
+  display: flex; flex-wrap: wrap; gap: .35rem 1rem;
+  padding: .45rem .8rem 0;
+  border-block-start: 1px solid var(--color-border);
+  font-size: .7rem;
+  color: var(--color-muted-foreground);
+}
+.wfc__legend span { display: inline-flex; align-items: center; gap: .35rem; }
+.wfc__legend i {
+  width: 14px; height: 14px; border-radius: 4px;
+  border: 1.5px solid transparent;
+}
+.wfc__legend i.wfc__legend-final { border-radius: 999px; background: var(--wfc-green-accent); width: 10px; height: 10px; }
+.wfc__legend i.wfc__legend-problem { border-color: var(--wfc-danger); border-width: 2px; }
+.wfc__legend + .wfc__hint { border-block-start: 0; }
 
 .wfc__label {
   display: block;
@@ -434,7 +553,7 @@ button.wfc__tile[draggable="true"]:active { cursor: grabbing; }
 }
 .wfc__node:hover .wfc__del,
 .wfc__del:focus-visible { opacity: 1; }
-.wfc__del:hover { color: #ff8497; border-color: #ff8497; }
+.wfc__del:hover { color: var(--wfc-danger); border-color: var(--wfc-danger); }
 
 .wfc__seed {
   position: absolute;
@@ -484,7 +603,7 @@ button.wfc__tile[draggable="true"]:active { cursor: grabbing; }
 .wfc__menu [role="menuitem"] svg,
 .wfc__menu [role="menuitemcheckbox"] svg { flex: none; }
 .wfc__menu--danger,
-.wfc__menu--danger:focus { color: #e11d48; }
+.wfc__menu--danger:focus { color: var(--color-destructive); }
 
 .wfc__menudot { width: 10px; height: 10px; border-radius: 999px; flex: none; }
 
@@ -532,4 +651,15 @@ button.wfc__tile[draggable="true"]:active { cursor: grabbing; }
   text-align: center;
   color: var(--color-muted-foreground);
   font-size: .84rem;
+}
+
+/* "Auto" swatch: the stage takes the colour of its kind. */
+.wfd__swatch.wfd__swatch--auto {
+  width: auto;
+  padding: 0 .5rem;
+  font-size: .65rem;
+  font-weight: 700;
+  background: var(--color-card);
+  color: var(--color-foreground);
+  border: 1px dashed var(--color-border);
 }
