@@ -58,7 +58,16 @@ public enum OrgUnitType
     Department = 2,    // قسم
     Unit = 3,          // وحدة
     Committee = 4,     // لجنة
-    Team = 5           // فريق عمل
+    Team = 5,          // فريق عمل
+    // The levels of a government structure (the authority's approved hierarchy). Numbers are stored,
+    // so new levels are appended, never renumbered.
+    Presidency = 6,              // رئاسة (رئيس الهيئة)
+    Office = 7,                  // مكتب
+    Advisor = 8,                 // مستشار / مساعد
+    AssistantUndersecretary = 9, // وكيل مساعد
+    GeneralDirectorate = 10,     // إدارة عامة
+    Division = 11,               // دائرة
+    Branch = 12                  // شعبة
 }
 
 public enum DocumentStatus

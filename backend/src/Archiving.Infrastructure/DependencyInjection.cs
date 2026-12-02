@@ -70,6 +70,7 @@ public static class DependencyInjection
         // Scoped, not transient: it caches the caller's roles and department for the request.
         services.AddScoped<IAccessScope, Services.AccessScope>();
         services.AddScoped<IOrganizationService, Services.OrganizationService>();
+        services.AddScoped<Archiving.Application.Features.Organization.IOrgStructureImportService, Services.OrgStructureImportService>();
         // Shared core: the employee register and work sites every module points at.
         services.AddScoped<Archiving.Application.Features.Core.ISiteService, Services.Core.SiteService>();
         services.AddScoped<Archiving.Application.Features.Core.IEmployeeService, Services.Core.EmployeeService>();

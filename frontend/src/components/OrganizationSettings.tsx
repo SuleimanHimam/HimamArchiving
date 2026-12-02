@@ -14,6 +14,7 @@ import { LabeledInput, LabeledSelect } from './ui/labeled-input'
 import { ColumnHeaderMenu } from './ui/column-filter'
 import { useToast } from './toast'
 import { useConfirmDialog } from './ui/confirm-dialog'
+import OrgStructureImport from './OrgStructureImport'
 import '../pages/documents/documents.css'
 import '../pages/settings/settings.css'
 
@@ -187,6 +188,10 @@ export default function OrganizationSettings() {
           {institutions.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
         </LabeledSelect>
       </div>
+
+      {canEdit && auth.hasPermission('Organization.Create') && (
+        <OrgStructureImport onImported={() => { void loadUnits(institutionId) }} />
+      )}
 
       {/* Departments */}
       <div className="table-scroll" style={{ marginTop: '1rem' }}>

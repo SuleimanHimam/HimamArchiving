@@ -2215,5 +2215,18 @@
     "incomplete": "Needs completing",
     "auto": "Auto",
     "autoColor": "Colour by step kind"
+  },
+  "orgImport": {
+    "title": "Import the organisational structure from a file",
+    "hint": "Choose the approved structure file (JSON). What would be added is shown first; nothing is written until you confirm. Existing units are kept, so the import can be repeated after the file is updated. The file is confidential: it is not stored in the system or the repository.",
+    "choose": "Choose structure file",
+    "preview": "{{created}} units will be added ({{existing}} already exist), with {{seats}} head seats.",
+    "apply": "Import",
+    "cancel": "Cancel",
+    "done": "Structure imported: {{units}} units and {{seats}} seats.",
+    "failed": "The structure could not be imported",
+    "tooLarge": "The file is larger than 2 MB",
+    "notJson": "The file is not valid JSON",
+    "noRoot": "The file has no structure (root)"
   }
 }
