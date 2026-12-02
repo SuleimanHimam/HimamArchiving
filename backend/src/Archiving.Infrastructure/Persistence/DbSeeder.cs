@@ -98,36 +98,76 @@ public static class DbSeeder
 
     /// <summary>
     /// The approval route a department letterhead edit must clear before it reaches paper
-    /// (requirement 4). One stage, assigned to the System Administrator role: the institution's
-    /// brand owner is the only party above a department head. Idempotent by name.
+    /// (requirement 4). One stage, assigned to the institution's top seat (the root unit's manager):
+    /// the brand owner is the only party above a department head. Idempotent by name.
     ///
     /// Without this definition <c>LetterheadService.SaveDepartmentSlotsAsync</c> refuses the edit
     /// outright rather than publishing it unreviewed, so seeding it is not optional.
+    ///
+    /// Earlier installs seeded the stage with a Role assignee, which the engine never resolves to a
+    /// seat or a person: every letterhead edit waited on nobody. Those stages, and the tasks already
+    /// stranded on them, are moved to the top seat here.
     /// </summary>
-    private static async Task SeedLetterheadApprovalAsync(AppDbContext db, CancellationToken ct)
+    internal static async Task SeedLetterheadApprovalAsync(AppDbContext db, CancellationToken ct)
     {
-        if (await db.WorkflowDefinitions.AnyAsync(d => d.Name == LetterheadApprovalWorkflowName, ct)) return;
+        var topSeat = await db.OrgUnits.Where(u => u.ParentId == null && u.ManagerPositionId != null)
+            .OrderBy(u => u.SortOrder).ThenBy(u => u.Id).Select(u => u.ManagerPositionId).FirstOrDefaultAsync(ct);
+        if (topSeat is not { } seat) return;   // structure not seeded yet; next startup will pick it up
 
-        var adminRoleId = await db.Roles
-            .Where(r => r.Name == "System Administrator").Select(r => (long?)r.Id).FirstOrDefaultAsync(ct);
-        if (adminRoleId is null) return;   // roles not seeded yet; next startup will pick it up
-
-        db.WorkflowDefinitions.Add(new WorkflowDefinition
+        var definition = await db.WorkflowDefinitions.Include(d => d.Stages)
+            .FirstOrDefaultAsync(d => d.Name == LetterheadApprovalWorkflowName, ct);
+        if (definition is null)
         {
-            Name = LetterheadApprovalWorkflowName,
-            Description = "مراجعة تعديل ترويسة قسم قبل اعتمادها وظهورها على الكتب الصادرة.",
-            TriggerModule = "Letterhead",
-            Stages =
+            db.WorkflowDefinitions.Add(new WorkflowDefinition
             {
-                new WorkflowStage
+                Name = LetterheadApprovalWorkflowName,
+                Description = "مراجعة تعديل ترويسة قسم قبل اعتمادها وظهورها على الكتب الصادرة.",
+                TriggerModule = "Letterhead",
+                Stages =
                 {
-                    Name = "اعتماد هوية المؤسسة", Order = 1, IsFinal = true,
-                    AssigneeType = StageAssigneeType.Role, AssigneeRoleId = adminRoleId,
-                    AllowedActions = WorkflowActionType.Approve | WorkflowActionType.Reject
-                                     | WorkflowActionType.Comment,
+                    new WorkflowStage
+                    {
+                        Name = "اعتماد هوية المؤسسة", Order = 1, IsFinal = true,
+                        AssigneeType = StageAssigneeType.Position, AssigneePositionId = seat,
+                        AllowedActions = WorkflowActionType.Approve | WorkflowActionType.Reject
+                                         | WorkflowActionType.Comment,
+                    },
                 },
-            },
-        });
+            });
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        var broken = definition.Stages.Where(s => s.AssigneeType == StageAssigneeType.Role).ToList();
+        if (broken.Count == 0) return;
+        foreach (var stage in broken)
+        {
+            stage.AssigneeType = StageAssigneeType.Position;
+            stage.AssigneePositionId = seat;
+            stage.AssigneeRoleId = null;
+        }
+
+        // Tasks opened on those stages went to nobody: hand them to the seat and tell its holder.
+        var stageIds = broken.Select(s => s.Id).ToList();
+        var occupant = await db.Positions.Where(p => p.Id == seat).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+        var stranded = await db.WorkflowTasks.Include(t => t.WorkflowInstance)
+            .Where(t => stageIds.Contains(t.StageId) && t.CompletedAt == null
+                && t.AssignedToPositionId == null && t.AssignedToUserId == null)
+            .ToListAsync(ct);
+        foreach (var task in stranded)
+        {
+            task.AssignedToPositionId = seat;
+            task.AssignedToUserId = occupant;
+            task.WorkflowInstance.CurrentAssigneePositionId = seat;
+            if (occupant is { } uid)
+                db.Notifications.Add(new Notification
+                {
+                    RecipientUserId = uid, Title = "مهمة جديدة: اعتماد ترويسة قسم",
+                    Body = "تعديل ترويسة قسم بانتظار اعتمادك.",
+                    Type = NotificationType.Task, Channels = NotificationChannel.InApp,
+                    EntityType = task.WorkflowInstance.EntityType, EntityId = task.WorkflowInstance.EntityId,
+                });
+        }
         await db.SaveChangesAsync(ct);
     }
 
