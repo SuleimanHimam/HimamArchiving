@@ -155,6 +155,17 @@ export type ConditionOperator = (typeof CONDITION_OPERATORS)[number]
  *  runs started from a document; `action` (the last action taken) exists on every run. */
 export const CONDITION_FIELDS = ['action', 'Title', 'Status', 'Confidentiality', 'DocumentTypeId'] as const
 
+/** Values an approval-request path can test: the request type, and what the request's module exposes
+ *  (PersonnelActionEffectHandler.ConditionFields for personnel actions). For an action on an existing
+ *  employee, unit/grade/etc. are the new value where the action sets one, else the current one. */
+export const APPROVAL_CONDITION_FIELDS = [
+  'action', 'requestType', 'hr.actionType', 'hr.effect', 'hr.orgUnitId', 'hr.category', 'hr.gradeId',
+  'hr.appointmentTypeId', 'hr.siteId',
+] as const
+
+/** Approval request types a module registers (IApprovalEffect.RequestType). */
+export const APPROVAL_REQUEST_TYPES = ['hr.action', 'hr.leave', 'supply.issue', 'supply.document'] as const
+
 export interface StageCondition { field: string; operator: ConditionOperator | ''; value: string }
 
 export function parseCondition(expression: string | null | undefined): StageCondition {

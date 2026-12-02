@@ -5,7 +5,7 @@ import type { AxiosError } from 'axios'
 import { Eye, Plus, Power, Trash2, Users } from 'lucide-react'
 import {
   workflow, ASSIGNEE_TYPE, ASSIGNMENT_TYPE, REJECT_BEHAVIOR, RETURN_RESUME, STAGE_TYPE, WF_ACTION,
-  CONDITION_FIELDS, CONDITION_OPERATORS, parseCondition, serializeCondition,
+  APPROVAL_CONDITION_FIELDS, CONDITION_FIELDS, CONDITION_OPERATORS, parseCondition, serializeCondition,
   type ConditionOperator, type CreateStageRequest, type WorkflowDefinitionListItem, type WorkflowStageDto,
 } from '../../lib/workflow'
 import { diwan } from '../../lib/diwan'
@@ -18,6 +18,7 @@ import WorkflowCanvas, {
 } from '../../components/workflow/WorkflowCanvas'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
+import ConditionValueField from './ConditionValueField'
 import '../../styles/workflow.css'
 import '../../styles/forms.css'
 
@@ -645,7 +646,9 @@ export default function WorkflowDesignerPage() {
               {(current.type ?? STAGE_TYPE.Sequential) === STAGE_TYPE.Conditional && (() => {
                 // Field / comparison / value picked from lists, stored as the JSON the engine reads.
                 const c = parseCondition(current.conditionExpression)
-                const known = (CONDITION_FIELDS as readonly string[]).includes(c.field)
+                // An approval path tests the request (e.g. a hire's unit); a mail path, the document.
+                const fields: readonly string[] = isApproval ? APPROVAL_CONDITION_FIELDS : CONDITION_FIELDS
+                const known = fields.includes(c.field)
                 const custom = c.field !== '' && !known
                 const set = (next: Partial<typeof c>) =>
                   patch(current.key, { conditionExpression: serializeCondition({ ...c, ...next }) })
@@ -653,10 +656,10 @@ export default function WorkflowDesignerPage() {
                   <div className="wfd__grid wfd__cond">
                     <LabeledSelect label={t('wfd.cond.field')} required
                       value={custom ? '__custom' : c.field}
-                      onChange={(e) => set({ field: e.target.value === '__custom' ? ' ' : e.target.value })}
-                      hint={t('wfd.cond.hint')}>
-                      <option value="">— اختر —</option>
-                      {CONDITION_FIELDS.map((f) => <option key={f} value={f}>{t(`wfd.cond.fields.${f}`)}</option>)}
+                      onChange={(e) => set({ field: e.target.value === '__custom' ? ' ' : e.target.value, value: '' })}
+                      hint={t(isApproval ? 'wfd.cond.hintApproval' : 'wfd.cond.hint')}>
+                      <option value="">{t('wfd.cond.pick')}</option>
+                      {fields.map((f) => <option key={f} value={f}>{t(`wfd.cond.fields.${f}`)}</option>)}
                       <option value="__custom">{t('wfd.cond.custom')}</option>
                     </LabeledSelect>
                     {custom && (
@@ -670,8 +673,7 @@ export default function WorkflowDesignerPage() {
                       {CONDITION_OPERATORS.map((o) => <option key={o} value={o}>{t(`wfd.cond.ops.${o}`)}</option>)}
                     </LabeledSelect>
                     {c.operator !== 'isEmpty' && (
-                      <LabeledInput label={t('wfd.cond.value')} required value={c.value}
-                        onChange={(e) => set({ value: e.target.value })} />
+                      <ConditionValueField field={c.field.trim()} value={c.value} onChange={(value) => set({ value })} />
                     )}
                   </div>
                 )

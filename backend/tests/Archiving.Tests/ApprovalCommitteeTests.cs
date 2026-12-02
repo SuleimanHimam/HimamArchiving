@@ -40,21 +40,26 @@ public sealed class ApprovalCommitteeTests
 
     private sealed class NoEffect : IApprovalEffect
     {
+        public string Effect { get; init; } = "Hire";
         public string RequestType => "test.request";
+        public Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(ApprovalRequest request, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?> { ["hr.effect"] = Effect });
         public Task OnApprovedAsync(ApprovalRequest request, CancellationToken ct) => Task.CompletedTask;
         public Task OnRejectedAsync(ApprovalRequest request, string reason, CancellationToken ct) => Task.CompletedTask;
         public Task OnReturnedAsync(ApprovalRequest request, string reason, CancellationToken ct) => Task.CompletedTask;
     }
 
     private static async Task<Rig> SetUpAsync(int? quorum = 2, bool requiresAll = false,
-        ReturnResumeMode gmResume = ReturnResumeMode.ResumeAtSameStage)
+        ReturnResumeMode gmResume = ReturnResumeMode.ResumeAtSameStage,
+        RejectBehavior gmReject = RejectBehavior.StopAndReturnToRequester,
+        string? condition = null, string effect = "Hire")
     {
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         foreach (var (id, name) in new[] { (Hr, "مدير موارد تجريبي"), (Admin, "مدير شؤون تجريبي"), (Finance, "مدير مالية تجريبي"), (It, "مدير تقنية تجريبي"), (Gm, "مدير عام تجريبي") })
             db.Users.Add(new User { Id = id, FullName = name, Email = $"u{id}@test.invalid" });
 
-        var all = WorkflowActionType.Approve | WorkflowActionType.Reject | WorkflowActionType.RequestChanges;
+        var all = WorkflowActionType.Approve | WorkflowActionType.Reject | WorkflowActionType.RequestChanges | WorkflowActionType.Return;
         WorkflowStage Member(string name, int order, long user) => new()
         {
             Name = name, Order = order, AssigneeType = StageAssigneeType.User, AssigneeUserId = user, AllowedActions = all,
@@ -68,9 +73,16 @@ public sealed class ApprovalCommitteeTests
             {
                 new WorkflowStage { Name = "الشؤون الإدارية", Order = 1, AssigneeType = StageAssigneeType.User, AssigneeUserId = Admin, AllowedActions = all },
                 Member("لجنة: الموارد", 2, Hr), Member("لجنة: المالية", 3, Finance), Member("لجنة: التقنية", 4, It),
-                new WorkflowStage { Name = "المدير العام", Order = 5, AssigneeType = StageAssigneeType.User, AssigneeUserId = Gm, AllowedActions = all, IsFinal = true, ReturnResume = gmResume },
             },
         };
+        if (condition is not null)
+            // A conditional review by the Admin Affairs manager between the committee and the GM.
+            def.Stages.Add(new WorkflowStage
+            {
+                Name = "مراجعة شرطية", Order = 5, AssigneeType = StageAssigneeType.User, AssigneeUserId = Admin,
+                AllowedActions = all, Type = StageType.Conditional, ConditionExpression = condition,
+            });
+        def.Stages.Add(new WorkflowStage { Name = "المدير العام", Order = 6, AssigneeType = StageAssigneeType.User, AssigneeUserId = Gm, AllowedActions = all, IsFinal = true, ReturnResume = gmResume, RejectBehavior = gmReject });
         db.WorkflowDefinitions.Add(def);
         var request = new ApprovalRequest
         {
@@ -82,7 +94,7 @@ public sealed class ApprovalCommitteeTests
 
         var me = new MutableCurrentUser { UserId = Hr };
         var engine = new WorkflowService(db, me, new NoopAuditWriter(), NoDelegations.Create(), new NoMail(),
-            new ApprovalOutcomeHandler(db, [new NoEffect()], me));
+            new ApprovalOutcomeHandler(db, [new NoEffect { Effect = effect }], me));
         var started = await engine.StartAsync(new StartWorkflowRequest(def.Id, IApprovalOutcomeHandler.EntityType, request.Id));
         Assert.True(started.Succeeded, started.Error);
         request.WorkflowInstanceId = started.Value!.Id;
@@ -284,5 +296,81 @@ public sealed class ApprovalCommitteeTests
         Assert.Equal("Cancelled", progress.Status);
         var last = progress.Steps[^1];
         Assert.Equal(("Withdrawn", "قُدّم بالخطأ"), (last.Action, last.Note));
+    }
+
+    // ---- return to the previous step, with a committee on either side ----
+
+    [Fact]
+    public async Task A_member_returning_sends_it_to_the_step_before_the_committee_and_closes_the_rest()
+    {
+        var r = await SetUpAsync();
+        await ActAsync(r, Admin, WorkflowActionType.Approve);
+        await ActAsync(r, Finance, WorkflowActionType.Approve);
+
+        await ActAsync(r, It, WorkflowActionType.Return, "ينقص مرفق");
+
+        Assert.NotNull(await OpenTaskAsync(r, Admin));
+        Assert.Null(await OpenTaskAsync(r, Finance));
+        Assert.Null(await OpenTaskAsync(r, Hr));
+        Assert.Equal(1, await r.Db.WorkflowTasks.CountAsync(t => t.CompletedAt == null));
+    }
+
+    [Fact]
+    public async Task Returning_to_the_committee_reopens_all_of_it_for_a_new_vote()
+    {
+        var r = await SetUpAsync();
+        await ActAsync(r, Admin, WorkflowActionType.Approve);
+        await ActAsync(r, Finance, WorkflowActionType.Approve);
+        await ActAsync(r, It, WorkflowActionType.Approve);
+
+        await ActAsync(r, Gm, WorkflowActionType.Return, "راجعوا الدرجة");
+
+        Assert.NotNull(await OpenTaskAsync(r, Finance));
+        Assert.NotNull(await OpenTaskAsync(r, It));
+        Assert.NotNull(await OpenTaskAsync(r, Hr));
+        await ActAsync(r, Finance, WorkflowActionType.Approve);
+        Assert.Null(await OpenTaskAsync(r, Gm));   // the old votes do not count: 1 of 2 so far
+        await ActAsync(r, It, WorkflowActionType.Approve);
+        Assert.NotNull(await OpenTaskAsync(r, Gm));
+    }
+
+    [Fact]
+    public async Task Reject_set_to_bounce_back_reopens_the_committee_not_its_last_member()
+    {
+        var r = await SetUpAsync(gmReject: RejectBehavior.ReturnToPreviousStage);
+        await ActAsync(r, Admin, WorkflowActionType.Approve);
+        await ActAsync(r, Finance, WorkflowActionType.Approve);
+        await ActAsync(r, It, WorkflowActionType.Approve);
+
+        await ActAsync(r, Gm, WorkflowActionType.Reject, "لا أوافق");
+
+        Assert.Equal(WorkflowStatus.Running, await RunStatusAsync(r));
+        Assert.NotNull(await OpenTaskAsync(r, Finance));
+        Assert.NotNull(await OpenTaskAsync(r, It));
+    }
+
+    [Fact]
+    public async Task Return_is_refused_on_the_first_step()
+    {
+        var r = await SetUpAsync();
+        var refused = await TryActAsync(r, Admin, WorkflowActionType.Return, "سبب");
+        Assert.False(refused.Succeeded);
+        Assert.Contains("المرحلة الأولى", refused.Error);
+    }
+
+    // ---- conditional steps on a request's own fields ----
+
+    [Theory]
+    [InlineData("Hire", true)]
+    [InlineData("Transfer", false)]
+    public async Task A_conditional_step_tests_the_requests_fields(string effect, bool reviewed)
+    {
+        var r = await SetUpAsync(condition: """{"field":"hr.effect","operator":"equals","value":"Hire"}""", effect: effect);
+        await ActAsync(r, Admin, WorkflowActionType.Approve);
+        await ActAsync(r, Finance, WorkflowActionType.Approve);
+        await ActAsync(r, It, WorkflowActionType.Approve);
+
+        Assert.Equal(reviewed, await OpenTaskAsync(r, Admin) is not null);
+        Assert.Equal(!reviewed, await OpenTaskAsync(r, Gm) is not null);
     }
 }
