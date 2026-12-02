@@ -834,33 +834,57 @@ public sealed class WorkflowService(
     }
 
     /// <summary>Phase 7 dynamic assignment: resolves the seat from the org hierarchy relative to the
-    /// originator/document owner. Falls back to the stage's static config if it can't be resolved.</summary>
+    /// originator/document owner, then climbs to the first seat that can act (see
+    /// <see cref="ClimbToActingSeatAsync"/>). Falls back to the stage's static config if no seat is found.</summary>
     private async Task<(long? PositionId, long? UserId)> ResolveDynamicAssigneeAsync(
         WorkflowInstance instance, WorkflowStage stage, CancellationToken ct)
     {
-        var orgUnitId = await OriginatorOrgUnitAsync(instance, ct);
-        long? position = null;
+        long? start = await OriginatorOrgUnitAsync(instance, ct);
 
-        switch (stage.AssignmentType)
+        if (stage.AssignmentType == DynamicAssignmentType.OrgHierarchy)
         {
-            case DynamicAssignmentType.DepartmentHead:
-            case DynamicAssignmentType.DocumentOwnerDepartment:
-                if (orgUnitId is { } ou)
-                    position = await db.OrgUnits.Where(u => u.Id == ou).Select(u => u.ManagerPositionId).FirstOrDefaultAsync(ct);
-                break;
-
-            case DynamicAssignmentType.OrgHierarchy:
-                var levels = ParseLevels(stage.AssignmentExpression);
-                long? cursor = orgUnitId;
-                for (var i = 0; i < levels && cursor is { } c; i++)
-                    cursor = await db.OrgUnits.Where(u => u.Id == c).Select(u => u.ParentId).FirstOrDefaultAsync(ct);
-                if (cursor is { } cc)
-                    position = await db.OrgUnits.Where(u => u.Id == cc).Select(u => u.ManagerPositionId).FirstOrDefaultAsync(ct);
-                break;
+            var levels = ParseLevels(stage.AssignmentExpression);
+            for (var i = 0; i < levels && start is { } c; i++)
+                start = await db.OrgUnits.Where(u => u.Id == c).Select(u => u.ParentId).FirstOrDefaultAsync(ct);
+        }
+        else if (stage.AssignmentType is not (DynamicAssignmentType.DepartmentHead or DynamicAssignmentType.DocumentOwnerDepartment))
+        {
+            start = null;
         }
 
-        if (position is null) return await ResolveAssigneeAsync(stage, ct);   // fail-safe fallback
-        return (position, await OccupantOfAsync(position.Value, ct));
+        // On an approval request the requester never approves himself (WorkflowService refuses it), so
+        // his own seat is passed over rather than handed a task he cannot act on.
+        var skipUser = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
+            ? instance.InitiatedByUserId : null;
+        var seat = start is { } unitId ? await ClimbToActingSeatAsync(unitId, skipUser, ct) : null;
+        return seat ?? await ResolveAssigneeAsync(stage, ct);   // fail-safe fallback
+    }
+
+    /// <summary>
+    /// From a unit up the structure, the first manager seat someone can act from: filled, and not held by
+    /// <paramref name="skipUser"/>. A vacant head moves the request to the head above (e.g. a section
+    /// without a head → its department's manager → the unit's director). When nothing above can act,
+    /// the first seat found is returned, vacant or not, so the request waits on its proper desk and
+    /// escalation picks it up. Absence on leave is not this: the seat's delegate already sees its tasks.
+    /// </summary>
+    private async Task<(long? PositionId, long? UserId)?> ClimbToActingSeatAsync(long unitId, long? skipUser, CancellationToken ct)
+    {
+        (long? PositionId, long? UserId)? first = null;
+        var seen = new HashSet<long>();
+        for (long? cur = unitId; cur is { } id && seen.Add(id);)
+        {
+            var unit = await db.OrgUnits.Where(u => u.Id == id)
+                .Select(u => new { u.ParentId, u.ManagerPositionId }).FirstOrDefaultAsync(ct);
+            if (unit is null) break;
+            if (unit.ManagerPositionId is { } seat)
+            {
+                var occupant = await OccupantOfAsync(seat, ct);
+                first ??= (seat, occupant);
+                if (occupant is not null && occupant != skipUser) return (seat, occupant);
+            }
+            cur = unit.ParentId;
+        }
+        return first;
     }
 
     private async Task<long?> OriginatorOrgUnitAsync(WorkflowInstance instance, CancellationToken ct)

@@ -8,11 +8,37 @@ export const ORG_UNIT_TYPES = [
   { v: 3, ar: 'وحدة' },
   { v: 4, ar: 'لجنة' },
   { v: 5, ar: 'فريق عمل' },
+  // The levels of the authority's approved structure (appended; the numbers are stored).
+  { v: 6, ar: 'رئاسة' },
+  { v: 7, ar: 'مكتب' },
+  { v: 8, ar: 'مستشار / مساعد' },
+  { v: 9, ar: 'وكيل مساعد' },
+  { v: 10, ar: 'إدارة عامة' },
+  { v: 11, ar: 'دائرة' },
+  { v: 12, ar: 'شعبة' },
 ] as const
 
 export const ORG_UNIT_TYPE_LABEL: Record<string, string> = {
   Institution: 'مؤسسة', Directorate: 'إدارة / مديرية', Department: 'قسم',
   Unit: 'وحدة', Committee: 'لجنة', Team: 'فريق عمل',
+  Presidency: 'رئاسة', Office: 'مكتب', Advisor: 'مستشار / مساعد', AssistantUndersecretary: 'وكيل مساعد',
+  GeneralDirectorate: 'إدارة عامة', Division: 'دائرة', Branch: 'شعبة',
+}
+
+/** One unit of a structure file (docs: the authority's structure, kept out of the repository). */
+export interface OrgImportNode {
+  name: string
+  level: string
+  hasDeputyDirector?: boolean
+  children?: OrgImportNode[]
+}
+
+export interface OrgImportResult {
+  dryRun: boolean
+  unitsCreated: number
+  unitsExisting: number
+  seatsCreated: number
+  warnings: string[]
 }
 
 export interface InstitutionDto {
@@ -89,6 +115,9 @@ export const organization = {
     api.put<OrgUnitDto>(`/organization/org-units/${id}`, b).then((r) => r.data),
   deleteOrgUnit: (id: number) => api.delete(`/organization/org-units/${id}`),
 
+  /** Builds the structure from a file. dryRun reports what would change without writing. */
+  importStructure: (root: OrgImportNode, dryRun: boolean) =>
+    api.post<OrgImportResult>('/organization/import', { root }, { params: { dryRun } }).then((r) => r.data),
   positions: (orgUnitId?: number) =>
     api.get<PositionDto[]>('/organization/positions', { params: { orgUnitId } }).then((r) => r.data),
   createPosition: (b: PositionInput) =>

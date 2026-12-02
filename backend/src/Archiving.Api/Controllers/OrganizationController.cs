@@ -57,6 +57,20 @@ public sealed class OrganizationController(IOrganizationService org) : Controlle
         return r.Succeeded ? NoContent() : BadRequest(new { error = r.Error });
     }
 
+    /// <summary>Loads the approved structure from a file (units, their nesting, and each unit's head seat).
+    /// Additive and idempotent; <paramref name="dryRun"/> reports what would change without writing.
+    /// Creating a whole structure is a creation and an edit at once, so both permissions are required.</summary>
+    [HttpPost("import")]
+    [HasPermission("Organization.Create")]
+    [HasPermission("Organization.Edit")]
+    [RequestSizeLimit(2_000_000)]
+    public async Task<IActionResult> ImportStructure([FromBody] OrgImportRequest req, [FromQuery] bool dryRun,
+        [FromServices] IOrgStructureImportService import, CancellationToken ct)
+    {
+        var r = await import.ImportAsync(req, dryRun, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
     // ---- Positions ----
     [HttpGet("positions")]
     [HasPermission("Organization.View")]
