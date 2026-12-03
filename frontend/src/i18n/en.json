@@ -1265,6 +1265,17 @@
         "relationship": "Relationships",
         "clearance_party": "Clearance parties"
       }
+    },
+    "account": {
+      "label": "Login account",
+      "none": "No linked account",
+      "pick": "Choose an account",
+      "link": "Link an account",
+      "change": "Change account",
+      "unlink": "Unlink",
+      "linked": "Employee linked to the login account",
+      "unlinked": "Account unlinked",
+      "confirmUnlink": "Unlink the account “{{name}}”? Its owner will no longer see their file and requests in self-service."
     }
   },
   "approvals": {

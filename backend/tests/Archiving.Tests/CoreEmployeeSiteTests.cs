@@ -318,6 +318,86 @@ public class CoreEmployeeSiteTests
         }
     }
 
+    // ---- Linking a login account ----
+
+    [Fact]
+    public async Task An_account_is_linked_unlinked_and_shown_by_name()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+        var created = (await svc.CreateAsync(Request())).Value!;
+
+        var linked = await svc.LinkAccountAsync(created.Id, new(UserOne, created.RowVersion));
+        Assert.True(linked.Succeeded, linked.Error);
+        Assert.Equal((UserOne, "مستخدم تجريبي ١"), (linked.Value!.UserId, linked.Value.UserName));
+
+        var unlinked = await svc.LinkAccountAsync(created.Id, new(null, linked.Value.RowVersion));
+        Assert.True(unlinked.Succeeded, unlinked.Error);
+        Assert.Null((await db.Employees.SingleAsync()).UserId);
+    }
+
+    [Fact]
+    public async Task An_account_already_linked_to_another_employee_is_refused()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+        await svc.CreateAsync(Request("T-0001", user: UserOne));
+        var second = (await svc.CreateAsync(Request("T-0002"))).Value!;
+
+        var r = await svc.LinkAccountAsync(second.Id, new(UserOne, second.RowVersion));
+
+        Assert.False(r.Succeeded);
+        Assert.Contains("مرتبط بموظف آخر", r.Error);
+        Assert.Null((await db.Employees.SingleAsync(e => e.Id == second.Id)).UserId);
+    }
+
+    [Fact]
+    public async Task A_disabled_or_missing_account_is_refused()
+    {
+        using var db = NewDb();
+        (await db.Users.SingleAsync(u => u.Id == UserTwo)).IsActive = false;
+        await db.SaveChangesAsync();
+        var svc = Employees(db);
+        var e = (await svc.CreateAsync(Request())).Value!;
+
+        Assert.Equal("حساب المستخدم معطّل", (await svc.LinkAccountAsync(e.Id, new(UserTwo, e.RowVersion))).Error);
+        Assert.Equal("المستخدم غير موجود", (await svc.LinkAccountAsync(e.Id, new(999, e.RowVersion))).Error);
+        Assert.Equal("حساب المستخدم معطّل", (await svc.CreateAsync(Request("T-0009", user: UserTwo))).Error);
+    }
+
+    [Fact]
+    public async Task An_editor_outside_the_employees_unit_cannot_link_an_account()
+    {
+        using var db = NewDb();
+        var e = (await Employees(db).CreateAsync(Request(unit: UnitB))).Value!;
+
+        var r = await Employees(db, admin: false, UnitA).LinkAccountAsync(e.Id, new(UserOne, e.RowVersion));
+
+        Assert.False(r.Succeeded);
+        Assert.Null((await db.Employees.SingleAsync()).UserId);
+    }
+
+    [Fact]
+    public async Task A_stale_row_version_is_refused()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+        var e = (await svc.CreateAsync(Request())).Value!;
+        await svc.LinkAccountAsync(e.Id, new(UserOne, e.RowVersion));
+
+        var r = await svc.LinkAccountAsync(e.Id, new(UserTwo, Convert.ToBase64String(new byte[8])));
+
+        Assert.False(r.Succeeded);
+    }
+
+    [Fact]
+    public void Linking_an_account_needs_the_employee_edit_permission()
+    {
+        var policy = typeof(EmployeesController).GetMethod(nameof(EmployeesController.LinkAccount))!
+            .GetCustomAttribute<HasPermissionAttribute>()!.Policy;
+        Assert.Equal($"{HasPermissionAttribute.PolicyPrefix}Employees.Edit", policy);
+    }
+
     [Fact]
     public void Write_actions_need_a_write_permission()
     {

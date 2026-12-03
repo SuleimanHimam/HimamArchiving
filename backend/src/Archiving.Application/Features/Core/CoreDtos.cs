@@ -18,7 +18,11 @@ public sealed record SaveSiteLocationRequest(
 public sealed record EmployeeDto(
     long Id, string EmployeeNumber, string FullName, string? FullNameEn, string Category, string Status,
     long OrgUnitId, string? OrgUnitName, long? PositionId, string JobTitle, long? SiteId, string? SiteName,
-    DateOnly? HireDate, long? UserId, string RowVersion);
+    DateOnly? HireDate, long? UserId, string RowVersion, string? UserName = null);
+
+/// <summary>Links the employee to a login account (or unlinks it with a null <see cref="UserId"/>). The account
+/// is what self-service, approvals and "my requests" use to find the employee behind the signed-in user.</summary>
+public sealed record LinkEmployeeAccountRequest(long? UserId, string? RowVersion);
 
 /// <summary>Status is absent on purpose: it changes through personnel actions, not through an edit.</summary>
 public sealed record SaveEmployeeRequest(
@@ -50,4 +54,5 @@ public interface IEmployeeService
     Task<Result<EmployeeDto>> CreateAsync(SaveEmployeeRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> UpdateAsync(long id, SaveEmployeeRequest request, CancellationToken ct = default);
     Task<Result<bool>> DeleteAsync(long id, CancellationToken ct = default);
+    Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest request, CancellationToken ct = default);
 }

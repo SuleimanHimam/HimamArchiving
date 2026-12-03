@@ -15,6 +15,11 @@ export function useOrgUnits() {
   return useQuery({ queryKey: ['hr', 'orgUnits'], queryFn: () => organization.orgUnits(), staleTime: 5 * 60_000 }).data ?? []
 }
 
+/** Active login accounts (id, name, e-mail) for linking an employee to the account they sign in with. */
+export function useAccounts(enabled = true) {
+  return useQuery({ queryKey: ['hr', 'accounts'], queryFn: () => organization.users(), staleTime: 5 * 60_000, enabled }).data ?? []
+}
+
 export function useSites() {
   return useQuery({ queryKey: ['hr', 'sites'], queryFn: () => hrApi.sites(), staleTime: 5 * 60_000 }).data ?? []
 }

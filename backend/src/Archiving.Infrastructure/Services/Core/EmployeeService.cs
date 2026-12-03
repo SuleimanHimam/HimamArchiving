@@ -98,6 +98,39 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         return Result<bool>.Ok(true);
     }
 
+    public async Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest r, CancellationToken ct = default)
+    {
+        // Scoped like a read: an editor outside the employee's units gets "not found", not a link.
+        if (!await (await ScopedAsync(ct)).AnyAsync(x => x.Id == id, ct)) return Result<EmployeeDto>.Fail(NotFound);
+        var e = await db.Employees.FirstAsync(x => x.Id == id, ct);
+        if (!CoreGuards.IsCurrent(e.RowVersion, r.RowVersion)) return Result<EmployeeDto>.Fail(CoreGuards.Stale);
+        if (e.UserId == r.UserId) return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
+        if (r.UserId is { } userId && await AccountProblemAsync(userId, id, ct) is { } problem)
+            return Result<EmployeeDto>.Fail(problem);
+
+        var before = e.UserId;
+        e.UserId = r.UserId;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<EmployeeDto>.Fail(CoreGuards.Stale); }
+
+        // Who can act as this employee changed: always on the record, with both accounts.
+        await audit.WriteAsync(r.UserId is null ? "AccountUnlinked" : "AccountLinked", "Employee", e.Id, e.FullName,
+            before?.ToString(), r.UserId?.ToString(), ct);
+        return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
+    }
+
+    /// <summary>An account links to one employee at most, and only an active one can be linked.
+    /// Soft-deleted employees count: their row still holds the link, and the index is unique.</summary>
+    private async Task<string?> AccountProblemAsync(long userId, long? employeeId, CancellationToken ct)
+    {
+        var active = await db.Users.Where(u => u.Id == userId).Select(u => (bool?)u.IsActive).FirstOrDefaultAsync(ct);
+        if (active is null) return "المستخدم غير موجود";
+        if (active == false) return "حساب المستخدم معطّل";
+        var other = await db.Employees.IgnoreQueryFilters().Where(x => x.UserId == userId && x.Id != employeeId)
+            .Select(x => x.FullName).FirstOrDefaultAsync(ct);
+        return other is null ? null : $"الحساب مرتبط بموظف آخر: {other}";
+    }
+
     // ---- internals ----
 
     private sealed record Fields(
@@ -142,12 +175,8 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
             return (null, "المقعد الوظيفي غير موجود");
         if (r.SiteId is { } siteId && !await db.Sites.AnyAsync(s => s.Id == siteId, ct))
             return (null, "مكان العمل غير موجود");
-        if (r.UserId is { } userId)
-        {
-            if (!await db.Users.AnyAsync(u => u.Id == userId, ct)) return (null, "المستخدم غير موجود");
-            if (await db.Employees.AnyAsync(e => e.UserId == userId && e.Id != existingId, ct))
-                return (null, "المستخدم مرتبط بموظف آخر");
-        }
+        if (r.UserId is { } userId && await AccountProblemAsync(userId, existingId, ct) is { } accountProblem)
+            return (null, accountProblem);
 
         return (new Fields(number, name, CoreGuards.CleanOrNull(r.FullNameEn), category, r.OrgUnitId,
             r.PositionId, title, r.SiteId, r.HireDate, r.UserId), null);
@@ -166,20 +195,27 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         return query.Where(e => units.Contains(e.OrgUnitId));
     }
 
-    private async Task<IReadOnlyList<EmployeeDto>> ToDtosAsync(IReadOnlyList<Employee> rows, CancellationToken ct)
+    private Task<IReadOnlyList<EmployeeDto>> ToDtosAsync(IReadOnlyList<Employee> rows, CancellationToken ct) => DtosAsync(db, rows, ct);
+
+    /// <summary>Employee rows as DTOs with unit, site and linked-account names. Shared with the HR file view.</summary>
+    internal static async Task<IReadOnlyList<EmployeeDto>> DtosAsync(AppDbContext db, IReadOnlyList<Employee> rows, CancellationToken ct)
     {
         var unitIds = rows.Select(e => e.OrgUnitId).Distinct().ToList();
         var siteIds = rows.Where(e => e.SiteId is not null).Select(e => e.SiteId!.Value).Distinct().ToList();
+        var userIds = rows.Where(e => e.UserId is not null).Select(e => e.UserId!.Value).Distinct().ToList();
 
         var units = await db.OrgUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.Name, ct);
         var sites = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+        var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
 
         return rows.Select(e => new EmployeeDto(
             e.Id, e.EmployeeNumber, e.FullName, e.FullNameEn, e.Category.ToString(), e.Status.ToString(),
             e.OrgUnitId, units.GetValueOrDefault(e.OrgUnitId), e.PositionId, e.JobTitle,
             e.SiteId, e.SiteId is { } sid ? sites.GetValueOrDefault(sid) : null,
-            e.HireDate, e.UserId, Convert.ToBase64String(e.RowVersion))).ToList();
+            e.HireDate, e.UserId, Convert.ToBase64String(e.RowVersion),
+            e.UserId is { } uid ? users.GetValueOrDefault(uid) : null)).ToList();
     }
 }

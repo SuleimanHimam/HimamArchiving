@@ -42,17 +42,8 @@ internal static class HrCommon
     public static async Task<Employee?> CurrentEmployeeAsync(AppDbContext db, ICurrentUser user, CancellationToken ct) =>
         user.UserId is { } uid ? await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.UserId == uid, ct) : null;
 
-    public static async Task<IReadOnlyList<EmployeeDto>> EmployeeDtosAsync(AppDbContext db, IReadOnlyList<Employee> rows, CancellationToken ct)
-    {
-        var unitIds = rows.Select(e => e.OrgUnitId).Distinct().ToList();
-        var siteIds = rows.Where(e => e.SiteId is not null).Select(e => e.SiteId!.Value).Distinct().ToList();
-        var units = await db.OrgUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Name, ct);
-        var sites = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
-        return rows.Select(e => new EmployeeDto(e.Id, e.EmployeeNumber, e.FullName, e.FullNameEn, e.Category.ToString(),
-            e.Status.ToString(), e.OrgUnitId, units.GetValueOrDefault(e.OrgUnitId), e.PositionId, e.JobTitle, e.SiteId,
-            e.SiteId is { } sid ? sites.GetValueOrDefault(sid) : null, e.HireDate, e.UserId,
-            Convert.ToBase64String(e.RowVersion))).ToList();
-    }
+    public static Task<IReadOnlyList<EmployeeDto>> EmployeeDtosAsync(AppDbContext db, IReadOnlyList<Employee> rows, CancellationToken ct) =>
+        Core.EmployeeService.DtosAsync(db, rows, ct);
 
     public static async Task<Dictionary<long, string>> NamesAsync(AppDbContext db, IEnumerable<long> ids, CancellationToken ct)
     {
