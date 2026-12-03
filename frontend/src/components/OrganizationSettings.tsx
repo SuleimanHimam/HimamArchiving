@@ -1,7 +1,7 @@
-import { useEffect, useState, useCallback, useMemo, type FormEvent } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSites } from '../lib/hrHooks'
-import { Pencil, Trash2, Users } from 'lucide-react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
 import { auth } from '../lib/auth'
@@ -15,6 +15,7 @@ import { ColumnHeaderMenu } from './ui/column-filter'
 import { useToast } from './toast'
 import { useConfirmDialog } from './ui/confirm-dialog'
 import OrgStructureImport from './OrgStructureImport'
+import OrgStructureView from './org/OrgStructureView'
 import '../pages/documents/documents.css'
 import '../pages/settings/settings.css'
 
@@ -49,6 +50,27 @@ export default function OrganizationSettings() {
   const [posForm, setPosForm] = useState<PosForm>(EMPTY_POS)
   const [posEditId, setPosEditId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  // Reloads the structure view after anything on this page changes a unit or a seat.
+  const [treeKey, setTreeKey] = useState(0)
+  const refreshTree = () => setTreeKey((k) => k + 1)
+  const unitFormRef = useRef<HTMLFormElement>(null)
+  const seatsRef = useRef<HTMLDivElement>(null)
+
+  // "Parent ← grandparent …" labels: names repeat across the tree (each crossing has its own HR
+  // section), so a bare name in the parent picker is ambiguous.
+  const unitPath = useMemo(() => {
+    const byId = new Map(units.map((u) => [u.id, u]))
+    const label = new Map<number, string>()
+    for (const u of units) {
+      const names: string[] = []
+      const seen = new Set<number>()
+      for (let cur: OrgUnitDto | undefined = u; cur && !seen.has(cur.id) && names.length < 4; cur = cur.parentId != null ? byId.get(cur.parentId) : undefined) {
+        seen.add(cur.id); names.push(cur.name)
+      }
+      label.set(u.id, names.join(' ← '))
+    }
+    return label
+  }, [units])
 
   const loadInstitutions = useCallback(async () => {
     try {
@@ -84,6 +106,14 @@ export default function OrganizationSettings() {
       sortOrder: u.sortOrder, parentId: u.parentId ?? '', isActive: u.isActive,
       managerPositionId: u.managerPositionId ?? '', siteId: u.siteId ?? '' })
     organization.positions(u.id).then(setUnitSeats).catch(() => setUnitSeats([]))
+    requestAnimationFrame(() => unitFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
+  function selectUnitById(id: number) {
+    const u = units.find((x) => x.id === id)
+    if (!u) return
+    setSelectedUnit(u)
+    requestAnimationFrame(() => seatsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
   async function submitUnit(e: FormEvent) {
@@ -101,7 +131,7 @@ export default function OrganizationSettings() {
     try {
       if (unitEditId) { await organization.updateOrgUnit(unitEditId, { ...base, isActive: unitForm.isActive }); toast.success('تم حفظ الوحدة') }
       else { await organization.createOrgUnit({ ...base, institutionId }); toast.success('تمت إضافة الوحدة') }
-      resetUnit(); await loadUnits(institutionId)
+      resetUnit(); await loadUnits(institutionId); refreshTree()
     } catch (err) { toast.error(errOf(err, 'تعذّر حفظ الوحدة')) }
     finally { setBusy(false) }
   }
@@ -113,7 +143,7 @@ export default function OrganizationSettings() {
       await organization.deleteOrgUnit(u.id)
       if (unitEditId === u.id) resetUnit()
       if (selectedUnit?.id === u.id) setSelectedUnit(null)
-      await loadUnits(institutionId); toast.success('تم حذف الوحدة')
+      await loadUnits(institutionId); refreshTree(); toast.success('تم حذف الوحدة')
     } catch (err) { toast.error(errOf(err, 'تعذّر حذف الوحدة')) }
     finally { setBusy(false) }
   }
@@ -135,7 +165,7 @@ export default function OrganizationSettings() {
     try {
       if (posEditId) { await organization.updatePosition(posEditId, { ...body, isActive: posForm.isActive }); toast.success('تم حفظ الموظف') }
       else { await organization.createPosition(body); toast.success('تمت إضافة الموظف') }
-      resetPos(); await loadPositions(selectedUnit.id)
+      resetPos(); await loadPositions(selectedUnit.id); refreshTree()
     } catch (err) { toast.error(errOf(err, 'تعذّر حفظ الموظف')) }
     finally { setBusy(false) }
   }
@@ -143,7 +173,7 @@ export default function OrganizationSettings() {
   async function removePos(p: PositionDto) {
     if (!(await confirm({ message: `حذف المنصب «${p.title}»؟`, destructive: true }))) return
     setBusy(true)
-    try { await organization.deletePosition(p.id); if (posEditId === p.id) resetPos(); await loadPositions(selectedUnit?.id ?? null); toast.success('تم حذف الموظف') }
+    try { await organization.deletePosition(p.id); if (posEditId === p.id) resetPos(); await loadPositions(selectedUnit?.id ?? null); refreshTree(); toast.success('تم حذف الموظف') }
     catch (err) { toast.error(errOf(err, 'تعذّر حذف الموظف')) }
     finally { setBusy(false) }
   }
@@ -151,22 +181,12 @@ export default function OrganizationSettings() {
   async function assign(p: PositionDto, userId: number) {
     if (!userId) return
     setBusy(true)
-    try { await organization.assignOccupant(p.id, userId); await loadPositions(selectedUnit?.id ?? null); toast.success('تم تعيين الموظف على المنصب') }
+    try { await organization.assignOccupant(p.id, userId); await loadPositions(selectedUnit?.id ?? null); refreshTree(); toast.success('تم تعيين الموظف على المنصب') }
     catch (err) { toast.error(errOf(err, 'تعذّر تعيين الموظف')) }
     finally { setBusy(false) }
   }
 
-  // Excel-style headers for the units and positions tables.
-  const unitCols = useMemo<ColumnDef<OrgUnitDto>[]>(() => [
-    { key: 'name',   accessor: (u) => u.name },
-    { key: 'type',   accessor: (u) => ORG_UNIT_TYPE_LABEL[u.type] ?? String(u.type) },
-    { key: 'parent', accessor: (u) => units.find((x) => x.id === u.parentId)?.name ?? '—' },
-    { key: 'code',   accessor: (u) => u.code ?? '—' },
-    { key: 'order',  accessor: (u) => String(u.sortOrder), sortValue: (u) => u.sortOrder },
-    { key: 'status', accessor: (u) => (u.isActive ? 'مفعّل' : 'معطّل') },
-  ], [units])
-  const { viewRows: unitRows, getColumnProps: unitCol } = useExcelTable(units, unitCols)
-
+  // Excel-style headers for the positions table.
   const posCols = useMemo<ColumnDef<PositionDto>[]>(() => [
     { key: 'title',    accessor: (p) => p.title },
     { key: 'code',     accessor: (p) => p.code ?? '—' },
@@ -190,50 +210,18 @@ export default function OrganizationSettings() {
       </div>
 
       {canEdit && auth.hasPermission('Organization.Create') && (
-        <OrgStructureImport onImported={() => { void loadUnits(institutionId) }} />
+        <OrgStructureImport onImported={() => { void loadUnits(institutionId); refreshTree() }} />
       )}
 
-      {/* Departments */}
-      <div className="table-scroll" style={{ marginTop: '1rem' }}>
-        <table className="reg-table">
-          <thead>
-            <tr>
-              <th><ColumnHeaderMenu label="الاسم" {...unitCol('name')} /></th>
-              <th><ColumnHeaderMenu label="النوع" {...unitCol('type')} /></th>
-              <th><ColumnHeaderMenu label="الوحدة الأم" {...unitCol('parent')} /></th>
-              <th><ColumnHeaderMenu label="رمز" {...unitCol('code')} /></th>
-              <th><ColumnHeaderMenu label="الترتيب" {...unitCol('order')} /></th>
-              <th><ColumnHeaderMenu label="الحالة" {...unitCol('status')} /></th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {units.length === 0 && <tr><td colSpan={7} className="reg-empty">لا توجد وحدات</td></tr>}
-            {unitRows.map((u) => (
-              <tr key={u.id} className={`reg-row ${unitEditId === u.id ? 'is-editing' : ''} ${selectedUnit?.id === u.id ? 'is-selected' : ''}`}>
-                {/* Class, not an inline style: `padding: 0` inline cannot be raised to a
-                    finger-sized target by any stylesheet (see .ou-name in settings.css). */}
-                <td><button type="button" className="ou-name" onClick={() => setSelectedUnit(u)}
-                    style={{ textDecoration: selectedUnit?.id === u.id ? 'underline' : 'none' }}>{u.name}</button>
-                  {u.nameEn && <span className="muted" style={{ marginInlineStart: 6 }} dir="ltr">{u.nameEn}</span>}</td>
-                <td>{ORG_UNIT_TYPE_LABEL[u.type] ?? u.type}</td>
-                <td>{units.find((x) => x.id === u.parentId)?.name ?? '—'}</td>
-                <td className="mono">{u.code ?? '—'}</td>
-                <td className="mono">{u.sortOrder}</td>
-                <td>{u.isActive ? <span className="badge internal">مفعّل</span> : <span className="badge">معطّل</span>}</td>
-                <td className="row-actions">
-                  <button className="btn btn-ghost btn-sm" title="الموظفون" onClick={() => setSelectedUnit(u)}><Users size={14} aria-hidden /></button>
-                  {canEdit && <button className="btn btn-ghost btn-sm" title="تعديل" onClick={() => editUnit(u)}><Pencil size={14} aria-hidden /></button>}
-                  {canDelete && <button className="btn btn-ghost btn-sm" title="حذف" onClick={() => removeUnit(u)}><Trash2 size={14} aria-hidden /></button>}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {/* Departments: the structure as a tree table or a chart */}
+      <OrgStructureView institutionId={institutionId} refreshKey={treeKey} selectedId={selectedUnit?.id ?? null}
+        onSelect={selectUnitById}
+        onEdit={canEdit ? (id) => { const u = units.find((x) => x.id === id); if (u) editUnit(u) } : undefined}
+        onDelete={canDelete ? (id) => { const u = units.find((x) => x.id === id); if (u) void removeUnit(u) } : undefined}
+        canExport={canEdit} />
 
       {canEdit && (
-        <form className="form-grid" onSubmit={submitUnit} style={{ marginTop: '1rem' }}>
+        <form ref={unitFormRef} className="form-grid" onSubmit={submitUnit} style={{ marginTop: '1rem' }}>
           <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{unitEditId ? 'تعديل وحدة' : 'إضافة وحدة / قسم'}</h4>
           <LabeledInput label="الاسم" required value={unitForm.name} onChange={(e) => setU('name', e.target.value)} />
           <LabeledInput label="الاسم بالإنجليزية" dir="ltr" value={unitForm.nameEn} onChange={(e) => setU('nameEn', e.target.value)} />
@@ -242,7 +230,9 @@ export default function OrganizationSettings() {
           </LabeledSelect>
           <LabeledSelect label="الوحدة الأم" value={unitForm.parentId} onChange={(e) => setU('parentId', e.target.value === '' ? '' : Number(e.target.value))}>
             <option value="">—</option>
-            {units.filter((u) => u.id !== unitEditId).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            {units.filter((u) => u.id !== unitEditId)
+              .sort((a, b) => (unitPath.get(a.id) ?? a.name).localeCompare(unitPath.get(b.id) ?? b.name, 'ar'))
+              .map((u) => <option key={u.id} value={u.id}>{unitPath.get(u.id) ?? u.name}</option>)}
           </LabeledSelect>
           <LabeledInput label="رمز (اختياري)" dir="ltr" value={unitForm.code} onChange={(e) => setU('code', e.target.value)} />
           <LabeledInput label="الترتيب" type="number" dir="ltr" value={unitForm.sortOrder} onChange={(e) => setU('sortOrder', Number(e.target.value))} />
@@ -271,7 +261,7 @@ export default function OrganizationSettings() {
 
       {/* Employees (positions) for the selected department */}
       {selectedUnit && (
-        <div style={{ marginTop: '2rem', borderTop: '1px solid var(--line, #e5e7eb)', paddingTop: '1rem' }}>
+        <div ref={seatsRef} style={{ marginTop: '2rem', borderTop: '1px solid var(--line, #e5e7eb)', paddingTop: '1rem' }}>
           <h3 className="detail-h3">موظفو وحدة «{selectedUnit.name}» ({positions.length})</h3>
           <p className="muted">المناصب (المقاعد الوظيفية) وشاغلوها. العمل يتبع المنصب لا الشخص.</p>
 

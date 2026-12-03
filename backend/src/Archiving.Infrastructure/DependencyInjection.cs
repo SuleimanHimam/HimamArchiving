@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IAccessScope, Services.AccessScope>();
         services.AddScoped<IOrganizationService, Services.OrganizationService>();
         services.AddScoped<Archiving.Application.Features.Organization.IOrgStructureImportService, Services.OrgStructureImportService>();
+        services.AddScoped<Archiving.Application.Features.Organization.IOrgStructureService, Services.OrgStructureService>();
         // Shared core: the employee register and work sites every module points at.
         services.AddScoped<Archiving.Application.Features.Core.ISiteService, Services.Core.SiteService>();
         services.AddScoped<Archiving.Application.Features.Core.IEmployeeService, Services.Core.EmployeeService>();
