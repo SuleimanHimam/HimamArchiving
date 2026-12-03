@@ -14,6 +14,8 @@ export interface EmployeeDto {
   category: EmployeeCategory; status: EmployeeStatus
   orgUnitId: number; orgUnitName: string | null; positionId: number | null; jobTitle: string
   siteId: number | null; siteName: string | null; hireDate: string | null; userId: number | null; rowVersion: string
+  /** Name of the linked login account. */
+  userName?: string | null
 }
 
 export interface SaveEmployee {
@@ -125,6 +127,9 @@ export const hrApi = {
   employees: (q: { search?: string; orgUnitId?: number; status?: string; category?: string; page?: number; pageSize?: number }) =>
     d(api.get<Paged<EmployeeDto>>('/core/employees', { params: q })),
   createEmployee: (b: SaveEmployee) => d(api.post<EmployeeDto>('/core/employees', b)),
+  /** Links (or with null unlinks) the login account the employee signs in with (Employees.Edit; audited). */
+  linkAccount: (id: number, userId: number | null, rowVersion: string) =>
+    d(api.put<EmployeeDto>(`/core/employees/${id}/account`, { userId, rowVersion })),
   sites: () => d(api.get<SiteDto[]>('/core/sites')),
 
   // reference lists

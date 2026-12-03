@@ -8,7 +8,7 @@ import { apiError, hrApi, type EmployeeCategory, type SaveEmployee } from '../..
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { EmployeeStatusPill, PageHead } from './hrShared'
-import { day, useOrgUnits, useSites } from '../../lib/hrHooks'
+import { day, useAccounts, useOrgUnits, useSites } from '../../lib/hrHooks'
 
 const PAGE_SIZE = 25
 const CATEGORIES: EmployeeCategory[] = ['Military', 'Civil', 'Contract']
@@ -111,6 +111,7 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
   const qc = useQueryClient()
   const units = useOrgUnits()
   const sites = useSites()
+  const accounts = useAccounts()
   const [busy, setBusy] = useState(false)
   const [f, setF] = useState<SaveEmployee>({
     employeeNumber: '', fullName: '', fullNameEn: null, category: 'Civil', orgUnitId: 0, positionId: null,
@@ -150,6 +151,10 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
           {sites.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </LabeledSelect>
         <LabeledInput label={t('hr.employees.hireDate')} type="date" value={f.hireDate ?? ''} onChange={(e) => set('hireDate', e.target.value || null)} />
+        <LabeledSelect label={t('hr.account.label')} value={f.userId ?? ''} onChange={(e) => set('userId', e.target.value ? Number(e.target.value) : null)}>
+          <option value="">{t('hr.account.none')}</option>
+          {accounts.map((a) => <option key={a.id} value={a.id}>{a.fullName} · {a.email}</option>)}
+        </LabeledSelect>
         <div className="form-actions">
           <button className="btn btn-primary" disabled={busy}>{t('hr.common.add')}</button>
           <button type="button" className="btn btn-ghost" onClick={onDone}>{t('hr.common.cancel')}</button>

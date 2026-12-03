@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye, EyeOff, Pencil, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, Link2, Pencil, Trash2, Unlink } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import {
   apiError, hrApi, type BankAccountDto, type EmployeeFileDto, type FamilyMemberDto, type QualificationDto,
@@ -14,7 +14,7 @@ import CustodyTable from '../supply/CustodyTable'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ActionStatusPill, EmployeeStatusPill, PageHead } from './hrShared'
-import { day, lookupName, useLookups } from '../../lib/hrHooks'
+import { day, lookupName, useAccounts, useLookups } from '../../lib/hrHooks'
 import { hrTime } from '../../lib/hrTime'
 import { organization } from '../../lib/organization'
 
@@ -285,10 +285,77 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
         <Field label={t('hr.file.seat')}>{seat?.title ?? '—'}</Field>
         <Field label={t('hr.employees.site')}>{e.siteName ?? '—'}</Field>
         <Field label={t('hrt.org.directManager')}>{manager ? manager.fullName : t('hrt.org.noManagerFound')}</Field>
+        <Field label={t('hr.account.label')}><AccountLink file={file} /></Field>
         <Field label={t('hr.file.grade')}>{lookupName(grades, file.profile.gradeId) ?? '—'}</Field>
         <Field label={t('hr.file.appointmentType')}>{lookupName(appointments, file.profile.appointmentTypeId) ?? '—'}</Field>
       </div>
     </section>
+  )
+}
+
+/**
+ * The login account this employee signs in with. Self-service, "my requests" and the approvals inbox find
+ * the employee through it, so without a link the person can sign in but sees no file, balance or request.
+ */
+function AccountLink({ file }: { file: EmployeeFileDto }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const { confirm } = useConfirmDialog()
+  const refresh = useRefresh(file.employee.id)
+  const canLink = auth.hasPermission('Employees.Edit')
+  const accounts = useAccounts(canLink)
+  const e = file.employee
+  const [editing, setEditing] = useState(false)
+  const [userId, setUserId] = useState<number | ''>(e.userId ?? '')
+  const [busy, setBusy] = useState(false)
+
+  async function save(next: number | null) {
+    setBusy(true)
+    try {
+      await hrApi.linkAccount(e.id, next, e.rowVersion)
+      toast.success(t(next == null ? 'hr.account.unlinked' : 'hr.account.linked'))
+      setEditing(false)
+      await refresh()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+    finally { setBusy(false) }
+  }
+
+  async function unlink() {
+    if (!(await confirm({ message: t('hr.account.confirmUnlink', { name: e.userName ?? '' }), destructive: true }))) return
+    await save(null)
+  }
+
+  if (!editing) {
+    return (
+      <span className="row-actions">
+        {e.userId ? <span>{e.userName ?? `#${e.userId}`}</span> : <span className="muted">{t('hr.account.none')}</span>}
+        {canLink && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setUserId(e.userId ?? ''); setEditing(true) }}
+            title={t(e.userId ? 'hr.account.change' : 'hr.account.link')} aria-label={t(e.userId ? 'hr.account.change' : 'hr.account.link')}>
+            <Link2 size={14} aria-hidden />
+          </button>
+        )}
+        {canLink && e.userId && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={unlink} disabled={busy}
+            title={t('hr.account.unlink')} aria-label={t('hr.account.unlink')}>
+            <Unlink size={14} aria-hidden />
+          </button>
+        )}
+      </span>
+    )
+  }
+
+  return (
+    <span className="row-actions">
+      <select aria-label={t('hr.account.label')} value={userId} onChange={(ev) => setUserId(ev.target.value ? Number(ev.target.value) : '')}>
+        <option value="">{t('hr.account.pick')}</option>
+        {accounts.map((a) => <option key={a.id} value={a.id}>{a.fullName} · {a.email}</option>)}
+      </select>
+      <button type="button" className="btn btn-primary btn-sm" disabled={busy || userId === ''} onClick={() => void save(Number(userId))}>
+        {t('hr.common.save')}
+      </button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>{t('hr.common.cancel')}</button>
+    </span>
   )
 }
 
