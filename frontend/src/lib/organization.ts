@@ -41,6 +41,26 @@ export interface OrgImportResult {
   warnings: string[]
 }
 
+/** One unit as the tree table and chart draw it (flat; nested on the client). */
+export interface OrgTreeNodeDto {
+  id: number
+  parentId: number | null
+  name: string
+  nameEn: string | null
+  code: string | null
+  type: string
+  sortOrder: number
+  isActive: boolean
+  managerPositionId: number | null
+  managerSeatTitle: string | null
+  managerName: string | null
+  seats: number
+  vacantSeats: number
+  employees: number
+  siteId: number | null
+  siteName: string | null
+}
+
 export interface InstitutionDto {
   id: number
   name: string
@@ -118,6 +138,12 @@ export const organization = {
   /** Builds the structure from a file. dryRun reports what would change without writing. */
   importStructure: (root: OrgImportNode, dryRun: boolean) =>
     api.post<OrgImportResult>('/organization/import', { root }, { params: { dryRun } }).then((r) => r.data),
+  /** The whole structure with head seats, occupants and counts (Organization.View). */
+  tree: (institutionId?: number) =>
+    api.get<OrgTreeNodeDto[]>('/organization/tree', { params: { institutionId } }).then((r) => r.data),
+  /** The structure as an import file (Organization.Edit; audited). */
+  exportStructure: (institutionId?: number) =>
+    api.get<{ root: OrgImportNode }>('/organization/export', { params: { institutionId } }).then((r) => r.data),
   positions: (orgUnitId?: number) =>
     api.get<PositionDto[]>('/organization/positions', { params: { orgUnitId } }).then((r) => r.data),
   createPosition: (b: PositionInput) =>

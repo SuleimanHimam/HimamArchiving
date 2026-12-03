@@ -122,7 +122,7 @@ public sealed class OrgStructureImportService(AppDbContext db, IAuditWriter audi
 
         if (node.HasDeputyDirector)
         {
-            var title = Bounded($"نائب مدير {name}");
+            var title = OrgStructureService.DeputyTitle(name);
             var exists = !isNew && unit is not null && await db.Positions.AnyAsync(p => p.OrgUnitId == unit.Id && p.Title == title, ct);
             if (!exists)
             {

@@ -2228,5 +2228,63 @@
     "tooLarge": "The file is larger than 2 MB",
     "notJson": "The file is not valid JSON",
     "noRoot": "The file has no structure (root)"
+  },
+  "orgView": {
+    "table": "Table",
+    "chart": "Chart",
+    "viewMode": "View",
+    "search": "Search unit, manager or crossing",
+    "levelFilter": "Level",
+    "allLevels": "All levels",
+    "vacantOnly": "Vacant head seats only",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "expandN": "Expand ({{n}} units)",
+    "export": "Export structure (JSON)",
+    "exportHint": "Downloads the current structure in the import file format, to edit and import again. The file is confidential and the export is audited.",
+    "exported": "Structure exported. The file is confidential: keep it on the server.",
+    "exportFailed": "Could not export the structure",
+    "loadFailed": "Could not load the structure",
+    "loading": "Loading…",
+    "empty": "No units",
+    "vacant": "— vacant —",
+    "noHeadSeat": "No head seat",
+    "vacantN": "{{n}} vacant",
+    "inactive": "Inactive",
+    "seats": "Seats and staff",
+    "edit": "Edit",
+    "delete": "Delete",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to view",
+    "cardMeta": "{{seats}} seats · {{employees}} staff",
+    "col": {
+      "unit": "Unit",
+      "level": "Level",
+      "head": "Head",
+      "seats": "Seats",
+      "employees": "Staff",
+      "site": "Crossing / site"
+    },
+    "level": {
+      "presidency": "Presidency",
+      "deputy": "Assistant undersecretary",
+      "directorate": "General directorate",
+      "unit": "Unit",
+      "division": "Department",
+      "section": "Section",
+      "branch": "Branch",
+      "other": "Office / advisor / committee"
+    },
+    "stat": {
+      "units": "Units",
+      "seats": "Seats",
+      "vacantHeads": "Units without a head",
+      "employees": "Staff",
+      "shown": "Shown"
+    }
   }
 }

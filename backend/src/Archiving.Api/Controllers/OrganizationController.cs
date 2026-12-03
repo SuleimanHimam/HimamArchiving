@@ -71,6 +71,25 @@ public sealed class OrganizationController(IOrganizationService org) : Controlle
         return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
     }
 
+    /// <summary>The whole structure in one call for the tree table and chart: each unit with its head's
+    /// seat and occupant, seat and employee counts. Occupant names make it an administrative view, so it
+    /// sits behind Organization.View, unlike the plain unit list above.</summary>
+    [HttpGet("tree")]
+    [HasPermission("Organization.View")]
+    public async Task<IActionResult> Tree([FromQuery] long? institutionId, [FromServices] IOrgStructureService structure, CancellationToken ct)
+        => Ok(await structure.TreeAsync(institutionId, ct));
+
+    /// <summary>The structure as an import file, to correct it as a file and import it again. The
+    /// authority's structure is confidential, so exporting it is limited to those who may change it,
+    /// and every export is written to the audit log.</summary>
+    [HttpGet("export")]
+    [HasPermission("Organization.Edit")]
+    public async Task<IActionResult> ExportStructure([FromQuery] long? institutionId, [FromServices] IOrgStructureService structure, CancellationToken ct)
+    {
+        var r = await structure.ExportAsync(institutionId, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
     // ---- Positions ----
     [HttpGet("positions")]
     [HasPermission("Organization.View")]

@@ -1,0 +1,144 @@
+/* ── Org structure views (tree table + chart) ────────────────────────────────
+   One hue per level so a level reads the same in the table badge, the chart card and the
+   legend. Light: tinted background, strong text and accent. Dark: deep tint of the same hue. */
+.org-view {
+  --org-presidency-bg: #ede9fe; --org-presidency-fg: #6d28d9; --org-presidency-accent: #7c3aed;
+  --org-deputy-bg: #ffe4e6;     --org-deputy-fg: #be123c;     --org-deputy-accent: #e11d48;
+  --org-directorate-bg: #dbeafe; --org-directorate-fg: #1d4ed8; --org-directorate-accent: #2563eb;
+  --org-unit-bg: #ccfbf1;       --org-unit-fg: #0f766e;       --org-unit-accent: #0d9488;
+  --org-division-bg: #fef3c7;   --org-division-fg: #b45309;   --org-division-accent: #d97706;
+  --org-section-bg: #dcfce7;    --org-section-fg: #15803d;    --org-section-accent: #16a34a;
+  --org-branch-bg: #ffedd5;     --org-branch-fg: #c2410c;     --org-branch-accent: #ea580c;
+  --org-other-bg: #eef0f4;      --org-other-fg: #374151;      --org-other-accent: #6b7280;
+  --org-vacant: #dc2626;
+  --org-wire: color-mix(in oklab, var(--color-muted-foreground) 55%, transparent);
+}
+:root[data-theme='dark'] .org-view, .dark .org-view {
+  --org-presidency-bg: #2e1f5e; --org-presidency-fg: #c4b5fd; --org-presidency-accent: #a78bfa;
+  --org-deputy-bg: #401423;     --org-deputy-fg: #fda4af;     --org-deputy-accent: #fb7185;
+  --org-directorate-bg: #172a54; --org-directorate-fg: #93c5fd; --org-directorate-accent: #60a5fa;
+  --org-unit-bg: #0f3633;       --org-unit-fg: #5eead4;       --org-unit-accent: #2dd4bf;
+  --org-division-bg: #3d2b0a;   --org-division-fg: #fcd34d;   --org-division-accent: #fbbf24;
+  --org-section-bg: #14361f;    --org-section-fg: #86efac;    --org-section-accent: #4ade80;
+  --org-branch-bg: #40220f;     --org-branch-fg: #fdba74;     --org-branch-accent: #fb923c;
+  --org-other-bg: #262b36;      --org-other-fg: #d1d5db;      --org-other-accent: #9ca3af;
+  --org-vacant: #f87171;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .org-view {
+    --org-presidency-bg: #2e1f5e; --org-presidency-fg: #c4b5fd; --org-presidency-accent: #a78bfa;
+    --org-deputy-bg: #401423;     --org-deputy-fg: #fda4af;     --org-deputy-accent: #fb7185;
+    --org-directorate-bg: #172a54; --org-directorate-fg: #93c5fd; --org-directorate-accent: #60a5fa;
+    --org-unit-bg: #0f3633;       --org-unit-fg: #5eead4;       --org-unit-accent: #2dd4bf;
+    --org-division-bg: #3d2b0a;   --org-division-fg: #fcd34d;   --org-division-accent: #fbbf24;
+    --org-section-bg: #14361f;    --org-section-fg: #86efac;    --org-section-accent: #4ade80;
+    --org-branch-bg: #40220f;     --org-branch-fg: #fdba74;     --org-branch-accent: #fb923c;
+    --org-other-bg: #262b36;      --org-other-fg: #d1d5db;      --org-other-accent: #9ca3af;
+    --org-vacant: #f87171;
+  }
+}
+
+.org-level--presidency  { --lv-bg: var(--org-presidency-bg);  --lv-fg: var(--org-presidency-fg);  --lv-accent: var(--org-presidency-accent); }
+.org-level--deputy      { --lv-bg: var(--org-deputy-bg);      --lv-fg: var(--org-deputy-fg);      --lv-accent: var(--org-deputy-accent); }
+.org-level--directorate { --lv-bg: var(--org-directorate-bg); --lv-fg: var(--org-directorate-fg); --lv-accent: var(--org-directorate-accent); }
+.org-level--unit        { --lv-bg: var(--org-unit-bg);        --lv-fg: var(--org-unit-fg);        --lv-accent: var(--org-unit-accent); }
+.org-level--division    { --lv-bg: var(--org-division-bg);    --lv-fg: var(--org-division-fg);    --lv-accent: var(--org-division-accent); }
+.org-level--section     { --lv-bg: var(--org-section-bg);     --lv-fg: var(--org-section-fg);     --lv-accent: var(--org-section-accent); }
+.org-level--branch      { --lv-bg: var(--org-branch-bg);      --lv-fg: var(--org-branch-fg);      --lv-accent: var(--org-branch-accent); }
+.org-level--other       { --lv-bg: var(--org-other-bg);       --lv-fg: var(--org-other-fg);       --lv-accent: var(--org-other-accent); }
+
+.org-level {
+  display: inline-block; white-space: nowrap;
+  font-size: .72rem; font-weight: 600; line-height: 1.4;
+  padding: .1rem .5rem; border-radius: 999px;
+  background: var(--lv-bg); color: var(--lv-fg);
+  border: 1px solid color-mix(in oklab, var(--lv-accent) 45%, transparent);
+}
+.org-vacant { color: var(--org-vacant); font-weight: 600; }
+
+/* ── toolbar + stats ── */
+.org-view__bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: 1rem .75rem; }
+.org-view__bar .org-view__search { flex: 1 1 14rem; min-width: 0; }
+.org-view__bar input[type='search'], .org-view__bar select { min-height: 2.25rem; }
+.org-view__switch { display: inline-flex; border: 1px solid var(--color-border); border-radius: 8px; overflow: hidden; }
+.org-view__switch button { border: 0; border-radius: 0; }
+.org-view__switch button[aria-pressed='true'] { background: var(--color-primary); color: var(--color-primary-foreground, #fff); }
+.org-view__stats { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; font-size: .82rem; color: var(--color-muted-foreground); margin-block-end: .5rem; }
+.org-view__stats strong { color: var(--color-foreground); font-variant-numeric: tabular-nums; }
+.org-view__stats .org-vacant strong { color: var(--org-vacant); }
+.org-view__check { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; white-space: nowrap; }
+
+/* ── tree table ── */
+.org-tt { max-height: 70vh; overflow: auto; }
+.org-tt thead th { position: sticky; top: 0; z-index: 1; background: var(--color-card); }
+.org-tt__name { display: flex; align-items: center; gap: .35rem; min-width: 16rem; }
+.org-tt__caret {
+  inline-size: 1.6rem; block-size: 1.6rem; flex: none;
+  display: inline-grid; place-items: center;
+  border: 0; background: transparent; border-radius: 6px; color: var(--color-muted-foreground); cursor: pointer;
+}
+.org-tt__caret:hover:not(:disabled) { background: var(--color-accent, rgba(0,0,0,.05)); }
+.org-tt__caret:disabled { cursor: default; opacity: .5; }
+.org-tt__count {
+  font-size: .7rem; color: var(--color-muted-foreground);
+  border: 1px solid var(--color-border); border-radius: 999px; padding: 0 .4rem;
+}
+.org-tt__head { display: flex; flex-direction: column; line-height: 1.3; }
+.org-tt__head .muted { font-size: .75rem; }
+.org-tt__num { text-align: center; white-space: nowrap; }
+.org-tt__vacant { display: block; font-size: .72rem; font-weight: 500; }
+.org-tt--inactive { opacity: .6; }
+
+/* ── chart ── */
+.org-chart { border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card); }
+.org-chart__tools {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem;
+  padding: .4rem .6rem; border-block-end: 1px solid var(--color-border);
+}
+.org-chart__pct { font-size: .8rem; min-width: 3rem; text-align: center; }
+.org-chart__legend { display: flex; flex-wrap: wrap; gap: .3rem; margin-inline-start: auto; }
+.org-chart__viewport { overflow: auto; max-height: 72vh; padding: 1rem; }
+.org-chart__sizer { position: relative; }
+.org-chart__stage { position: absolute; top: 0; left: 0; transform-origin: top left; }
+.org-chart__wires { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.org-chart__wires path { fill: none; stroke: var(--org-wire); stroke-width: 1.5; }
+
+.org-card {
+  position: absolute; display: flex;
+  border-radius: 10px; background: var(--color-card);
+  border: 1px solid color-mix(in oklab, var(--lv-accent) 40%, var(--color-border));
+  border-inline-start: 4px solid var(--lv-accent);
+  box-shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+.org-card.is-selected { box-shadow: 0 0 0 2px var(--lv-accent); }
+.org-card.is-inactive { opacity: .55; border-style: dashed; }
+.org-card__body {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px;
+  padding: .35rem .6rem; text-align: start; border: 0; background: transparent; cursor: pointer; color: inherit; font: inherit;
+}
+.org-card__body:focus-visible { outline: 2px solid var(--lv-accent); outline-offset: -2px; border-radius: 8px; }
+.org-card__name { font-weight: 650; font-size: .84rem; color: var(--lv-fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-card__head { font-size: .76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-card__meta { font-size: .7rem; color: var(--color-muted-foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.org-card__toggle {
+  /* Chart coordinates are physical (root on the right): the toggle sits on the left edge, toward the children. */
+  position: absolute; left: -.85rem; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; gap: 1px;
+  min-width: 1.6rem; height: 1.6rem; padding: 0 .25rem;
+  border-radius: 999px; border: 1px solid var(--lv-accent);
+  background: var(--lv-bg); color: var(--lv-fg); font-size: .7rem; cursor: pointer;
+}
+.org-card__toggle:disabled { cursor: default; }
+.org-card--presidency  { --lv-bg: var(--org-presidency-bg); --lv-fg: var(--org-presidency-fg); --lv-accent: var(--org-presidency-accent); }
+.org-card--deputy      { --lv-bg: var(--org-deputy-bg);      --lv-fg: var(--org-deputy-fg);      --lv-accent: var(--org-deputy-accent); }
+.org-card--directorate { --lv-bg: var(--org-directorate-bg); --lv-fg: var(--org-directorate-fg); --lv-accent: var(--org-directorate-accent); }
+.org-card--unit        { --lv-bg: var(--org-unit-bg);        --lv-fg: var(--org-unit-fg);        --lv-accent: var(--org-unit-accent); }
+.org-card--division    { --lv-bg: var(--org-division-bg);    --lv-fg: var(--org-division-fg);    --lv-accent: var(--org-division-accent); }
+.org-card--section     { --lv-bg: var(--org-section-bg);     --lv-fg: var(--org-section-fg);     --lv-accent: var(--org-section-accent); }
+.org-card--branch      { --lv-bg: var(--org-branch-bg);      --lv-fg: var(--org-branch-fg);      --lv-accent: var(--org-branch-accent); }
+.org-card--other       { --lv-bg: var(--org-other-bg);       --lv-fg: var(--org-other-fg);       --lv-accent: var(--org-other-accent); }
+
+@media (max-width: 640px) {
+  .org-chart__legend { display: none; }
+  .org-view__bar > * { flex: 1 1 100%; }
+}
