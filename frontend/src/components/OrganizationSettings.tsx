@@ -6,8 +6,8 @@ import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
 import { auth } from '../lib/auth'
 import {
-  organization, ORG_UNIT_TYPES, ORG_UNIT_TYPE_LABEL,
-  type InstitutionDto, type OrgUnitDto, type PositionDto, type UserLookupDto,
+  organization, ORG_UNIT_TYPES,
+  type InstitutionDto, type OrgUnitDto, type PositionDto,
 } from '../lib/organization'
 import { useExcelTable, type ColumnDef } from './ui/use-excel-table'
 import { LabeledInput, LabeledSelect } from './ui/labeled-input'
@@ -39,7 +39,6 @@ export default function OrganizationSettings() {
   const [units, setUnits] = useState<OrgUnitDto[]>([])
   const [selectedUnit, setSelectedUnit] = useState<OrgUnitDto | null>(null)
   const [positions, setPositions] = useState<PositionDto[]>([])
-  const [users, setUsers] = useState<UserLookupDto[]>([])
 
   const [unitForm, setUnitForm] = useState<UnitForm>(EMPTY_UNIT)
   const { t } = useTranslation()
@@ -77,22 +76,22 @@ export default function OrganizationSettings() {
       const list = await organization.institutions()
       setInstitutions(list)
       setInstitutionId((cur) => cur ?? list[0]?.id ?? null)
-    } catch { toast.error('تعذّر تحميل المؤسسات') }
-  }, [toast])
+    } catch { toast.error(t('orgAdmin.loadInstitutionsFailed')) }
+  }, [toast, t])
 
   const loadUnits = useCallback(async (instId: number | null) => {
     if (instId == null) { setUnits([]); return }
     try { setUnits(await organization.orgUnits(instId)) }
-    catch { toast.error('تعذّر تحميل الوحدات التنظيمية') }
-  }, [toast])
+    catch { toast.error(t('orgAdmin.loadUnitsFailed')) }
+  }, [toast, t])
 
   const loadPositions = useCallback(async (unitId: number | null) => {
     if (unitId == null) { setPositions([]); return }
     try { setPositions(await organization.positions(unitId)) }
-    catch { toast.error('تعذّر تحميل الموظفين') }
-  }, [toast])
+    catch { toast.error(t('orgAdmin.loadSeatsFailed')) }
+  }, [toast, t])
 
-  useEffect(() => { loadInstitutions(); organization.users().then(setUsers).catch(() => {}) }, [loadInstitutions])
+  useEffect(() => { loadInstitutions() }, [loadInstitutions])
   useEffect(() => { loadUnits(institutionId) }, [institutionId, loadUnits])
   useEffect(() => { loadPositions(selectedUnit?.id ?? null) }, [selectedUnit, loadPositions])
 
@@ -101,7 +100,7 @@ export default function OrganizationSettings() {
   function resetUnit() { setUnitForm(EMPTY_UNIT); setUnitEditId(null) }
   function editUnit(u: OrgUnitDto) {
     setUnitEditId(u.id)
-    const typeNum = ORG_UNIT_TYPES.find((t) => ORG_UNIT_TYPE_LABEL[u.type] === t.ar)?.v ?? 2
+    const typeNum = ORG_UNIT_TYPES.find((x) => x.name === u.type)?.v ?? 2
     setUnitForm({ name: u.name, nameEn: u.nameEn ?? '', code: u.code ?? '', type: typeNum,
       sortOrder: u.sortOrder, parentId: u.parentId ?? '', isActive: u.isActive,
       managerPositionId: u.managerPositionId ?? '', siteId: u.siteId ?? '' })
@@ -118,8 +117,8 @@ export default function OrganizationSettings() {
 
   async function submitUnit(e: FormEvent) {
     e.preventDefault()
-    if (institutionId == null) { toast.error('اختر المؤسسة أولاً'); return }
-    if (!unitForm.name.trim()) { toast.error('اسم الوحدة مطلوب'); return }
+    if (institutionId == null) { toast.error(t('orgAdmin.pickInstitution')); return }
+    if (!unitForm.name.trim()) { toast.error(t('orgAdmin.unitNameRequired')); return }
     const base = {
       parentId: unitForm.parentId === '' ? null : Number(unitForm.parentId),
       name: unitForm.name.trim(), nameEn: unitForm.nameEn.trim() || null,
@@ -129,22 +128,22 @@ export default function OrganizationSettings() {
     }
     setBusy(true)
     try {
-      if (unitEditId) { await organization.updateOrgUnit(unitEditId, { ...base, isActive: unitForm.isActive }); toast.success('تم حفظ الوحدة') }
-      else { await organization.createOrgUnit({ ...base, institutionId }); toast.success('تمت إضافة الوحدة') }
+      if (unitEditId) { await organization.updateOrgUnit(unitEditId, { ...base, isActive: unitForm.isActive }); toast.success(t('orgAdmin.unitSaved')) }
+      else { await organization.createOrgUnit({ ...base, institutionId }); toast.success(t('orgAdmin.unitAdded')) }
       resetUnit(); await loadUnits(institutionId); refreshTree()
-    } catch (err) { toast.error(errOf(err, 'تعذّر حفظ الوحدة')) }
+    } catch (err) { toast.error(errOf(err, t('orgAdmin.unitSaveFailed'))) }
     finally { setBusy(false) }
   }
 
   async function removeUnit(u: OrgUnitDto) {
-    if (!(await confirm({ message: `حذف الوحدة «${u.name}»؟`, destructive: true }))) return
+    if (!(await confirm({ message: t('orgAdmin.confirmDeleteUnit', { name: u.name }), destructive: true }))) return
     setBusy(true)
     try {
       await organization.deleteOrgUnit(u.id)
       if (unitEditId === u.id) resetUnit()
       if (selectedUnit?.id === u.id) setSelectedUnit(null)
-      await loadUnits(institutionId); refreshTree(); toast.success('تم حذف الوحدة')
-    } catch (err) { toast.error(errOf(err, 'تعذّر حذف الوحدة')) }
+      await loadUnits(institutionId); refreshTree(); toast.success(t('orgAdmin.unitDeleted'))
+    } catch (err) { toast.error(errOf(err, t('orgAdmin.unitDeleteFailed'))) }
     finally { setBusy(false) }
   }
 
@@ -158,53 +157,47 @@ export default function OrganizationSettings() {
 
   async function submitPos(e: FormEvent) {
     e.preventDefault()
-    if (!selectedUnit) { toast.error('اختر الوحدة أولاً'); return }
-    if (!posForm.title.trim()) { toast.error('المسمى الوظيفي مطلوب'); return }
+    if (!selectedUnit) { toast.error(t('orgAdmin.pickUnit')); return }
+    if (!posForm.title.trim()) { toast.error(t('orgAdmin.seatTitleRequired')); return }
     const body = { title: posForm.title.trim(), code: posForm.code.trim() || null, orgUnitId: selectedUnit.id, rank: Number(posForm.rank) || 0 }
     setBusy(true)
     try {
-      if (posEditId) { await organization.updatePosition(posEditId, { ...body, isActive: posForm.isActive }); toast.success('تم حفظ الموظف') }
-      else { await organization.createPosition(body); toast.success('تمت إضافة الموظف') }
+      if (posEditId) { await organization.updatePosition(posEditId, { ...body, isActive: posForm.isActive }); toast.success(t('orgAdmin.seatSaved')) }
+      else { await organization.createPosition(body); toast.success(t('orgAdmin.seatAdded')) }
       resetPos(); await loadPositions(selectedUnit.id); refreshTree()
-    } catch (err) { toast.error(errOf(err, 'تعذّر حفظ الموظف')) }
+    } catch (err) { toast.error(errOf(err, t('orgAdmin.seatSaveFailed'))) }
     finally { setBusy(false) }
   }
 
   async function removePos(p: PositionDto) {
-    if (!(await confirm({ message: `حذف المنصب «${p.title}»؟`, destructive: true }))) return
+    if (!(await confirm({ message: t('orgAdmin.confirmDeleteSeat', { name: p.title }), destructive: true }))) return
     setBusy(true)
-    try { await organization.deletePosition(p.id); if (posEditId === p.id) resetPos(); await loadPositions(selectedUnit?.id ?? null); refreshTree(); toast.success('تم حذف الموظف') }
-    catch (err) { toast.error(errOf(err, 'تعذّر حذف الموظف')) }
+    try { await organization.deletePosition(p.id); if (posEditId === p.id) resetPos(); await loadPositions(selectedUnit?.id ?? null); refreshTree(); toast.success(t('orgAdmin.seatDeleted')) }
+    catch (err) { toast.error(errOf(err, t('orgAdmin.seatDeleteFailed'))) }
     finally { setBusy(false) }
   }
 
-  async function assign(p: PositionDto, userId: number) {
-    if (!userId) return
-    setBusy(true)
-    try { await organization.assignOccupant(p.id, userId); await loadPositions(selectedUnit?.id ?? null); refreshTree(); toast.success('تم تعيين الموظف على المنصب') }
-    catch (err) { toast.error(errOf(err, 'تعذّر تعيين الموظف')) }
-    finally { setBusy(false) }
-  }
+
 
   // Excel-style headers for the positions table.
   const posCols = useMemo<ColumnDef<PositionDto>[]>(() => [
     { key: 'title',    accessor: (p) => p.title },
     { key: 'code',     accessor: (p) => p.code ?? '—' },
     { key: 'rank',     accessor: (p) => String(p.rank), sortValue: (p) => p.rank },
-    { key: 'occupant', accessor: (p) => p.currentOccupantName ?? '— شاغر —' },
-    { key: 'status',   accessor: (p) => (p.isActive ? 'مفعّل' : 'معطّل') },
-  ], [])
+    { key: 'occupant', accessor: (p) => p.currentOccupantName ?? t('orgView.vacant') },
+    { key: 'status',   accessor: (p) => (p.isActive ? t('orgAdmin.active') : t('orgAdmin.inactive')) },
+  ], [t])
   const { viewRows: posRows, getColumnProps: posCol } = useExcelTable(positions, posCols)
 
   return (
     <motion.section className="doc-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-      <h3 className="detail-h3">الأقسام والموظفون</h3>
-      <p className="muted">إدارة الهيكل التنظيمي: الأقسام/الإدارات والمناصب (الموظفين) التابعة لها.</p>
+      <h3 className="detail-h3">{t('orgAdmin.title')}</h3>
+      <p className="muted">{t('orgAdmin.subtitle')}</p>
 
       <div style={{ maxWidth: 320 }}>
-        <LabeledSelect label="المؤسسة" value={institutionId ?? ''}
+        <LabeledSelect label={t('orgAdmin.institution')} value={institutionId ?? ''}
           onChange={(e) => { setInstitutionId(e.target.value ? Number(e.target.value) : null); setSelectedUnit(null) }}>
-          {institutions.length === 0 && <option value="">لا توجد مؤسسات</option>}
+          {institutions.length === 0 && <option value="">{t('orgAdmin.noInstitutions')}</option>}
           {institutions.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
         </LabeledSelect>
       </div>
@@ -222,20 +215,20 @@ export default function OrganizationSettings() {
 
       {canEdit && (
         <form ref={unitFormRef} className="form-grid" onSubmit={submitUnit} style={{ marginTop: '1rem' }}>
-          <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{unitEditId ? 'تعديل وحدة' : 'إضافة وحدة / قسم'}</h4>
-          <LabeledInput label="الاسم" required value={unitForm.name} onChange={(e) => setU('name', e.target.value)} />
-          <LabeledInput label="الاسم بالإنجليزية" dir="ltr" value={unitForm.nameEn} onChange={(e) => setU('nameEn', e.target.value)} />
-          <LabeledSelect label="النوع" value={unitForm.type} onChange={(e) => setU('type', Number(e.target.value))}>
-            {ORG_UNIT_TYPES.map((t) => <option key={t.v} value={t.v}>{t.ar}</option>)}
+          <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{unitEditId ? t('orgAdmin.editUnit') : t('orgAdmin.addUnit')}</h4>
+          <LabeledInput label={t('orgAdmin.name')} required value={unitForm.name} onChange={(e) => setU('name', e.target.value)} />
+          <LabeledInput label={t('orgAdmin.nameEn')} dir="ltr" value={unitForm.nameEn} onChange={(e) => setU('nameEn', e.target.value)} />
+          <LabeledSelect label={t('orgAdmin.type')} value={unitForm.type} onChange={(e) => setU('type', Number(e.target.value))}>
+            {ORG_UNIT_TYPES.map((x) => <option key={x.v} value={x.v}>{t(`orgUnitType.${x.name}`)}</option>)}
           </LabeledSelect>
-          <LabeledSelect label="الوحدة الأم" value={unitForm.parentId} onChange={(e) => setU('parentId', e.target.value === '' ? '' : Number(e.target.value))}>
+          <LabeledSelect label={t('orgAdmin.parent')} value={unitForm.parentId} onChange={(e) => setU('parentId', e.target.value === '' ? '' : Number(e.target.value))}>
             <option value="">—</option>
             {units.filter((u) => u.id !== unitEditId)
               .sort((a, b) => (unitPath.get(a.id) ?? a.name).localeCompare(unitPath.get(b.id) ?? b.name, 'ar'))
               .map((u) => <option key={u.id} value={u.id}>{unitPath.get(u.id) ?? u.name}</option>)}
           </LabeledSelect>
-          <LabeledInput label="رمز (اختياري)" dir="ltr" value={unitForm.code} onChange={(e) => setU('code', e.target.value)} />
-          <LabeledInput label="الترتيب" type="number" dir="ltr" value={unitForm.sortOrder} onChange={(e) => setU('sortOrder', Number(e.target.value))} />
+          <LabeledInput label={t('orgAdmin.code')} dir="ltr" value={unitForm.code} onChange={(e) => setU('code', e.target.value)} />
+          <LabeledInput label={t('orgAdmin.order')} type="number" dir="ltr" value={unitForm.sortOrder} onChange={(e) => setU('sortOrder', Number(e.target.value))} />
           <LabeledSelect label={t('hrt.org.site')} value={unitForm.siteId} onChange={(e) => setU('siteId', e.target.value === '' ? '' : Number(e.target.value))}>
             <option value="">—</option>
             {sites.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -248,13 +241,13 @@ export default function OrganizationSettings() {
             </LabeledSelect>
           )}
           {unitEditId && (
-            <LabeledSelect label="الحالة" value={unitForm.isActive ? '1' : '0'} onChange={(e) => setU('isActive', e.target.value === '1')}>
-              <option value="1">مفعّل</option><option value="0">معطّل</option>
+            <LabeledSelect label={t('orgAdmin.status')} value={unitForm.isActive ? '1' : '0'} onChange={(e) => setU('isActive', e.target.value === '1')}>
+              <option value="1">{t('orgAdmin.active')}</option><option value="0">{t('orgAdmin.inactive')}</option>
             </LabeledSelect>
           )}
           <div className="form-actions">
-            <button className="btn btn-primary" disabled={busy}>{unitEditId ? 'حفظ' : '+ إضافة'}</button>
-            {unitEditId && <button type="button" className="btn btn-ghost" onClick={resetUnit}>إلغاء</button>}
+            <button className="btn btn-primary" disabled={busy}>{unitEditId ? t('orgAdmin.save') : t('orgAdmin.add')}</button>
+            {unitEditId && <button type="button" className="btn btn-ghost" onClick={resetUnit}>{t('orgAdmin.cancel')}</button>}
           </div>
         </form>
       )}
@@ -262,33 +255,28 @@ export default function OrganizationSettings() {
       {/* Employees (positions) for the selected department */}
       {selectedUnit && (
         <div ref={seatsRef} style={{ marginTop: '2rem', borderTop: '1px solid var(--line, #e5e7eb)', paddingTop: '1rem' }}>
-          <h3 className="detail-h3">موظفو وحدة «{selectedUnit.name}» ({positions.length})</h3>
-          <p className="muted">المناصب (المقاعد الوظيفية) وشاغلوها. العمل يتبع المنصب لا الشخص.</p>
+          <h3 className="detail-h3">{t('orgAdmin.seatsOf', { name: selectedUnit.name, n: positions.length })}</h3>
+          <p className="muted">{t('orgAdmin.seatsHint')}</p>
+          <p className="muted">{t('orgView.occupantHint')}</p>
 
           <div className="table-scroll">
             <table className="reg-table">
               <thead>
-                <tr><th><ColumnHeaderMenu label="المسمى الوظيفي" {...posCol('title')} /></th><th><ColumnHeaderMenu label="رمز" {...posCol('code')} /></th><th><ColumnHeaderMenu label="الرتبة" {...posCol('rank')} /></th><th><ColumnHeaderMenu label="الموظف الحالي" {...posCol('occupant')} /></th><th><ColumnHeaderMenu label="الحالة" {...posCol('status')} /></th><th></th></tr>
+                <tr><th><ColumnHeaderMenu label={t('orgAdmin.seatTitle')} {...posCol('title')} /></th><th><ColumnHeaderMenu label={t('orgAdmin.codeShort')} {...posCol('code')} /></th><th><ColumnHeaderMenu label={t('orgAdmin.rankShort')} {...posCol('rank')} /></th><th><ColumnHeaderMenu label={t('orgAdmin.holder')} {...posCol('occupant')} /></th><th><ColumnHeaderMenu label={t('orgAdmin.status')} {...posCol('status')} /></th><th></th></tr>
               </thead>
               <tbody>
-                {positions.length === 0 && <tr><td colSpan={6} className="reg-empty">لا يوجد موظفون في هذه الوحدة</td></tr>}
+                {positions.length === 0 && <tr><td colSpan={6} className="reg-empty">{t('orgAdmin.noSeats')}</td></tr>}
                 {posRows.map((p) => (
                   <tr key={p.id} className={posEditId === p.id ? 'reg-row is-editing' : 'reg-row'}>
                     <td>{p.title}</td>
                     <td className="mono">{p.code ?? '—'}</td>
                     <td className="mono">{p.rank}</td>
-                    <td>
-                      {canEdit ? (
-                        <select value={p.currentOccupantUserId ?? ''} onChange={(e) => assign(p, Number(e.target.value))}>
-                          <option value="">— شاغر —</option>
-                          {users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
-                        </select>
-                      ) : (p.currentOccupantName ?? '— شاغر —')}
-                    </td>
-                    <td>{p.isActive ? <span className="badge internal">مفعّل</span> : <span className="badge">معطّل</span>}</td>
+                    {/* Read-only: the holder follows the employee on the seat (hire, transfer, employee file). */}
+                    <td>{p.currentOccupantName ?? <span className="org-vacant">{t('orgView.vacant')}</span>}</td>
+                    <td>{p.isActive ? <span className="badge internal">{t('orgAdmin.active')}</span> : <span className="badge">{t('orgAdmin.inactive')}</span>}</td>
                     <td className="row-actions">
-                      {canEdit && <button className="btn btn-ghost btn-sm" title="تعديل" onClick={() => editPos(p)}><Pencil size={14} aria-hidden /></button>}
-                      {canDelete && <button className="btn btn-ghost btn-sm" title="حذف" onClick={() => removePos(p)}><Trash2 size={14} aria-hidden /></button>}
+                      {canEdit && <button className="btn btn-ghost btn-sm" title={t('orgAdmin.edit')} aria-label={t('orgAdmin.edit')} onClick={() => editPos(p)}><Pencil size={14} aria-hidden /></button>}
+                      {canDelete && <button className="btn btn-ghost btn-sm" title={t('orgAdmin.delete')} aria-label={t('orgAdmin.delete')} onClick={() => removePos(p)}><Trash2 size={14} aria-hidden /></button>}
                     </td>
                   </tr>
                 ))}
@@ -298,18 +286,18 @@ export default function OrganizationSettings() {
 
           {canEdit && (
             <form className="form-grid" onSubmit={submitPos} style={{ marginTop: '1rem' }}>
-              <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{posEditId ? 'تعديل منصب' : 'إضافة موظف / منصب'}</h4>
-              <LabeledInput label="المسمى الوظيفي" required value={posForm.title} onChange={(e) => setP('title', e.target.value)} />
-              <LabeledInput label="رمز (اختياري)" dir="ltr" value={posForm.code} onChange={(e) => setP('code', e.target.value)} />
-              <LabeledInput label="الرتبة (أعلى = أعلى صلاحية)" type="number" dir="ltr" value={posForm.rank} onChange={(e) => setP('rank', Number(e.target.value))} />
+              <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{posEditId ? t('orgAdmin.editSeat') : t('orgAdmin.addSeat')}</h4>
+              <LabeledInput label={t('orgAdmin.seatTitle')} required value={posForm.title} onChange={(e) => setP('title', e.target.value)} />
+              <LabeledInput label={t('orgAdmin.code')} dir="ltr" value={posForm.code} onChange={(e) => setP('code', e.target.value)} />
+              <LabeledInput label={t('orgAdmin.rank')} type="number" dir="ltr" value={posForm.rank} onChange={(e) => setP('rank', Number(e.target.value))} />
               {posEditId && (
-                <LabeledSelect label="الحالة" value={posForm.isActive ? '1' : '0'} onChange={(e) => setP('isActive', e.target.value === '1')}>
-                  <option value="1">مفعّل</option><option value="0">معطّل</option>
+                <LabeledSelect label={t('orgAdmin.status')} value={posForm.isActive ? '1' : '0'} onChange={(e) => setP('isActive', e.target.value === '1')}>
+                  <option value="1">{t('orgAdmin.active')}</option><option value="0">{t('orgAdmin.inactive')}</option>
                 </LabeledSelect>
               )}
               <div className="form-actions">
-                <button className="btn btn-primary" disabled={busy}>{posEditId ? 'حفظ' : '+ إضافة'}</button>
-                {posEditId && <button type="button" className="btn btn-ghost" onClick={resetPos}>إلغاء</button>}
+                <button className="btn btn-primary" disabled={busy}>{posEditId ? t('orgAdmin.save') : t('orgAdmin.add')}</button>
+                {posEditId && <button type="button" className="btn btn-ghost" onClick={resetPos}>{t('orgAdmin.cancel')}</button>}
               </div>
             </form>
           )}

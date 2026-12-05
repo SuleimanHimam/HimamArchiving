@@ -20,6 +20,7 @@ public class CoreEmployeeSiteTests
 {
     private const long UnitA = 10, UnitB = 20;
     private const long UserOne = 100, UserTwo = 200;
+    private const long SeatA = 1000, SeatB = 2000;
 
     private sealed class FakeScope(bool admin, params long[] units) : IAccessScope
     {
@@ -44,6 +45,8 @@ public class CoreEmployeeSiteTests
         db.OrgUnits.Add(new OrgUnit { Id = UnitB, InstitutionId = 1, Name = "دائرة ب" });
         db.Users.Add(new User { Id = UserOne, FullName = "مستخدم تجريبي ١", Email = "one@test.invalid" });
         db.Users.Add(new User { Id = UserTwo, FullName = "مستخدم تجريبي ٢", Email = "two@test.invalid" });
+        db.Positions.Add(new Position { Id = SeatA, Title = "مقعد تجريبي أ", OrgUnitId = UnitA });
+        db.Positions.Add(new Position { Id = SeatB, Title = "مقعد تجريبي ب", OrgUnitId = UnitB });
         db.SaveChanges();
         return db;
     }
@@ -54,8 +57,8 @@ public class CoreEmployeeSiteTests
     private static SiteService Sites(AppDbContext db) => new(db, new NoopAuditWriter());
 
     private static SaveEmployeeRequest Request(string number = "T-0001", long unit = UnitA, long? user = null,
-        long? site = null, string category = "Civil", string? rowVersion = null) =>
-        new(number, "موظف تجريبي", null, category, unit, null, "محاسب", site, new DateOnly(2020, 1, 15), user, rowVersion);
+        long? site = null, string category = "Civil", string? rowVersion = null, long? seat = null) =>
+        new(number, "موظف تجريبي", null, category, unit, seat, "محاسب", site, new DateOnly(2020, 1, 15), user, rowVersion);
 
     // ---- Employees ----
 
@@ -388,6 +391,92 @@ public class CoreEmployeeSiteTests
         var r = await svc.LinkAccountAsync(e.Id, new(UserTwo, Convert.ToBase64String(new byte[8])));
 
         Assert.False(r.Succeeded);
+    }
+
+    // ---- The seat follows the employee ----
+
+    private static async Task<long?> OccupantAsync(AppDbContext db, long seat) =>
+        (await db.Positions.SingleAsync(p => p.Id == seat)).CurrentOccupantUserId;
+
+    [Fact]
+    public async Task An_employee_added_on_a_seat_with_an_account_holds_the_seat()
+    {
+        using var db = NewDb();
+        var r = await Employees(db).CreateAsync(Request(seat: SeatA, user: UserOne));
+
+        Assert.True(r.Succeeded, r.Error);
+        Assert.Equal(UserOne, await OccupantAsync(db, SeatA));
+    }
+
+    [Fact]
+    public async Task Linking_and_unlinking_the_account_moves_the_seat_with_it()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+        var e = (await svc.CreateAsync(Request(seat: SeatA))).Value!;
+        Assert.Null(await OccupantAsync(db, SeatA));
+
+        var linked = (await svc.LinkAccountAsync(e.Id, new(UserOne, e.RowVersion))).Value!;
+        Assert.Equal(UserOne, await OccupantAsync(db, SeatA));
+
+        var swapped = (await svc.LinkAccountAsync(e.Id, new(UserTwo, linked.RowVersion))).Value!;
+        Assert.Equal(UserTwo, await OccupantAsync(db, SeatA));
+
+        await svc.LinkAccountAsync(e.Id, new(null, swapped.RowVersion));
+        Assert.Null(await OccupantAsync(db, SeatA));
+    }
+
+    [Fact]
+    public async Task Deleting_an_employee_releases_the_seat()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+        var e = (await svc.CreateAsync(Request(seat: SeatA, user: UserOne))).Value!;
+
+        await svc.DeleteAsync(e.Id);
+
+        Assert.Null(await OccupantAsync(db, SeatA));
+    }
+
+    [Fact]
+    public async Task A_seat_from_another_unit_or_a_held_seat_is_refused()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+
+        Assert.Equal("المقعد الوظيفي ليس من الوحدة المختارة", (await svc.CreateAsync(Request(seat: SeatB))).Error);
+        await svc.CreateAsync(Request("T-0001", seat: SeatA, user: UserOne));
+        Assert.Contains("مشغول", (await svc.CreateAsync(Request("T-0002", seat: SeatA))).Error);
+    }
+
+    [Fact]
+    public async Task An_employees_account_cannot_be_put_on_a_seat_by_hand()
+    {
+        using var db = NewDb();
+        await Employees(db).CreateAsync(Request(user: UserOne));
+        var org = new Archiving.Infrastructure.Services.OrganizationService(db, new NoopAuditWriter(), new TestCurrentUser());
+
+        var r = await org.AssignOccupantAsync(SeatB, new Archiving.Application.Features.Organization.AssignOccupantRequest(UserOne));
+
+        Assert.False(r.Succeeded);
+        Assert.Null(await OccupantAsync(db, SeatB));
+    }
+
+    [Fact]
+    public async Task Startup_fills_seats_left_empty_by_earlier_hires_but_never_overrides_a_holder()
+    {
+        using var db = NewDb();
+        db.Employees.Add(new Employee { EmployeeNumber = "T-1", FullName = "موظف أ", OrgUnitId = UnitA, JobTitle = "ت", PositionId = SeatA, UserId = UserOne });
+        db.Employees.Add(new Employee { EmployeeNumber = "T-2", FullName = "موظف ب", OrgUnitId = UnitB, JobTitle = "ت", PositionId = SeatB, UserId = UserTwo });
+        (await db.Positions.SingleAsync(p => p.Id == SeatB)).CurrentOccupantUserId = UserOne; // set by hand earlier
+        await db.SaveChangesAsync();
+
+        await DbSeeder.ReconcileSeatOccupantsAsync(db, CancellationToken.None);
+        await DbSeeder.ReconcileSeatOccupantsAsync(db, CancellationToken.None);
+
+        Assert.Equal(UserOne, await OccupantAsync(db, SeatA));
+        Assert.Equal(UserOne, await OccupantAsync(db, SeatB));
+        Assert.Equal(1, await db.PositionAssignments.CountAsync(a => a.PositionId == SeatA && a.IsCurrent));
     }
 
     [Fact]

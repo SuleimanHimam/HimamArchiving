@@ -514,6 +514,71 @@ public class HrPhase1Tests
         Assert.Contains($"\"orgUnitId\":{UnitB}", action.AfterJson);
     }
 
+    // The seat a transfer lands on is what approval routing reads, so its occupant must follow the employee.
+    [Fact]
+    public async Task Approved_transfer_hands_the_old_seat_back_and_the_new_seat_to_the_employees_login()
+    {
+        var c = NewCtx();
+        var oldSeat = AddSeat(c, occupant: UserOne);
+        var newSeat = new Position { Title = "مقعد الوجهة", OrgUnitId = UnitB };
+        c.Db.Positions.Add(newSeat);
+        var e = AddEmployee(c.Db);
+        e.PositionId = oldSeat;
+        await c.Db.SaveChangesAsync();
+        var id = await DraftAsync(c, PersonnelActionEffect.Transfer, e.Id, new PersonnelActionPayload(OrgUnitId: UnitB, PositionId: newSeat.Id));
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Null((await c.Db.Positions.FirstAsync(x => x.Id == oldSeat)).CurrentOccupantUserId);
+        Assert.Equal(UserOne, (await c.Db.Positions.FirstAsync(x => x.Id == newSeat.Id)).CurrentOccupantUserId);
+        Assert.Equal(newSeat.Id, (await c.Db.PositionAssignments.SingleAsync(a => a.IsCurrent && a.UserId == UserOne)).PositionId);
+    }
+
+    [Fact]
+    public async Task A_transfer_to_another_unit_without_a_seat_releases_the_old_one()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c, occupant: UserOne);
+        var e = AddEmployee(c.Db);
+        e.PositionId = seat;
+        await c.Db.SaveChangesAsync();
+        var id = await DraftAsync(c, PersonnelActionEffect.Transfer, e.Id, new PersonnelActionPayload(OrgUnitId: UnitB));
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Null((await c.Db.Employees.FirstAsync(x => x.Id == e.Id)).PositionId);
+        Assert.Null((await c.Db.Positions.FirstAsync(x => x.Id == seat)).CurrentOccupantUserId);
+    }
+
+    [Fact]
+    public async Task A_seat_outside_the_target_unit_is_refused()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c); // in UnitA
+        var e = AddEmployee(c.Db);
+
+        var r = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Transfer], e.Id,
+            new DateOnly(2026, 11, 1), "سبب تجريبي", new PersonnelActionPayload(OrgUnitId: UnitB, PositionId: seat)));
+
+        Assert.Equal("المقعد الوظيفي ليس من الوحدة المختارة", r.Error);
+    }
+
+    [Fact]
+    public async Task Approved_suspension_empties_the_seat_so_requests_climb()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c, occupant: UserOne);
+        var e = AddEmployee(c.Db);
+        e.PositionId = seat;
+        await c.Db.SaveChangesAsync();
+        var id = await DraftAsync(c, PersonnelActionEffect.Suspend, e.Id, new PersonnelActionPayload());
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Null((await c.Db.Positions.FirstAsync(x => x.Id == seat)).CurrentOccupantUserId);
+        Assert.Equal(seat, (await c.Db.Employees.FirstAsync(x => x.Id == e.Id)).PositionId); // still his post on file
+    }
+
     [Fact]
     public async Task Approved_promotion_changes_the_grade()
     {

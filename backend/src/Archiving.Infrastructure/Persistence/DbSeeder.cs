@@ -31,6 +31,24 @@ public static class DbSeeder
         await SeedArchiveIntakeAsync(db, ct);
         await SeedLetterheadApprovalAsync(db, ct);
         await SeedHrAsync(db, ct);
+        await ReconcileSeatOccupantsAsync(db, ct);
+    }
+
+    /// <summary>
+    /// Catch-up for installs from before the seat followed the employee: an employee in service, with a
+    /// login and a seat, whose seat shows no occupant (hired or transferred by a personnel action) gets
+    /// it. Only empty seats are filled; an occupant set by hand is left for an administrator to resolve.
+    /// Idempotent: once every such seat is held there is nothing to do.
+    /// </summary>
+    internal static async Task ReconcileSeatOccupantsAsync(AppDbContext db, CancellationToken ct)
+    {
+        var pending = await db.Employees
+            .Where(e => e.Status == Domain.Core.EmployeeStatus.Active && e.UserId != null && e.PositionId != null)
+            .Join(db.Positions.Where(p => p.CurrentOccupantUserId == null), e => e.PositionId, p => p.Id, (e, p) => e)
+            .ToListAsync(ct);
+        if (pending.Count == 0) return;
+        foreach (var e in pending) await Services.Core.SeatOccupancy.SyncAsync(db, e, null, null, ct);
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

@@ -60,6 +60,7 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         var e = new Employee();
         Apply(e, fields);
         db.Employees.Add(e);
+        await SeatOccupancy.SyncAsync(db, e, null, null, ct);
         await db.SaveChangesAsync(ct);
 
         var dto = (await ToDtosAsync([e], ct))[0];
@@ -77,7 +78,9 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         if (fields is null) return Result<EmployeeDto>.Fail(error!);
 
         var before = CoreGuards.Json((await ToDtosAsync([e], ct))[0]);
+        var (oldSeat, oldUser) = (e.PositionId, e.UserId);
         Apply(e, fields);
+        await SeatOccupancy.SyncAsync(db, e, oldSeat, oldUser, ct);
 
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Result<EmployeeDto>.Fail(CoreGuards.Stale); }
@@ -92,6 +95,10 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         var e = await db.Employees.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (e is null) return Result<bool>.Fail(NotFound);
 
+        // The seat is released first: a deleted employee must not keep receiving requests.
+        var (seat, login) = (e.PositionId, e.UserId);
+        e.PositionId = null;
+        await SeatOccupancy.SyncAsync(db, e, seat, login, ct);
         db.Employees.Remove(e);   // soft delete via the interceptor; the row stays for the record
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Deleted", "Employee", id, e.FullName, ct: ct);
@@ -110,6 +117,8 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
 
         var before = e.UserId;
         e.UserId = r.UserId;
+        // The seat follows the login: the new account holds it, an unlinked one releases it.
+        await SeatOccupancy.SyncAsync(db, e, null, before, ct);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Result<EmployeeDto>.Fail(CoreGuards.Stale); }
 
@@ -171,8 +180,14 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
             return (null, "الرقم الوظيفي مستخدم");
         if (!await db.OrgUnits.AnyAsync(u => u.Id == r.OrgUnitId, ct))
             return (null, "الوحدة التنظيمية غير موجودة");
-        if (r.PositionId is { } positionId && !await db.Positions.AnyAsync(p => p.Id == positionId, ct))
-            return (null, "المقعد الوظيفي غير موجود");
+        if (r.PositionId is { } positionId)
+        {
+            var seatUnit = await db.Positions.Where(p => p.Id == positionId).Select(p => (long?)p.OrgUnitId).FirstOrDefaultAsync(ct);
+            if (seatUnit is null) return (null, "المقعد الوظيفي غير موجود");
+            if (seatUnit != r.OrgUnitId) return (null, "المقعد الوظيفي ليس من الوحدة المختارة");
+            var current = existingId is { } eid ? await db.Employees.Where(x => x.Id == eid).Select(x => x.UserId).FirstOrDefaultAsync(ct) : null;
+            if (await SeatOccupancy.TakenAsync(db, positionId, existingId, r.UserId ?? current, ct) is { } taken) return (null, taken);
+        }
         if (r.SiteId is { } siteId && !await db.Sites.AnyAsync(s => s.Id == siteId, ct))
             return (null, "مكان العمل غير موجود");
         if (r.UserId is { } userId && await AccountProblemAsync(userId, existingId, ct) is { } accountProblem)

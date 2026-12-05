@@ -9,6 +9,7 @@ import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { EmployeeStatusPill, PageHead } from './hrShared'
 import { day, useAccounts, useOrgUnits, useSites } from '../../lib/hrHooks'
+import { organization } from '../../lib/organization'
 
 const PAGE_SIZE = 25
 const CATEGORIES: EmployeeCategory[] = ['Military', 'Civil', 'Contract']
@@ -118,6 +119,12 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
     jobTitle: '', siteId: null, hireDate: null, userId: null,
   })
   const set = <K extends keyof SaveEmployee>(k: K, v: SaveEmployee[K]) => setF((x) => ({ ...x, [k]: v }))
+  // Seats of the chosen unit; one held by someone else is shown but cannot be picked (the server re-checks).
+  const seats = useQuery({
+    queryKey: ['hr', 'positions', f.orgUnitId],
+    queryFn: () => organization.positions(f.orgUnitId),
+    enabled: f.orgUnitId > 0,
+  }).data ?? []
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -141,9 +148,22 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
         <LabeledSelect label={t('hr.employees.category')} value={f.category} onChange={(e) => set('category', e.target.value as EmployeeCategory)}>
           {CATEGORIES.map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
         </LabeledSelect>
-        <LabeledSelect label={t('hr.employees.unit')} required value={f.orgUnitId || ''} onChange={(e) => set('orgUnitId', Number(e.target.value))}>
+        <LabeledSelect label={t('hr.employees.unit')} required value={f.orgUnitId || ''} onChange={(e) => setF((x) => ({ ...x, orgUnitId: Number(e.target.value), positionId: null }))}>
           <option value="" />
           {units.filter((u) => u.isActive).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </LabeledSelect>
+        <LabeledSelect label={t('hr.file.seat')} value={f.positionId ?? ''} disabled={!f.orgUnitId}
+          onChange={(e) => {
+            const seat = seats.find((s) => s.id === Number(e.target.value))
+            // The seat's title is the natural job title; it stays editable.
+            setF((x) => ({ ...x, positionId: seat?.id ?? null, jobTitle: x.jobTitle || seat?.title || '' }))
+          }}>
+          <option value="">{t('hr.common.none')}</option>
+          {seats.filter((s) => s.isActive).map((s) => (
+            <option key={s.id} value={s.id} disabled={s.currentOccupantUserId != null}>
+              {s.title}{s.currentOccupantName ? ` — ${s.currentOccupantName}` : ''}
+            </option>
+          ))}
         </LabeledSelect>
         <LabeledInput label={t('hr.employees.jobTitle')} required value={f.jobTitle} onChange={(e) => set('jobTitle', e.target.value)} />
         <LabeledSelect label={t('hr.employees.site')} value={f.siteId ?? ''} onChange={(e) => set('siteId', e.target.value ? Number(e.target.value) : null)}>

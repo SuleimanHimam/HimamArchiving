@@ -276,22 +276,19 @@ public sealed class PersonnelActionService(
     /// Held = a login occupies it, or another employee still in service is on it. Checked on save, on
     /// submit, and again when the action is executed.
     /// </summary>
-    internal static async Task<string?> SeatTakenAsync(AppDbContext db, long positionId, long? employeeId,
-        long? employeeUserId, CancellationToken ct)
-    {
-        var seat = await db.Positions.Where(x => x.Id == positionId)
-            .Select(x => new { x.Title, x.CurrentOccupantUserId }).FirstOrDefaultAsync(ct);
-        if (seat is null) return "المقعد الوظيفي غير موجود";
-        var taken = (seat.CurrentOccupantUserId is { } occupant && occupant != employeeUserId)
-            || await db.Employees.AnyAsync(e => e.PositionId == positionId && e.Id != employeeId
-                && e.Status != EmployeeStatus.Terminated, ct);
-        return taken ? $"المقعد «{seat.Title}» مشغول. اختر مقعداً شاغراً، أو انقل شاغله أولاً" : null;
-    }
+    internal static Task<string?> SeatTakenAsync(AppDbContext db, long positionId, long? employeeId,
+        long? employeeUserId, CancellationToken ct) => Core.SeatOccupancy.TakenAsync(db, positionId, employeeId, employeeUserId, ct);
 
     private async Task<string?> ValidateReferencesAsync(PersonnelActionPayload p, CancellationToken ct)
     {
         if (p.OrgUnitId is { } u && !await db.OrgUnits.AnyAsync(x => x.Id == u, ct)) return "الوحدة التنظيمية غير موجودة";
-        if (p.PositionId is { } pos && !await db.Positions.AnyAsync(x => x.Id == pos, ct)) return "المقعد الوظيفي غير موجود";
+        if (p.PositionId is { } pos)
+        {
+            var seatUnit = await db.Positions.Where(x => x.Id == pos).Select(x => (long?)x.OrgUnitId).FirstOrDefaultAsync(ct);
+            if (seatUnit is null) return "المقعد الوظيفي غير موجود";
+            // A seat belongs to one unit: placing someone on it in another unit splits where they report.
+            if (p.OrgUnitId is { } unit && seatUnit != unit) return "المقعد الوظيفي ليس من الوحدة المختارة";
+        }
         if (p.SiteId is { } s && !await db.Sites.AnyAsync(x => x.Id == s, ct)) return "مكان العمل غير موجود";
         if (p.JobTitle?.Length > 150) return "المسمى الوظيفي أطول من 150 حرفاً";
         if (p.GradeId is { } g && !await LookupService.IsValidAsync(db, g, LookupCategories.Grade, ct)) return "الدرجة غير صالحة";

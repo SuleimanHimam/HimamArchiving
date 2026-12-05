@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronDown, Pencil, Trash2, Users } from 'lucide-react'
-import { levelOf, isHeadVacant, type OrgNode } from './orgTree'
+import { levelOf, isHeadVacant, unitName, type OrgNode } from './orgTree'
 
 interface Props {
   roots: OrgNode[]
@@ -16,7 +16,7 @@ interface Props {
 
 /** The structure as an indented, collapsible table: one row per unit, its head and its counts. */
 export default function OrgTreeTable({ roots, visible, expanded, onToggle, selectedId, onSelect, onEdit, onDelete }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
 
   const rows: OrgNode[] = []
   const walk = (n: OrgNode) => {
@@ -56,7 +56,7 @@ export default function OrgTreeTable({ roots, visible, expanded, onToggle, selec
                         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronLeft size={14} aria-hidden />}
                       </button>
                     ) : <span className="org-tt__caret" aria-hidden />}
-                    <button type="button" className="ou-name" onClick={() => onSelect(n)}>{n.name}</button>
+                    <button type="button" className="ou-name" onClick={() => onSelect(n)}>{unitName(n, i18n.language)}</button>
                     {n.children.length > 0 && <span className="org-tt__count">{n.children.length}</span>}
                     {!n.isActive && <span className="badge">{t('orgView.inactive')}</span>}
                   </div>
