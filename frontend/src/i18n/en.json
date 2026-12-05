@@ -2366,5 +2366,13 @@
     "GeneralDirectorate": "General directorate",
     "Division": "Department",
     "Branch": "Branch"
+  },
+  "roles": {
+    "systemAdmin": "System administrator",
+    "manager": "Manager",
+    "archiveOfficer": "Archive officer",
+    "employee": "Employee",
+    "supplyManager": "Supply manager",
+    "warehouseKeeper": "Warehouse keeper"
   }
 }

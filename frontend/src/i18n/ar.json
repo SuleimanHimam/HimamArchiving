@@ -2365,5 +2365,13 @@
     "GeneralDirectorate": "إدارة عامة",
     "Division": "دائرة",
     "Branch": "شعبة"
+  },
+  "roles": {
+    "systemAdmin": "مدير النظام",
+    "manager": "مدير",
+    "archiveOfficer": "موظف أرشيف",
+    "employee": "موظف",
+    "supplyManager": "مدير اللوازم",
+    "warehouseKeeper": "أمين مستودع"
   }
 }

@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { auth } from '../lib/auth'
-import { ROLE_LABELS } from '../lib/users'
+import { roleLabel } from '../lib/users'
 
 // This section is built with Tailwind utilities (themed to the Diwan tokens) as the
 // reference for migrating the rest of the UI.
@@ -13,7 +13,7 @@ export default function AboutSettings() {
     ['المستخدم', user?.fullName ?? '—'],
     ['البريد الإلكتروني', <span className="font-mono" dir="ltr">{user?.email ?? '—'}</span>],
     ['المسمى الوظيفي', user?.jobTitle ?? '—'],
-    ['الأدوار', user?.roles?.map((r) => ROLE_LABELS[r] ?? r).join('، ') || '—'],
+    ['الأدوار', user?.roles?.map(roleLabel).join('، ') || '—'],
     ['التصنيف الأمني', <span className="rounded bg-seal/10 px-2 py-0.5 text-xs font-semibold text-seal">{user?.clearance}</span>],
     ['عدد الصلاحيات', <span className="font-mono">{user?.permissions?.length ?? 0}</span>],
   ]
