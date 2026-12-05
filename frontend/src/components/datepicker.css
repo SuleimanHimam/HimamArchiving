@@ -62,3 +62,9 @@
   font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; padding: 2px 8px; border-radius: 6px;
 }
 .dpk__todaybtn:hover { background: var(--m-surface-2); }
+
+/* Hidden twin that carries `required` (the visible input is read-only, so the browser skips it). */
+.dpk__req {
+  position: absolute; inset-block-end: 0; inset-inline-start: 50%;
+  inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none;
+}

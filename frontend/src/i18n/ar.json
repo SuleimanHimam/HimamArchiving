@@ -2373,5 +2373,16 @@
     "employee": "موظف",
     "supplyManager": "مدير اللوازم",
     "warehouseKeeper": "أمين مستودع"
+  },
+  "datePicker": {
+    "placeholder": "يوم/شهر/سنة",
+    "clear": "مسح التاريخ",
+    "open": "اختيار تاريخ",
+    "prevMonth": "الشهر السابق",
+    "nextMonth": "الشهر التالي",
+    "prevYear": "السنة السابقة",
+    "nextYear": "السنة التالية",
+    "today": "اليوم",
+    "required": "اختر التاريخ"
   }
 }

@@ -2374,5 +2374,16 @@
     "employee": "Employee",
     "supplyManager": "Supply manager",
     "warehouseKeeper": "Warehouse keeper"
+  },
+  "datePicker": {
+    "placeholder": "dd/mm/yyyy",
+    "clear": "Clear date",
+    "open": "Pick a date",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "prevYear": "Previous year",
+    "nextYear": "Next year",
+    "today": "Today",
+    "required": "Pick a date"
   }
 }

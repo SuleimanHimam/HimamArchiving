@@ -16,7 +16,7 @@ const sameDay = (a: Date, b: Date) =>
  * names, Latin digits, RTL-aware). Emits `YYYY-MM-DD` — the same value shape as `<input type="date">`,
  * so callers are unchanged. */
 export default function DatePicker({
-  value, onChange, ariaLabel, disabled, clearable = true, placeholder,
+  value, onChange, ariaLabel, disabled, clearable = true, placeholder, id, inputClassName, required,
 }: {
   value: string
   onChange: (isoDate: string) => void
@@ -24,6 +24,11 @@ export default function DatePicker({
   disabled?: boolean
   clearable?: boolean
   placeholder?: string
+  /** Lets an outer `<label htmlFor>` target the display input (LabeledInput). */
+  id?: string
+  inputClassName?: string
+  /** The display input is read-only, which the browser skips in form validation; a hidden twin carries it. */
+  required?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language === 'ar' ? 'ar-u-nu-latn' : 'en-GB'
@@ -76,35 +81,42 @@ export default function DatePicker({
     <div className="dpk" ref={boxRef}>
       <div className="dpk__field">
         <input
-          className="dpk__input" readOnly disabled={disabled} value={display}
-          aria-label={ariaLabel ?? placeholder} placeholder={placeholder ?? t('date.placeholder', { defaultValue: 'يوم/شهر/سنة' })}
+          id={id} className={`dpk__input ${inputClassName ?? ''}`} readOnly disabled={disabled} value={display}
+          aria-label={ariaLabel ?? placeholder} aria-required={required}
+          placeholder={placeholder ?? t('datePicker.placeholder', { defaultValue: 'يوم/شهر/سنة' })}
           onClick={() => !disabled && setOpen((o) => !o)}
         />
+        {required && (
+          <input className="dpk__req" tabIndex={-1} aria-hidden required disabled={disabled} value={value}
+            placeholder=" " onChange={() => {}}
+            // Value changes programmatically (no input event), so the message is re-set from it each render.
+            ref={(el) => el?.setCustomValidity(value ? '' : t('datePicker.required', { defaultValue: 'اختر التاريخ' }))} />
+        )}
         {clearable && display && !disabled && (
-          <button type="button" className="dpk__clear" aria-label={t('date.clear', { defaultValue: 'مسح التاريخ' })}
+          <button type="button" className="dpk__clear" aria-label={t('datePicker.clear', { defaultValue: 'مسح التاريخ' })}
             onClick={() => onChange('')}><X size={13} aria-hidden /></button>
         )}
         <button type="button" className="dpk__btn" disabled={disabled} aria-haspopup="dialog" aria-expanded={open}
-          aria-label={ariaLabel ?? t('date.open', { defaultValue: 'اختيار تاريخ' })}
+          aria-label={ariaLabel ?? t('datePicker.open', { defaultValue: 'اختيار تاريخ' })}
           onClick={() => setOpen((o) => !o)}><CalendarDays size={15} aria-hidden /></button>
       </div>
 
       {open && !disabled && (
         <div className="dpk__pop" role="dialog" aria-label={ariaLabel}>
           <div className="dpk__head">
-            <button type="button" className="dpk__nav" aria-label={t('date.prevMonth', { defaultValue: 'الشهر السابق' })}
+            <button type="button" className="dpk__nav" aria-label={t('datePicker.prevMonth', { defaultValue: 'الشهر السابق' })}
               onClick={() => shiftMonth(-1)}>‹</button>
             <div className="dpk__title">
               <span className="dpk__month">{monthLabel}</span>
               <span className="dpk__year">
-                <button type="button" className="dpk__step" aria-label={t('date.nextYear', { defaultValue: 'السنة التالية' })}
+                <button type="button" className="dpk__step" aria-label={t('datePicker.nextYear', { defaultValue: 'السنة التالية' })}
                   onClick={() => shiftYear(1)}>▴</button>
                 <span className="mono">{view.getFullYear()}</span>
-                <button type="button" className="dpk__step" aria-label={t('date.prevYear', { defaultValue: 'السنة السابقة' })}
+                <button type="button" className="dpk__step" aria-label={t('datePicker.prevYear', { defaultValue: 'السنة السابقة' })}
                   onClick={() => shiftYear(-1)}>▾</button>
               </span>
             </div>
-            <button type="button" className="dpk__nav" aria-label={t('date.nextMonth', { defaultValue: 'الشهر التالي' })}
+            <button type="button" className="dpk__nav" aria-label={t('datePicker.nextMonth', { defaultValue: 'الشهر التالي' })}
               onClick={() => shiftMonth(1)}>›</button>
           </div>
 
@@ -127,7 +139,7 @@ export default function DatePicker({
 
           <div className="dpk__foot">
             <button type="button" className="dpk__todaybtn" onClick={() => pick(new Date())}>
-              {t('date.today', { defaultValue: 'اليوم' })}
+              {t('datePicker.today', { defaultValue: 'اليوم' })}
             </button>
           </div>
         </div>
