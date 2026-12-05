@@ -1,11 +1,11 @@
 import { useEffect, useState, useCallback, Fragment } from 'react'
 import { X, Lock, RotateCcw, Check, Plus } from 'lucide-react'
-import { usersApi, type AdminRole, type RolePermissions, type PermissionInfo, ROLE_LABELS, RESOURCE_LABELS, ACTION_LABELS, ACTION_ORDER, RESOURCE_GROUPS } from '../lib/users'
+import { usersApi, type AdminRole, type RolePermissions, type PermissionInfo, roleLabel, RESOURCE_LABELS, ACTION_LABELS, ACTION_ORDER, RESOURCE_GROUPS } from '../lib/users'
 import { useToast } from './toast'
 import { useConfirmDialog } from './ui/confirm-dialog'
 import './rolesadmin.css'
 
-const label = (n: string) => ROLE_LABELS[n] ?? n
+const label = (n: string) => roleLabel(n)
 
 export default function RolesAdmin() {
   const toast = useToast()

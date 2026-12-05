@@ -1,3 +1,4 @@
+import i18n from '../i18n'
 import { api } from './api'
 import type { Confidentiality } from './shared'
 
@@ -136,16 +137,21 @@ export const usersApi = {
     api.delete(`/users/roles/${roleId}`),
 }
 
-export const ROLE_LABELS: Record<string, string> = {
-  'System Administrator': 'مدير النظام',
-  Manager: 'مدير',
-  'Archive Officer': 'موظف أرشيف',
-  Employee: 'موظف',
+// The built-in roles (backend PermissionCatalog.RoleDefaults), by their stored English name. A role an
+// administrator creates is shown as they named it. Keep in step with the catalog: a missing entry
+// shows the raw English name in an Arabic screen.
+const BUILT_IN_ROLES: Record<string, string> = {
+  'System Administrator': 'systemAdmin',
+  Manager: 'manager',
+  'Archive Officer': 'archiveOfficer',
+  Employee: 'employee',
+  'Supply Manager': 'supplyManager',
+  'Warehouse Keeper': 'warehouseKeeper',
 }
 
-/** Arabic label for a role name, falling back to the raw value for custom roles. */
+/** A role's name in the interface language; custom roles keep the name they were given. */
 export const roleLabel = (name: string | null | undefined): string =>
-  (name && ROLE_LABELS[name]) || name || '—'
+  !name ? '—' : BUILT_IN_ROLES[name] ? i18n.t(`roles.${BUILT_IN_ROLES[name]}`) : name
 
 // Every resource the server's PermissionCatalog defines. A resource missing from this map still
 // renders (the code falls back to the raw name), but it renders in English and lands in no group,
