@@ -200,6 +200,10 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         if (pos is null) return Result<PositionDto>.Fail("المنصب غير موجود");
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == r.UserId, ct);
         if (user is null) return Result<PositionDto>.Fail("المستخدم غير موجود");
+        // An employee's seat follows the employee (hire, transfer, file): set here it would drift from HR.
+        // Direct assignment stays for accounts that are not employees (seeded and service accounts).
+        if (await db.Employees.AnyAsync(e => e.UserId == r.UserId, ct))
+            return Result<PositionDto>.Fail("هذا الحساب لموظف: يُعيَّن مقعده من ملف الموظف أو بحركة إدارية");
 
         // Close the previous current assignment, open a new one (position-based hand-over).
         var open = await db.PositionAssignments.Where(a => a.PositionId == positionId && a.IsCurrent).ToListAsync(ct);

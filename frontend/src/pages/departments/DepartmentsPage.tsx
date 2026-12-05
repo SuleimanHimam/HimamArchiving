@@ -1,17 +1,19 @@
+import { useTranslation } from 'react-i18next'
 import { auth } from '../../lib/auth'
 import OrganizationSettings from '../../components/OrganizationSettings'
 import DocumentTypesSettings from '../../components/DocumentTypesSettings'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 
-/** الأقسام — organizational units, their staff, and each department's document types.
+/** الأقسام — organizational units, their seats, and each department's document types.
  * Moved out of Settings into its own top-level section. */
 export default function DepartmentsPage() {
+  const { t, i18n } = useTranslation()
   return (
     <div>
-      <Tabs defaultValue="units" dir="rtl">
+      <Tabs defaultValue="units" dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
         <TabsList>
-          <TabsTrigger value="units">الدوائر والمناصب</TabsTrigger>
-          {auth.hasPermission('Documents.View') && <TabsTrigger value="docTypes">أنواع الوثائق</TabsTrigger>}
+          <TabsTrigger value="units">{t('orgAdmin.tabUnits')}</TabsTrigger>
+          {auth.hasPermission('Documents.View') && <TabsTrigger value="docTypes">{t('orgAdmin.tabDocTypes')}</TabsTrigger>}
         </TabsList>
         <TabsContent value="units">
           <OrganizationSettings />

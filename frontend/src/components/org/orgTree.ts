@@ -49,6 +49,10 @@ export function buildTree(flat: OrgTreeNodeDto[]): OrgNode[] {
   return roots
 }
 
+/** The unit's name in the interface language: the English name when one is filled, else the Arabic. */
+export const unitName = (n: { name: string; nameEn: string | null }, lang: string) =>
+  lang.startsWith('en') && n.nameEn ? n.nameEn : n.name
+
 /** Every node, depth-first in display order. */
 export function flatten(roots: OrgNode[]): OrgNode[] {
   const out: OrgNode[] = []

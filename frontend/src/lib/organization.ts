@@ -1,29 +1,15 @@
 import { api } from './api'
 
-// Org-unit kinds mirror the backend OrgUnitType enum.
+// Org-unit kinds mirror the backend OrgUnitType enum (the number is what is stored, the name is what the
+// API returns). Labels come from i18n: orgUnitType.<name>.
 export const ORG_UNIT_TYPES = [
-  { v: 0, ar: 'مؤسسة' },
-  { v: 1, ar: 'إدارة / مديرية' },
-  { v: 2, ar: 'قسم' },
-  { v: 3, ar: 'وحدة' },
-  { v: 4, ar: 'لجنة' },
-  { v: 5, ar: 'فريق عمل' },
+  { v: 0, name: 'Institution' }, { v: 1, name: 'Directorate' }, { v: 2, name: 'Department' },
+  { v: 3, name: 'Unit' }, { v: 4, name: 'Committee' }, { v: 5, name: 'Team' },
   // The levels of the authority's approved structure (appended; the numbers are stored).
-  { v: 6, ar: 'رئاسة' },
-  { v: 7, ar: 'مكتب' },
-  { v: 8, ar: 'مستشار / مساعد' },
-  { v: 9, ar: 'وكيل مساعد' },
-  { v: 10, ar: 'إدارة عامة' },
-  { v: 11, ar: 'دائرة' },
-  { v: 12, ar: 'شعبة' },
+  { v: 6, name: 'Presidency' }, { v: 7, name: 'Office' }, { v: 8, name: 'Advisor' },
+  { v: 9, name: 'AssistantUndersecretary' }, { v: 10, name: 'GeneralDirectorate' }, { v: 11, name: 'Division' },
+  { v: 12, name: 'Branch' },
 ] as const
-
-export const ORG_UNIT_TYPE_LABEL: Record<string, string> = {
-  Institution: 'مؤسسة', Directorate: 'إدارة / مديرية', Department: 'قسم',
-  Unit: 'وحدة', Committee: 'لجنة', Team: 'فريق عمل',
-  Presidency: 'رئاسة', Office: 'مكتب', Advisor: 'مستشار / مساعد', AssistantUndersecretary: 'وكيل مساعد',
-  GeneralDirectorate: 'إدارة عامة', Division: 'دائرة', Branch: 'شعبة',
-}
 
 /** One unit of a structure file (docs: the authority's structure, kept out of the repository). */
 export interface OrgImportNode {

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Minus, Plus, Maximize2, ChevronLeft, ChevronRight } from 'lucide-react'
-import { levelOf, isHeadVacant, type OrgNode } from './orgTree'
+import { levelOf, isHeadVacant, unitName, type OrgNode } from './orgTree'
 
 interface Props {
   roots: OrgNode[]
@@ -48,7 +48,7 @@ function layout(roots: OrgNode[], visible: Set<number> | null, expanded: Set<num
 }
 
 export default function OrgChart({ roots, visible, expanded, onToggle, selectedId, onSelect }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const box = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const { placed, width, height } = useMemo(() => layout(roots, visible, expanded), [roots, visible, expanded])
@@ -104,7 +104,7 @@ export default function OrgChart({ roots, visible, expanded, onToggle, selectedI
                   <div key={n.id} className={`org-card org-card--${levelOf(n.type)} ${selectedId === n.id ? 'is-selected' : ''} ${n.isActive ? '' : 'is-inactive'}`}
                     style={{ left: x, top: y, width: CARD_W, height: CARD_H }}>
                     <button type="button" className="org-card__body" onClick={() => onSelect(n)} title={n.path.join(' ← ')}>
-                      <span className="org-card__name">{n.name}</span>
+                      <span className="org-card__name">{unitName(n, i18n.language)}</span>
                       <span className={`org-card__head ${vacant ? 'org-vacant' : ''}`}>
                         {n.managerName ?? (n.managerSeatTitle ? t('orgView.vacant') : t('orgView.noHeadSeat'))}
                       </span>

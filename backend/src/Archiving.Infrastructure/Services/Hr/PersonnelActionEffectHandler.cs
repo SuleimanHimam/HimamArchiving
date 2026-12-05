@@ -63,13 +63,17 @@ public sealed class PersonnelActionEffectHandler(
                     && await PersonnelActionService.SeatTakenAsync(db, seat, e.Id, e.UserId, ct) is { } taken)
                     throw new DomainException(taken + ". أعد الحركة لتصحيحها");
                 before = new { e.OrgUnitId, e.PositionId, e.JobTitle, e.SiteId };
+                var oldSeat = e.PositionId;
+                // Moving to another unit without a new seat leaves the old seat behind: it belongs to the old unit.
+                e.PositionId = p.PositionId ?? (p.OrgUnitId == e.OrgUnitId ? e.PositionId : null);
                 e.OrgUnitId = p.OrgUnitId!.Value;
-                e.PositionId = p.PositionId ?? e.PositionId;
                 e.JobTitle = p.JobTitle ?? e.JobTitle;
                 e.SiteId = p.SiteId ?? e.SiteId;
                 // The login's department is what the access scope reads, so it moves with the employee.
                 if (e.UserId is { } uid && await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct) is { } user)
                     user.OrgUnitId = e.OrgUnitId;
+                // The old seat is released and the new one held by the employee's login, so requests follow.
+                await Core.SeatOccupancy.SyncAsync(db, e, oldSeat, null, ct);
                 after = new { e.OrgUnitId, e.PositionId, e.JobTitle, e.SiteId };
                 break;
             }
@@ -80,6 +84,8 @@ public sealed class PersonnelActionEffectHandler(
                 before = new { Status = e.Status.ToString() };
                 e.Status = EmployeeStatus.Suspended;
                 await SetLoginActiveAsync(e, false, ct);
+                // A suspended holder cannot act: the seat empties and requests climb to the unit above.
+                await Core.SeatOccupancy.SyncAsync(db, e, null, null, ct);
                 after = new { Status = e.Status.ToString(), LoginDisabled = e.UserId is not null };
                 break;
             }
@@ -89,6 +95,7 @@ public sealed class PersonnelActionEffectHandler(
                 var e = await EmployeeAsync(a, ct);
                 before = new { Status = e.Status.ToString() };
                 e.Status = EmployeeStatus.Terminated;
+                await Core.SeatOccupancy.SyncAsync(db, e, null, null, ct);
                 var clearance = await OpenClearanceAsync(e, a, ct);
                 // The login stays until the clearance is issued (§8.1: clearance, settlement, then disable).
                 after = new { Status = e.Status.ToString(), ClearanceNumber = clearance };
