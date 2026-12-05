@@ -40,7 +40,7 @@ export default function SelfServicePage() {
       </PageHead>
 
       {form && (
-        <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form}
+        <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form} mine={leaves.data}
           onDone={async () => { setForm(null); await refresh() }} onCancel={() => setForm(null)} />
       )}
 

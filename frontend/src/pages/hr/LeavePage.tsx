@@ -14,6 +14,7 @@ import { PageHead } from './hrShared'
 import { EmployeeSelect } from './hrtShared'
 import { todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
+import RangeCalendar, { type CalendarMark } from '../../components/RangeCalendar'
 
 const PILL: Record<LeaveStatus, string> = {
   Draft: 's-new', Submitted: 's-inprogress', Approved: 's-closed', Rejected: 's-overdue', Returned: 's-onhold', Cancelled: 's-archived',
@@ -163,12 +164,25 @@ export function LeaveTable({ rows, loading, failed, showEmployee, onEdit, onChan
 }
 
 /** The request form with the instant check (فحص فوري). onBehalf shows the employee picker; otherwise it is the caller's own. */
-export function LeaveForm({ existing, onBehalf, onDone, onCancel }: {
-  existing: LeaveRequestDto | null; onBehalf?: boolean; onDone: () => Promise<void> | void; onCancel: () => void
+export function LeaveForm({ existing, onBehalf, mine, onDone, onCancel }: {
+  existing: LeaveRequestDto | null; onBehalf?: boolean
+  /** The requester's own requests, shown on the calendar so an overlap is visible before submitting. */
+  mine?: LeaveRequestDto[]
+  onDone: () => Promise<void> | void; onCancel: () => void
 }) {
   const { t } = useTranslation()
   const toast = useToast()
   const types = useQuery({ queryKey: ['hr', 'leaveTypes', 'active'], queryFn: () => hrTime.leaveTypes(true) }).data ?? []
+  // Official holidays for this year and the next, so a range across new year still shows them.
+  const thisYear = new Date().getFullYear()
+  const holidays = useQuery({
+    queryKey: ['hr', 'holidays', thisYear, thisYear + 1],
+    queryFn: async () => (await Promise.all([hrTime.holidays(thisYear), hrTime.holidays(thisYear + 1)])).flat(),
+    staleTime: 10 * 60_000,
+  }).data ?? []
+  const marks: CalendarMark[] = (mine ?? [])
+    .filter((r) => r.id !== existing?.id && ['Submitted', 'Returned', 'Approved'].includes(r.status))
+    .map((r) => ({ from: r.fromDate, to: r.toDate, label: r.leaveTypeName, tone: r.status === 'Approved' ? 'approved' : 'pending' }))
   const [f, setF] = useState<SaveLeave>(existing
     ? { employeeId: existing.employeeId, leaveTypeId: existing.leaveTypeId, fromDate: existing.fromDate, toDate: existing.toDate,
         fromTime: existing.fromTime, toTime: existing.toTime, substituteEmployeeId: existing.substituteEmployeeId, reason: existing.reason,
@@ -214,18 +228,22 @@ export function LeaveForm({ existing, onBehalf, onDone, onCancel }: {
         <option value="">{t('hrt.leave.pickType')}</option>
         {types.map((x) => <option key={x.id} value={x.id}>{x.name} ({t(`hrt.kind.${x.kind}`)})</option>)}
       </LabeledSelect>
-      <LabeledInput label={departure ? t('hrt.leave.date') : t('hrt.leave.from')} type="date" dir="ltr" required value={f.fromDate}
-        onChange={(e) => set({ fromDate: e.target.value })} />
-      {departure ? (
+      {departure && (
         <>
+          <LabeledInput label={t('hrt.leave.date')} type="date" dir="ltr" required value={f.fromDate}
+            onChange={(e) => set({ fromDate: e.target.value })} />
           <LabeledInput label={t('hrt.leave.fromTime')} type="time" dir="ltr" required value={f.fromTime ?? ''} onChange={(e) => set({ fromTime: e.target.value })} />
           <LabeledInput label={t('hrt.leave.toTime')} type="time" dir="ltr" required value={f.toTime ?? ''} onChange={(e) => set({ toTime: e.target.value })} />
         </>
-      ) : (
-        <LabeledInput label={t('hrt.leave.to')} type="date" dir="ltr" required value={f.toDate} onChange={(e) => set({ toDate: e.target.value })} />
       )}
       <EmployeeSelect label={type?.requiresSubstitute ? `${t('hrt.leave.substitute')} *` : t('hrt.leave.substitute')}
         value={f.substituteEmployeeId} onChange={(v) => set({ substituteEmployeeId: v })} exclude={f.employeeId} />
+      {!departure && (
+        <div className="field--wide">
+          <RangeCalendar from={f.fromDate} to={f.toDate} onChange={(fromDate, toDate) => set({ fromDate, toDate })}
+            holidays={holidays} marks={marks} />
+        </div>
+      )}
       <LabeledTextarea label={t('hrt.leave.reason')} value={f.reason} onChange={(e) => set({ reason: e.target.value })} containerClassName="field--wide" />
 
       {check && (

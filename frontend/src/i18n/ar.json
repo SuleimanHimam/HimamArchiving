@@ -2384,5 +2384,17 @@
     "nextYear": "السنة التالية",
     "today": "اليوم",
     "required": "اختر التاريخ"
+  },
+  "rangeCalendar": {
+    "from": "من",
+    "to": "إلى",
+    "days_one": "يوم واحد",
+    "days_two": "يومان",
+    "days_few": "{{count}} أيام",
+    "days_many": "{{count}} يوماً",
+    "days_other": "{{count}} يوم",
+    "days_zero": "{{count}} يوم",
+    "pickEnd": "اختر يوم النهاية",
+    "hint": "اضغط يوم البداية ثم يوم النهاية"
   }
 }

@@ -1,0 +1,63 @@
+/* From–to month calendar (RangeCalendar) — logical properties + tokens only, RTL-safe, dark-mode via tokens. */
+.rcal { inline-size: 100%; }
+
+.rcal__bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin-block-end: .6rem; }
+.rcal__nav { display: flex; align-items: center; gap: .35rem; }
+.rcal__title { min-inline-size: 9rem; text-align: center; font-size: .95rem; color: var(--m-text); }
+.rcal__btn, .rcal__today {
+  display: grid; place-items: center; block-size: 30px; border: 1px solid var(--m-border); border-radius: 8px;
+  background: transparent; color: var(--m-text-2); cursor: pointer; font: inherit; font-size: .8rem;
+}
+.rcal__btn { inline-size: 30px; }
+.rcal__today { padding-inline: .7rem; }
+.rcal__btn:hover, .rcal__today:hover { background: var(--m-surface-2); color: var(--m-text); }
+/* Chevrons point "back" and "forward" in reading direction. */
+[dir="ltr"] .rcal__flip { transform: scaleX(-1); }
+
+.rcal__summary { display: flex; align-items: center; gap: .9rem; font-size: .85rem; color: var(--m-text-2); }
+.rcal__summary b { color: var(--m-text); font-weight: 700; }
+.rcal__count { padding: .15rem .6rem; border-radius: 999px; background: var(--m-primary); color: #fff; font-weight: 600; }
+.rcal__hint { color: var(--m-primary-fg); font-weight: 600; }
+
+.rcal__grid {
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--m-border); border-radius: 12px; overflow: hidden;
+}
+.rcal__wd {
+  padding: .55rem .4rem; text-align: center; font-size: .8rem; font-weight: 600; color: var(--m-text-2);
+  border-block-end: 1px solid var(--m-border); background: var(--m-surface-2);
+}
+.rcal__cell {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px;
+  min-block-size: 76px; padding: .35rem .45rem; text-align: start;
+  border: 0; border-block-end: 1px solid var(--m-border); border-inline-end: 1px solid var(--m-border);
+  background: var(--m-surface); color: var(--m-text); font: inherit; cursor: pointer;
+  transition: background-color .15s var(--ease, ease);
+}
+.rcal__cell:nth-child(7n + 7) { border-inline-end: 0; }
+.rcal__cell:hover { background: var(--m-surface-2); }
+.rcal__cell:focus-visible { outline: 2px solid var(--m-accent); outline-offset: -2px; }
+.rcal__cell.is-out { color: var(--m-text-3); }
+.rcal__cell.is-out .rcal__num { opacity: .55; }
+.rcal__cell.is-holiday { background: color-mix(in srgb, var(--m-text-3) 10%, var(--m-surface)); }
+.rcal__cell.is-range { background: color-mix(in srgb, var(--m-primary) 16%, var(--m-surface)); }
+.rcal__cell.is-edge { background: color-mix(in srgb, var(--m-primary) 34%, var(--m-surface)); }
+
+.rcal__num { align-self: flex-end; display: grid; place-items: center; min-inline-size: 24px; block-size: 24px; border-radius: 50%; font-size: .82rem; font-weight: 600; }
+.rcal__num.is-today { background: var(--m-primary); color: #fff; }
+.rcal__cell.is-edge .rcal__num { font-weight: 800; }
+
+.rcal__tag {
+  display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  padding: 1px 6px; border-radius: 6px; font-size: .68rem; line-height: 1.5;
+}
+.rcal__tag--holiday { background: color-mix(in srgb, var(--m-text-3) 22%, transparent); color: var(--m-text-2); }
+.rcal__tag--pending { background: color-mix(in srgb, var(--m-warning) 22%, transparent); color: var(--m-text); }
+.rcal__tag--approved { background: color-mix(in srgb, var(--m-success) 22%, transparent); color: var(--m-text); }
+
+@media (max-width: 640px) {
+  .rcal__cell { min-block-size: 48px; padding: .2rem; }
+  .rcal__wd { font-size: .68rem; }
+  .rcal__tag { display: none; }
+  .rcal__cell.is-holiday .rcal__num { text-decoration: underline; }
+}
