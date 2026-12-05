@@ -102,6 +102,13 @@ using (var scope = app.Services.CreateScope())
     var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
     // Demo accounts only outside a real deployment: their passwords are handed to the login page.
     await DbSeeder.SeedAsync(db, hasher, includeDemoAccounts: app.Environment.IsDevelopment());
+    // Trial HR/payroll setup for test environments only: on in Development, or by an explicit
+    // Seed:TrialHrPack=true on a staging host. Its rows are tagged "(تجريبي)" and are not business rules.
+    if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Seed:TrialHrPack"))
+    {
+        startupLog.LogWarning("Seeding the trial HR/payroll pack (test data, not approved rules)");
+        await TrialHrPack.SeedAsync(db);
+    }
 
     // Map any legacy free-form correspondence designs onto the slot schema. Idempotent, and it
     // never deletes: what it cannot map is flagged for admin review with the original preserved.
