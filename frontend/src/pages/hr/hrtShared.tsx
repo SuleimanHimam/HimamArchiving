@@ -1,6 +1,7 @@
+import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEmployeeOptions } from '../../lib/hrtUtils'
-import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
+import { LabeledSelect } from '../../components/ui/labeled-input'
 
 /* Small pieces shared by the leave, shifts, attendance and payroll screens. */
 
@@ -17,12 +18,28 @@ export function EmployeeSelect({ label, value, onChange, required, allowEmpty = 
   )
 }
 
+/** Month + year as two selects. The native `<input type="month">` follows the browser's locale, not the
+ * app's language, so it showed "December 2026" with its icon on the wrong side in the Arabic UI. */
 export function MonthPicker({ year, month, onChange }: { year: number; month: number; onChange: (y: number, m: number) => void }) {
-  const { t } = useTranslation()
-  const value = `${year}-${String(month).padStart(2, '0')}`
+  const { t, i18n } = useTranslation()
+  const locale = i18n.language === 'ar' ? 'ar-u-nu-latn' : 'en-GB'
+  const months = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat(locale, { month: 'long' })
+    return Array.from({ length: 12 }, (_, i) => fmt.format(new Date(2024, i, 1)))
+  }, [locale])
+  const now = new Date().getFullYear()
+  const years = [...new Set([...Array.from({ length: 7 }, (_, i) => now - 5 + i), year])].sort((a, b) => b - a)
   return (
-    <LabeledInput label={t('hrt.common.month')} type="month" dir="ltr" value={value} required
-      onChange={(e) => { const [y, m] = e.target.value.split('-').map(Number); if (y && m) onChange(y, m) }} />
+    <div className="grid grid-cols-2 gap-2">
+      <LabeledSelect label={t('hrt.common.month')} required searchable={false} value={month}
+        onChange={(e) => onChange(year, Number(e.target.value))}>
+        {months.map((name, i) => <option key={i} value={i + 1}>{name}</option>)}
+      </LabeledSelect>
+      <LabeledSelect label={t('hrt.common.year')} required searchable={false} value={year}
+        onChange={(e) => onChange(Number(e.target.value), month)}>
+        {years.map((y) => <option key={y} value={y}>{y}</option>)}
+      </LabeledSelect>
+    </div>
   )
 }
 
