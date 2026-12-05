@@ -20,6 +20,7 @@ import {
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import '../../styles/forms.css'
 import './monitoring.css'
+import DatePicker from '../../components/DatePicker'
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function JsonDiff({ label, json }: { label: string; json: string | null }) {
@@ -460,11 +461,11 @@ export default function MonitoringPage() {
             <span className="mon-dates">
               <label>
                 {t('audit.filter.from')}
-                <input type="date" value={(filter.from ?? '').slice(0, 10)} onChange={(e) => applyDate('from', e.target.value)} />
+                <DatePicker value={(filter.from ?? '').slice(0, 10)} ariaLabel={t('audit.filter.from')} onChange={(v) => applyDate('from', v)} />
               </label>
               <label>
                 {t('audit.filter.to')}
-                <input type="date" value={(filter.to ?? '').slice(0, 10)} onChange={(e) => applyDate('to', e.target.value)} />
+                <DatePicker value={(filter.to ?? '').slice(0, 10)} ariaLabel={t('audit.filter.to')} onChange={(v) => applyDate('to', v)} />
               </label>
             </span>
           </div>

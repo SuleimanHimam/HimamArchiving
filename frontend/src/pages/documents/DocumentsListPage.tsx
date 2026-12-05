@@ -33,6 +33,7 @@ import FilePropertiesDialog from '../../components/FilePropertiesDialog'
 import ShareItemDialog, { type ShareKind } from '../../components/ShareItemDialog'
 import { FolderDialog } from '../../components/ui/folder-dialog'
 import '../../styles/forms.css'
+import DatePicker from '../../components/DatePicker'
 
 // The display text for a document cell, mirroring the row render switch below — used
 // both for the Excel value checklist and (by default) for sorting that column.
@@ -522,10 +523,10 @@ export default function DocumentsListPage() {
             folder, so a folder made from the toolbar can pick a colour too. */}
         <button className="btn btn-ghost btn-sm" title="إنشاء مجلد"
           onClick={() => setNewFolderAt(Date.now())}>+ مجلد</button>
-        <input type="date" className="filters__status" dir="ltr" value={dateFrom} title="من تاريخ"
-          onChange={(e) => { setDateFrom(e.target.value); setPage(1) }} />
-        <input type="date" className="filters__status" dir="ltr" value={dateTo} title="إلى تاريخ"
-          onChange={(e) => { setDateTo(e.target.value); setPage(1) }} />
+        <span className="filters__date"><DatePicker value={dateFrom} ariaLabel="من تاريخ" placeholder="من تاريخ"
+          onChange={(v) => { setDateFrom(v); setPage(1) }} /></span>
+        <span className="filters__date"><DatePicker value={dateTo} ariaLabel="إلى تاريخ" placeholder="إلى تاريخ"
+          onChange={(v) => { setDateTo(v); setPage(1) }} /></span>
         <button className={`btn btn-sm ${favOnly ? 'btn-primary' : 'btn-ghost'}`}
           onClick={() => { setFavOnly((v) => !v); setPage(1) }}><Star size={15} aria-hidden /> المفضلة</button>
         <button className={`btn btn-sm ${sharedOnly ? 'btn-primary' : 'btn-ghost'}`}

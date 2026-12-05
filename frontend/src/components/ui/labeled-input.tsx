@@ -1,4 +1,5 @@
-import { Input } from "@/components/ui/input";
+import DatePicker from "@/components/DatePicker";
+import { Input, INPUT_CLASS } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Check, Eye, EyeOff, Plus, SearchX } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -73,6 +74,29 @@ export function LabeledInput({
   label, required, className, containerClassName, error, hint, ...props
 }: LabeledInputProps) {
   const id = useId();
+  // The native date input follows the browser's locale (English month names, LTR icon in the Arabic
+  // UI), so dates use the app's own calendar. Callers keep the native contract: `e.target.value` is
+  // YYYY-MM-DD, or "" when cleared.
+  if (props.type === "date") {
+    const { value, onChange, disabled } = props;
+    return (
+      <div className={cn("space-y-1", containerClassName)}>
+        <div className="group relative">
+          {/* z-[1]: the picker box is positioned, so it would otherwise paint over the floated label. */}
+          <label htmlFor={id} className={cn(labelClass({ error: !!error }), "z-[1]")}>
+            <LabelSpan label={label} required={required} />
+          </label>
+          <DatePicker
+            id={id} value={typeof value === "string" ? value : ""} disabled={disabled} required={required}
+            placeholder=" " ariaLabel={label}
+            inputClassName={cn(INPUT_CLASS, "h-12 pt-3", error && "border-destructive", className)}
+            onChange={(v) => onChange?.({ target: { value: v }, currentTarget: { value: v } } as React.ChangeEvent<HTMLInputElement>)}
+          />
+        </div>
+        <FieldMessages id={id} error={error} hint={hint} />
+      </div>
+    );
+  }
   return (
     <div className={cn("space-y-1", containerClassName)}>
       <div className="group relative">
