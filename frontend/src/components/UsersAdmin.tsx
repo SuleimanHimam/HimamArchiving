@@ -109,6 +109,7 @@ export default function UsersAdmin() {
   const [roles, setRoles]       = useState<AdminRole[]>([])
   const [units, setUnits]       = useState<OrgUnitDto[]>([])
   const [busy, setBusy]         = useState(false)
+  const [genderMissing, setGenderMissing] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [editRoleId, setEditRoleId] = useState<number>(0)
   const [form, setForm]         = useState<FormState>(EMPTY)
@@ -200,6 +201,7 @@ export default function UsersAdmin() {
     e.preventDefault()
     if (!form.firstName.trim() || !form.familyName.trim()) { toast.error('الاسم الأول واسم العائلة مطلوبان'); return }
     if (!form.email.trim())      { toast.error('البريد الإلكتروني مطلوب'); return }
+    if (form.gender === 0)       { setGenderMissing(true); toast.error('اختر الجنس'); return }
     if (!isStrongPassword(form.password)) { toast.error('كلمة المرور غير قوية بما يكفي — راجع الشروط أسفل الحقل'); return }
     if (!pwMatch)                { toast.error('كلمتا المرور غير متطابقتين'); return }
     // A head does not choose a role, so there is nothing for them to have left blank: the field
@@ -387,14 +389,15 @@ export default function UsersAdmin() {
         />
 
         {/* ── Gender ── */}
-        <div className="field">
-          <span>الجنس</span>
+        <div className="field" role="radiogroup" aria-required="true" aria-invalid={genderMissing || undefined}
+          aria-describedby={genderMissing ? 'gender-missing' : undefined}>
+          <span>الجنس <span className="gender-required" aria-hidden>*</span></span>
           <div className="gender-radios">
             <label className="gender-radio">
               <input
                 type="radio" name="gender" value={1}
                 checked={form.gender === 1}
-                onChange={() => setForm((p) => ({ ...p, gender: 1 }))}
+                onChange={() => { setForm((p) => ({ ...p, gender: 1 })); setGenderMissing(false) }}
               />
               <span>ذكر</span>
             </label>
@@ -402,11 +405,12 @@ export default function UsersAdmin() {
               <input
                 type="radio" name="gender" value={2}
                 checked={form.gender === 2}
-                onChange={() => setForm((p) => ({ ...p, gender: 2 }))}
+                onChange={() => { setForm((p) => ({ ...p, gender: 2 })); setGenderMissing(false) }}
               />
               <span>أنثى</span>
             </label>
           </div>
+          {genderMissing && <small id="gender-missing" className="gender-missing">الجنس مطلوب: اختر ذكر أو أنثى</small>}
         </div>
 
         {/* ── Job title ── */}

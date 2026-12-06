@@ -25,6 +25,9 @@ public sealed class PersonnelActionEffectHandler(
 
     public string RequestType => PersonnelActionService.RequestType;
 
+    public async Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) =>
+        (await db.PersonnelActions.FindAsync([request.SourceId], ct))?.Number;
+
     public async Task OnApprovedAsync(ApprovalRequest request, CancellationToken ct)
     {
         var a = await LoadAsync(request, ct);

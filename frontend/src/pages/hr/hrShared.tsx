@@ -1,5 +1,8 @@
 import { useTranslation } from 'react-i18next'
-import type { ActionStatus, EmployeeStatus } from '../../lib/hr'
+import { useQuery, type QueryKey } from '@tanstack/react-query'
+import type { ActionStatus, ApprovalProgress, EmployeeStatus } from '../../lib/hr'
+import { DetailFields, DetailField } from '../../components/ui/expandable-row'
+import { day } from '../../lib/hrHooks'
 import '../documents/documents.css'
 
 const EMPLOYEE_PILL: Record<EmployeeStatus, string> = { Active: 's-active', Suspended: 's-onhold', Terminated: 's-archived' }
@@ -23,5 +26,41 @@ export function PageHead({ title, children }: { title: string; children?: React.
       <div><h1>{title}</h1></div>
       {children && <div className="row-actions">{children}</div>}
     </header>
+  )
+}
+
+/**
+ * Who holds a request's approval now, and who decided each level, when and why. Shared by personnel
+ * actions (QA H02/H03) and leave requests (QA leave note 5); the caller supplies the scoped endpoint.
+ */
+export function ApprovalTrail({ queryKey, load }: { queryKey: QueryKey; load: () => Promise<ApprovalProgress> }) {
+  const { t } = useTranslation()
+  const { data, isLoading, isError } = useQuery({ queryKey, queryFn: load })
+  if (isLoading) return <p className="muted">{t('hrProgress.loading')}</p>
+  if (isError) return <p className="muted">{t('hr.common.loadFailed')}</p>
+  if (!data || (data.status === 'NotSubmitted' && data.steps.length === 0)) return null
+  return (
+    <DetailFields>
+      {data.waitingStage && (
+        <DetailField label={t('hrProgress.waiting')} wide>
+          <strong>{data.waitingStage}</strong>
+          {data.waitingWith && <> · {data.waitingWith}</>}
+          {data.waitingSince && <span className="muted"> · {t('hrProgress.since', { date: day(data.waitingSince) })}</span>}
+        </DetailField>
+      )}
+      {data.steps.length > 0 && (
+        <DetailField label={t('hrProgress.title')} wide>
+          <ol style={{ margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '.35rem' }}>
+            {data.steps.map((s, i) => (
+              <li key={i}>
+                {s.stageName && <><strong>{s.stageName}</strong>: </>}{s.actorName ?? '—'} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
+                <span className="muted"> · {day(s.at)}</span>
+                {s.note && <div className="muted">{s.note}</div>}
+              </li>
+            ))}
+          </ol>
+        </DetailField>
+      )}
+    </DetailFields>
   )
 }

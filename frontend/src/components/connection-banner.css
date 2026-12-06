@@ -1,7 +1,7 @@
 .conn-banner {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: 25; /* below .shell__navbar (30) so the bell list opens over it */
   display: flex;
   align-items: center;
   gap: .6rem;

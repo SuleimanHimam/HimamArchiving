@@ -104,6 +104,11 @@ public sealed class EmployeesController(IEmployeeService employees) : Controller
         return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
     }
 
+    /// <summary>Accounts already linked to an employee, so the link picker can mark them as taken.</summary>
+    [HttpGet("linked-accounts")]
+    [HasPermission("Employees.Edit")]
+    public async Task<IActionResult> LinkedAccounts(CancellationToken ct) => Ok(await employees.LinkedAccountsAsync(ct));
+
     /// <summary>Links the employee to a login account, or unlinks it. Whoever holds the account acts as
     /// this employee in self-service and approvals, so it is an edit of the employee and is audited.</summary>
     [HttpPut("{id:long}/account")]

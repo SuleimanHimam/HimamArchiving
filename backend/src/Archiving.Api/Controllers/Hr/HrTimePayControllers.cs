@@ -94,6 +94,16 @@ public sealed class HrLeaveController(ILeaveService leave) : ControllerBase
     [HasPermission("SelfService.Create")]
     public async Task<IActionResult> Cancel(long id, CancellationToken ct) => this.From(await leave.CancelAsync(id, ct));
 
+    /// <summary>The approval trail of one of the caller's own requests (self-service).</summary>
+    [HttpGet("mine/{id:long}/progress")]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> MyProgress(long id, CancellationToken ct) => this.From(await leave.ProgressAsync(id, mineOnly: true, ct));
+
+    /// <summary>The approval trail of a request in the caller's HR scope.</summary>
+    [HttpGet("{id:long}/progress")]
+    [HasPermission("HrLeave.View")]
+    public async Task<IActionResult> Progress(long id, CancellationToken ct) => this.From(await leave.ProgressAsync(id, mineOnly: false, ct));
+
     [HttpGet("balances/mine")]
     [HasPermission("SelfService.View")]
     public async Task<IActionResult> MyBalances([FromQuery] int year, CancellationToken ct) => this.From(await leave.BalancesAsync(null, year, ct));

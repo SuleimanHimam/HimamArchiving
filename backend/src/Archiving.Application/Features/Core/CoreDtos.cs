@@ -24,6 +24,10 @@ public sealed record EmployeeDto(
 /// is what self-service, approvals and "my requests" use to find the employee behind the signed-in user.</summary>
 public sealed record LinkEmployeeAccountRequest(long? UserId, string? RowVersion);
 
+/// <summary>A login account already held by an employee. The name is withheld (null) when that
+/// employee is outside the caller's scope: the picker only needs to know the account is taken.</summary>
+public sealed record LinkedAccountDto(long UserId, long EmployeeId, string? EmployeeName);
+
 /// <summary>Status is absent on purpose: it changes through personnel actions, not through an edit.</summary>
 public sealed record SaveEmployeeRequest(
     string EmployeeNumber, string FullName, string? FullNameEn, string Category,
@@ -55,4 +59,5 @@ public interface IEmployeeService
     Task<Result<EmployeeDto>> UpdateAsync(long id, SaveEmployeeRequest request, CancellationToken ct = default);
     Task<Result<bool>> DeleteAsync(long id, CancellationToken ct = default);
     Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest request, CancellationToken ct = default);
+    Task<IReadOnlyList<LinkedAccountDto>> LinkedAccountsAsync(CancellationToken ct = default);
 }
