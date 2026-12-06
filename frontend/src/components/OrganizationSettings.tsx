@@ -18,6 +18,7 @@ import OrgStructureImport from './OrgStructureImport'
 import OrgStructureView from './org/OrgStructureView'
 import '../pages/documents/documents.css'
 import '../pages/settings/settings.css'
+import { unitPathLabels } from '../lib/unitPath'
 
 const errOf = (err: unknown, fallback: string) =>
   (err as AxiosError<{ error?: string }>).response?.data?.error ?? fallback
@@ -57,19 +58,7 @@ export default function OrganizationSettings() {
 
   // "Parent ← grandparent …" labels: names repeat across the tree (each crossing has its own HR
   // section), so a bare name in the parent picker is ambiguous.
-  const unitPath = useMemo(() => {
-    const byId = new Map(units.map((u) => [u.id, u]))
-    const label = new Map<number, string>()
-    for (const u of units) {
-      const names: string[] = []
-      const seen = new Set<number>()
-      for (let cur: OrgUnitDto | undefined = u; cur && !seen.has(cur.id) && names.length < 4; cur = cur.parentId != null ? byId.get(cur.parentId) : undefined) {
-        seen.add(cur.id); names.push(cur.name)
-      }
-      label.set(u.id, names.join(' ← '))
-    }
-    return label
-  }, [units])
+  const unitPath = useMemo(() => unitPathLabels(units), [units])
 
   const loadInstitutions = useCallback(async () => {
     try {

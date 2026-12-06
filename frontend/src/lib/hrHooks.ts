@@ -1,6 +1,8 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { hrApi, type LookupCategory, type LookupDto } from './hr'
 import { organization } from './organization'
+import { withUnitPaths } from './unitPath'
 
 /** Active values of one reference list, cached across the HR screens. */
 export function useLookups(category: LookupCategory) {
@@ -13,6 +15,12 @@ export function useLookups(category: LookupCategory) {
 
 export function useOrgUnits() {
   return useQuery({ queryKey: ['hr', 'orgUnits'], queryFn: () => organization.orgUnits(), staleTime: 5 * 60_000 }).data ?? []
+}
+
+/** Active units for a picker, labelled "unit ← parent ← …" and sorted by that path (QA report 32). */
+export function useUnitOptions() {
+  const units = useOrgUnits()
+  return useMemo(() => withUnitPaths(units.filter((u) => u.isActive)), [units])
 }
 
 /** Active login accounts (id, name, e-mail) for linking an employee to the account they sign in with. */

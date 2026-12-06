@@ -70,6 +70,9 @@
   .rail__label,
   .rail__group { opacity: 0; width: 0; overflow: hidden; }
   .rail__item { justify-content: center; padding: 11px; }
+  /* Icon rail: the headings are gone, so nothing could unfold a group — show every link. */
+  .rail__nav .rail__section.is-collapsed .rail__items { display: flex; }
+  .rail__nav .rail__group--toggle { display: none; }
   /* Every item keeps a title attribute, so the icon still names itself on hover. */
 }
 
@@ -119,6 +122,21 @@
   padding: 10px 10px 6px; white-space: nowrap;
   transition: opacity .3s, width .3s;
 }
+/* Foldable group heading (QA report 38): the label is a button that hides or shows its links. */
+.rail__group--toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; background: none; border: 0; border-radius: 6px; cursor: pointer; text-align: start;
+}
+.rail__group--toggle:hover:not(:disabled) { color: var(--rail-fg); background: color-mix(in srgb, var(--rail-fg) 7%, transparent); }
+.rail__group--toggle:focus-visible { outline: 2px solid color-mix(in srgb, var(--rail-fg) 60%, transparent); outline-offset: 1px; }
+/* The group holding the current page cannot fold, but it is not "disabled"-looking either. */
+.rail__group--toggle:disabled { cursor: default; }
+.rail__chevron { flex-shrink: 0; transition: transform .2s; }
+.rail__section.is-collapsed .rail__chevron { transform: rotate(90deg); }
+[dir="rtl"] .rail__section.is-collapsed .rail__chevron { transform: rotate(-90deg); }
+.rail__group--toggle:disabled .rail__chevron { opacity: 0; }
+.rail__items { display: flex; flex-direction: column; }
+.rail__section.is-collapsed .rail__items { display: none; }
 
 
 /* The rail's standalone logout button is gone — signing out is an item in the

@@ -50,6 +50,7 @@ export default function ItemsPage() {
       {catForm && <CategoryForm key={catForm === 'new' ? 'new' : catForm.id} existing={catForm === 'new' ? null : catForm} categories={categories}
         onDone={async () => { setCatForm(null); await refresh() }} onCancel={() => setCatForm(null)} />}
       {itemForm && <ItemForm key={itemForm === 'new' ? 'new' : itemForm.id} existing={itemForm === 'new' ? null : itemForm} categories={categories}
+        onNewCategory={() => { setItemForm(null); setCatForm('new') }}
         onDone={async () => { setItemForm(null); await refresh() }} onCancel={() => setItemForm(null)} />}
 
       <div className="sup-split">
@@ -124,8 +125,8 @@ export default function ItemsPage() {
   )
 }
 
-function ItemForm({ existing, categories, onDone, onCancel }: {
-  existing: ItemDto | null; categories: CategoryDto[]; onDone: () => Promise<void>; onCancel: () => void
+function ItemForm({ existing, categories, onNewCategory, onDone, onCancel }: {
+  existing: ItemDto | null; categories: CategoryDto[]; onNewCategory: () => void; onDone: () => Promise<void>; onCancel: () => void
 }) {
   const { t } = useTranslation()
   const toast = useToast()
@@ -152,8 +153,17 @@ function ItemForm({ existing, categories, onDone, onCancel }: {
       <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{existing ? t('hr.common.edit') : t('sup.item.new')}</h4>
       <LabeledInput label={t('sup.item.code')} required dir="ltr" value={f.code} onChange={(e) => set({ code: e.target.value })} />
       <LabeledInput label={t('sup.item.name')} required value={f.name} onChange={(e) => set({ name: e.target.value })} />
+      {/* The item's type comes from its category, so without one nothing can be saved (QA report 37). */}
+      {!categories.some((c) => c.isActive) && (
+        <p className="muted" role="status" style={{ gridColumn: '1 / -1', margin: 0 }}>
+          {t('sup.item.noCategories')}{' '}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onNewCategory}>
+            <FolderPlus size={14} aria-hidden /> {t('sup.item.newCategory')}
+          </button>
+        </p>
+      )}
       <LabeledSelect label={t('sup.item.category')} required value={f.categoryId || ''} onChange={(e) => set({ categoryId: Number(e.target.value) })}>
-        <option value="" />
+        <option value="">{categories.some((c) => c.isActive) ? '' : t('sup.item.noCategoriesOption')}</option>
         {categories.filter((c) => c.isActive).map((c) => (
           <option key={c.id} value={c.id}>{c.parentId ? `— ${c.name}` : c.name} ({t(`sup.kind.${c.kind}`)})</option>
         ))}

@@ -58,10 +58,13 @@
     "supplyDocuments": "Documents",
     "supplyCustody": "Custody",
     "supplyCounts": "Stock count",
-    "supplyMaintenance": "Maintenance",
-    "supplyOpening": "Opening balances",
+    "supplyMaintenance": "Asset maintenance",
+    "supplyOpening": "Opening stock balances",
     "supplyReports": "Supply reports",
-    "supplySettings": "Supply settings"
+    "supplySettings": "Supply settings",
+    "groupCollapse": "Collapse “{{group}}”",
+    "groupExpand": "Expand “{{group}}”",
+    "groupCurrent": "The group holding the current page stays open"
   },
   "session": {
     "expired": "Your session ended after a period of inactivity. Please sign in again.",
@@ -587,7 +590,7 @@
     "workspace": "Workspace",
     "records": "Records & Correspondence",
     "oversight": "Oversight",
-    "system": "System",
+    "system": "Administration & settings",
     "supply": "Supply"
   },
   "system": {
@@ -1923,6 +1926,8 @@
       "subtitle": "Each item has one kind that decides how it is tracked: fixed asset by piece, consumable by quantity, maintenance supply on a work order",
       "new": "New item",
       "newCategory": "New category",
+      "noCategories": "No categories yet. An item’s type (fixed asset, consumable, maintenance supply) comes from its category, so add one first.",
+      "noCategoriesOption": "No categories – add one first",
       "tree": "Category tree",
       "all": "All items",
       "code": "Code",
@@ -2368,6 +2373,7 @@
     "rankShort": "Rank",
     "holder": "Current holder",
     "tabUnits": "Units and seats",
+    "tabSites": "Crossings and work sites",
     "tabDocTypes": "Document types"
   },
   "orgUnitType": {
@@ -2411,5 +2417,29 @@
     "days_other": "{{count}} days",
     "pickEnd": "Pick the last day",
     "hint": "Click the first day, then the last day"
+  },
+  "sites": {
+    "hint": "Crossings and work sites: where an employee works and what a unit belongs to. Open a site to manage its locations (offices, gates, yards, warehouses).",
+    "new": "New site",
+    "code": "Code",
+    "name": "Name",
+    "nameEn": "English name",
+    "kind": "Kind",
+    "inactive": "Inactive",
+    "empty": "No sites yet. Add the crossings and work sites so they appear under “Place of work”.",
+    "delete": "Delete",
+    "deleted": "Deleted",
+    "confirmDelete": "Delete the site “{{name}}”? A site with employees or locations cannot be deleted.",
+    "locations": "Locations in {{site}}",
+    "newLocation": "New location",
+    "noLocations": "No locations",
+    "confirmDeleteLocation": "Delete the location “{{name}}”?",
+    "kinds": {
+      "Office": "Office",
+      "Gate": "Gate",
+      "Parking": "Yard / parking",
+      "Warehouse": "Warehouse",
+      "Other": "Other"
+    }
   }
 }
