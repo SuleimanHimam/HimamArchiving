@@ -8,7 +8,7 @@ import { apiError, hrApi, type EmployeeCategory, type SaveEmployee } from '../..
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { EmployeeStatusPill, PageHead } from './hrShared'
-import { day, useAccounts, useOrgUnits, useSites } from '../../lib/hrHooks'
+import { day, useAccounts, useSites, useUnitOptions } from '../../lib/hrHooks'
 import { organization } from '../../lib/organization'
 
 const PAGE_SIZE = 25
@@ -110,7 +110,7 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
   const { t } = useTranslation()
   const toast = useToast()
   const qc = useQueryClient()
-  const units = useOrgUnits()
+  const unitOptions = useUnitOptions()
   const sites = useSites()
   const accounts = useAccounts()
   const [busy, setBusy] = useState(false)
@@ -150,7 +150,7 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
         </LabeledSelect>
         <LabeledSelect label={t('hr.employees.unit')} required value={f.orgUnitId || ''} onChange={(e) => setF((x) => ({ ...x, orgUnitId: Number(e.target.value), positionId: null }))}>
           <option value="" />
-          {units.filter((u) => u.isActive).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
         </LabeledSelect>
         <LabeledSelect label={t('hr.file.seat')} value={f.positionId ?? ''} disabled={!f.orgUnitId}
           onChange={(e) => {

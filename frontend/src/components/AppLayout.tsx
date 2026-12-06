@@ -1,5 +1,5 @@
 import { useState, useEffect, useSyncExternalStore } from 'react'
-import { Menu } from 'lucide-react'
+import { ChevronDown, Menu } from 'lucide-react'
 import { Link, NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
@@ -10,6 +10,7 @@ import { useConfirmClose } from '../lib/useConfirmClose'
 import { useCurrentUser, useIsSystemAdmin } from '../lib/useCurrentUser'
 import { getBranding, subscribeBranding } from '../lib/branding'
 import { navSettingsApi, NAV_ITEMS, NAV_SECTION_KEYS } from '../lib/navSettings'
+import { isNavActive, navCollapseKey, readCollapsed, toggleCollapsed } from '../lib/navCollapse'
 import { loadTablePrefs, loadCustomFieldCols } from '../lib/tableColumns'
 import { syncClassificationLabels } from '../lib/classification'
 import NotificationBell from './NotificationBell'
@@ -62,6 +63,17 @@ export default function AppLayout() {
   }, [])
 
   const isSysAdmin = useIsSystemAdmin()
+
+  // Folded sidebar groups, remembered per user (QA report 38). Read from storage until the user
+  // toggles one; the group holding the current page always stays open.
+  const collapseKey = navCollapseKey(user?.id)
+  const [folded, setFolded] = useState<{ key: string; groups: string[] } | null>(null)
+  const collapsed = folded?.key === collapseKey ? folded.groups : readCollapsed(localStorage, collapseKey)
+  function toggleGroup(group: string) {
+    const groups = toggleCollapsed(collapsed, group)
+    try { localStorage.setItem(collapseKey, JSON.stringify(groups)) } catch { /* private mode: keep it for this visit */ }
+    setFolded({ key: collapseKey, groups })
+  }
 
   // Items, order, icons and permission gates all live in NAV_ITEMS so the sidebar and the
   // "hide sections" settings panel cannot drift apart. Only the label is resolved here.
@@ -141,9 +153,18 @@ export default function AppLayout() {
           {NAV_GROUPS.map((g) => {
             const items = NAV.filter((n) => n.group === g.key)
             if (items.length === 0) return null
+            const current = items.some((n) => isNavActive(location.pathname, n.to, n.end))
+            const open = current || !collapsed.includes(g.key)
             return (
-              <div className="rail__section" key={g.key}>
-                <div className="rail__group">{g.label}</div>
+              <div className={`rail__section ${open ? '' : 'is-collapsed'}`} key={g.key}>
+                <button type="button" className="rail__group rail__group--toggle" aria-expanded={open}
+                  aria-controls={`rail-group-${g.key}`} disabled={current}
+                  title={current ? t('nav.groupCurrent') : t(open ? 'nav.groupCollapse' : 'nav.groupExpand', { group: g.label })}
+                  onClick={() => toggleGroup(g.key)}>
+                  <span>{g.label}</span>
+                  <ChevronDown size={12} aria-hidden className="rail__chevron" />
+                </button>
+                <div className="rail__items" id={`rail-group-${g.key}`}>
                 {items.map((n) => (
                   <NavLink
                     key={n.to}
@@ -157,6 +178,7 @@ export default function AppLayout() {
                     <span className="rail__label">{n.label}</span>
                   </NavLink>
                 ))}
+                </div>
               </div>
             )
           })}

@@ -45,7 +45,6 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'internal',    to: '/app/internal',    labelKey: 'nav.correspondence', Icon: PenSquare, perm: 'Correspondence.View', group: 'records' },
   { key: 'documents',   to: '/app/documents',   labelKey: 'nav.documents',      Icon: FileText, perm: 'Documents.View',      group: 'records' },
   { key: 'external',    to: '/app/external',    labelKey: 'nav.external',       Icon: Building2, perm: 'Organization.View',   group: 'records' },
-  { key: 'departments', to: '/app/departments', labelKey: 'nav.departments',    Icon: Network, perm: 'Organization.View',   group: 'records' },
   { key: 'archive',     to: '/app/archive',     labelKey: 'nav.archive',        Icon: Archive, perm: 'Archive.View',        group: 'records' },
   // Supply & warehouses (اللوازم والمخازن). Order follows the presentation's sidebar.
   { key: 'supply',             to: '/app/supply',             labelKey: 'nav.supplyDashboard',   Icon: BarChart3, perm: 'SupplyStock.View', group: 'supply' },
@@ -58,7 +57,6 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'supply-maintenance', to: '/app/supply-maintenance', labelKey: 'nav.supplyMaintenance', Icon: Wrench, perm: 'SupplyMaintenance.Create', group: 'supply' },
   { key: 'supply-opening',     to: '/app/supply-opening',     labelKey: 'nav.supplyOpening',     Icon: Upload, perm: 'SupplyOpening.View', group: 'supply' },
   { key: 'supply-reports',     to: '/app/supply-reports',     labelKey: 'nav.supplyReports',     Icon: FileSpreadsheet, perm: 'SupplyStock.View', group: 'supply' },
-  { key: 'supply-settings',    to: '/app/supply-settings',    labelKey: 'nav.supplySettings',    Icon: Settings2, perm: 'SupplyItems.View', group: 'supply' },
   // Human resources. Route segments equal the keys so the hidden/permission bounce in AppLayout applies.
   { key: 'hr-employees',  to: '/app/hr-employees',  labelKey: 'nav.hrEmployees',  Icon: IdCard, perm: 'Employees.View',   group: 'hr' },
   { key: 'hr-actions',    to: '/app/hr-actions',    labelKey: 'nav.hrActions',    Icon: FilePen, perm: 'HrActions.View', group: 'hr' },
@@ -67,18 +65,21 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'hr-shifts',     to: '/app/hr-shifts',     labelKey: 'nav.hrShifts',     Icon: CalendarRange, perm: 'HrShifts.View', group: 'hr' },
   { key: 'hr-attendance', to: '/app/hr-attendance', labelKey: 'nav.hrAttendance', Icon: Fingerprint, perm: 'HrAttendance.View', group: 'hr' },
   { key: 'hr-payroll',    to: '/app/hr-payroll',    labelKey: 'nav.hrPayroll',    Icon: Wallet, perm: 'HrPayroll.View', group: 'hr' },
-  { key: 'hr-payroll-settings', to: '/app/hr-payroll-settings', labelKey: 'nav.hrPayrollSettings', Icon: Calculator, perm: 'HrPayroll.View', group: 'hr' },
-  { key: 'hr-settings',   to: '/app/hr-settings',   labelKey: 'nav.hrSettings',   Icon: SlidersHorizontal, perm: 'HrSettings.View', group: 'hr' },
   { key: 'disposition', to: '/app/disposition', labelKey: 'nav.disposition',    Icon: Recycle, perm: 'Disposition.View',    group: 'oversight' },
   // Despite the "monitoring" route name, this is the M7 audit log viewer, so Audit.View is the
   // right gate. Spec §18 separates M24 Observability (health checks, OCR queue depth, API p95,
   // backup-verify streak) from the audit log as a distinct subsystem — M24 has no screen yet,
   // and when it lands it needs its own route and its own permission, not this one.
   { key: 'monitoring',  to: '/app/monitoring',  labelKey: 'nav.monitoring',     Icon: ScrollText, perm: 'Audit.View',          group: 'oversight' },
-  // Routes are institution configuration, like roles or retention schedules — not a daily task —
-  // so the designer sits with the other administration screens rather than beside المراسلات.
-  { key: 'workflow',    to: '/app/workflow',    labelKey: 'nav.workflow',       Icon: GitBranch, perm: 'Workflow.View',       group: 'system' },
+  // Administration (QA report 38): the structure, who may do what, and the paths requests take
+  // are used together, so they sit together; each module's settings follow them in one place.
+  // Routes are institution configuration, like roles or retention schedules — not a daily task.
+  { key: 'departments', to: '/app/departments', labelKey: 'nav.departments',    Icon: Network, perm: 'Organization.View',   group: 'system' },
   { key: 'users',       to: '/app/users',       labelKey: 'nav.users',          Icon: UsersRound, perm: 'Users.View',          group: 'system' },
+  { key: 'workflow',    to: '/app/workflow',    labelKey: 'nav.workflow',       Icon: GitBranch, perm: 'Workflow.View',       group: 'system' },
+  { key: 'hr-settings',   to: '/app/hr-settings',   labelKey: 'nav.hrSettings',   Icon: SlidersHorizontal, perm: 'HrSettings.View', group: 'system' },
+  { key: 'hr-payroll-settings', to: '/app/hr-payroll-settings', labelKey: 'nav.hrPayrollSettings', Icon: Calculator, perm: 'HrPayroll.View', group: 'system' },
+  { key: 'supply-settings',    to: '/app/supply-settings',    labelKey: 'nav.supplySettings',    Icon: Settings2, perm: 'SupplyItems.View', group: 'system' },
   // Devices attached to this machine, not institution configuration — see ScannerPage for
   // why it is a section rather than a Settings tab.
   { key: 'scanner',     to: '/app/scanner',     labelKey: 'nav.scanner',        Icon: ScanLine, perm: 'Scanner.View',        group: 'system' },

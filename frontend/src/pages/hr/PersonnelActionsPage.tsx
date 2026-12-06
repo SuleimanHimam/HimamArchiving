@@ -15,7 +15,7 @@ import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, 
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ActionStatusPill, PageHead } from './hrShared'
-import { day, useLookups, useOrgUnits, useSites } from '../../lib/hrHooks'
+import { day, useLookups, useSites, useUnitOptions } from '../../lib/hrHooks'
 
 const PAGE_SIZE = 25
 const today = () => new Date().toISOString().slice(0, 10)
@@ -200,7 +200,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
 }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const units = useOrgUnits()
+  const unitOptions = useUnitOptions()
   const sites = useSites()
   const grades = useLookups('grade')
   const appointments = useLookups('appointment_type')
@@ -244,7 +244,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
   const unitSelect = (label: string, required = true) => (
     <LabeledSelect label={label} required={required} value={p.orgUnitId ?? ''} onChange={(e) => setP({ orgUnitId: num(e.target.value), positionId: null })}>
       <option value="" />
-      {units.filter((u) => u.isActive).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+      {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
     </LabeledSelect>
   )
   const positionSelect = (
