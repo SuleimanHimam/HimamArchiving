@@ -1,0 +1,53 @@
+/**
+ * Where a notification takes its reader. Every target is a screen that reader can open: a result sent
+ * to an employee lands in self-service, not on an HR screen that would refuse them. `?leave=` and
+ * `?request=` make the target screen pick out the item the notification is about.
+ *
+ * Kept free of React and of the auth store so it can be tested on its own; `can` is the permission check.
+ */
+export interface NotificationTarget { entityType: string | null; entityId: number | null }
+
+type Route = (id: number, can: (perm: string) => boolean) => string
+
+/** An approval's result is sent as "approval:<request type>" with the source record's id. */
+export const APPROVAL_RESULT_PREFIX = 'approval:'
+
+/** A leave request: HR staff see it on the leave screen (they may have filed it for someone); everyone else in self-service. */
+const leave: Route = (id, can) => (can('HrLeave.View') ? `/app/hr-leave?leave=${id}` : `/app/me?leave=${id}`)
+
+const ROUTES: Record<string, Route> = {
+  Document: (id) => `/app/documents/${id}`,
+  DiwanMail: (id) => `/app/diwan/${id}`,
+  InternalMail: (id) => `/app/internal/${id}`,
+  // Kinds from before the diwan/internal split: no detail route survives, so their list.
+  IncomingMail: () => '/app/diwan',
+  OutgoingMail: () => '/app/diwan',
+  Correspondence: () => '/app/internal',
+  Destruction: () => '/app/disposition',
+  Disposition: () => '/app/disposition',
+  Letterhead: () => '/app/print-design',
+  ReportTemplate: () => '/app/print-design',
+  // An approval task waiting on the reader: the inbox, with that request picked out.
+  ApprovalRequest: (id) => `/app/approvals?request=${id}`,
+  LeaveRequest: leave,
+  ShiftRoster: (_id, can) => (can('HrShifts.View') ? '/app/hr-shifts' : '/app/me'),
+  IssueRequest: () => '/app/supply-requests',
+  WorkOrder: () => '/app/supply-maintenance',
+  [`${APPROVAL_RESULT_PREFIX}hr.leave`]: leave,
+  [`${APPROVAL_RESULT_PREFIX}hr.action`]: () => '/app/hr-actions',
+  [`${APPROVAL_RESULT_PREFIX}supply.issue`]: () => '/app/supply-requests',
+  [`${APPROVAL_RESULT_PREFIX}supply.document`]: () => '/app/supply-documents',
+}
+
+/** The screen for a notification, or null when it points nowhere (it is then only marked read). */
+export function notificationRoute(n: NotificationTarget, can: (perm: string) => boolean): string | null {
+  // A zero id is "no record" (e.g. a mail filed without a document).
+  if (!n.entityType || !n.entityId) return null
+  return ROUTES[n.entityType]?.(n.entityId, can) ?? null
+}
+
+/** The positive integer in `?<name>=`, or null. */
+export function focusParam(search: URLSearchParams, name: string): number | null {
+  const v = Number(search.get(name))
+  return Number.isInteger(v) && v > 0 ? v : null
+}

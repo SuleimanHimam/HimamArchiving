@@ -237,12 +237,34 @@ public sealed class EscalationBackgroundService(
             task.Stage.Name, newValues: $"SLA breach; escalated to position {target?.ToString() ?? "(unresolved)"}", ct: ct);
     }
 
-    private static async Task<long?> ManagerOfAssigneeAsync(AppDbContext db, WorkflowTask task, CancellationToken ct)
+    /// <summary>
+    /// The seat above the overdue one. The assignee is usually the head of their own unit, so the
+    /// unit's manager seat is the same seat: the search starts at the parent unit in that case, and
+    /// climbs past vacant seats and the requester's own seat to the first manager who can act. With
+    /// nobody able to act above, the first seat found is returned so the task still moves up.
+    /// </summary>
+    internal static async Task<long?> ManagerOfAssigneeAsync(AppDbContext db, WorkflowTask task, CancellationToken ct)
     {
         if (task.AssignedToPositionId is not { } assignedPos) return null;
-        var orgUnitId = await db.Positions.Where(p => p.Id == assignedPos).Select(p => (long?)p.OrgUnitId).FirstOrDefaultAsync(ct);
-        if (orgUnitId is null) return null;
-        return await db.OrgUnits.Where(u => u.Id == orgUnitId).Select(u => u.ManagerPositionId).FirstOrDefaultAsync(ct);
+        var unitId = await db.Positions.Where(p => p.Id == assignedPos).Select(p => (long?)p.OrgUnitId).FirstOrDefaultAsync(ct);
+        var skipUser = task.WorkflowInstance?.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
+            ? task.WorkflowInstance.InitiatedByUserId : null;
+
+        long? first = null;
+        var seen = new HashSet<long>();
+        for (var cur = unitId; cur is { } id && seen.Add(id);)
+        {
+            var unit = await db.OrgUnits.Where(u => u.Id == id).Select(u => new { u.ParentId, u.ManagerPositionId }).FirstOrDefaultAsync(ct);
+            if (unit is null) break;
+            if (unit.ManagerPositionId is { } seat && seat != assignedPos)
+            {
+                first ??= seat;
+                var occupant = await OccupantAsync(db, seat, ct);
+                if (occupant is not null && occupant != skipUser) return seat;
+            }
+            cur = unit.ParentId;
+        }
+        return first;
     }
 
     private static Task<long?> OccupantAsync(AppDbContext db, long positionId, CancellationToken ct) =>

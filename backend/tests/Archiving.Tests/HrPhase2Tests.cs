@@ -183,9 +183,11 @@ public class HrPhase2Tests
         return (new LeaveService(db, new Scope(permission), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals()), t);
     }
 
-    private static async Task ApproveAsync(AppDbContext db, long leaveId, WorkflowStatus status = WorkflowStatus.Completed, string? note = null)
+    private static async Task ApproveAsync(AppDbContext db, long leaveId, WorkflowStatus status = WorkflowStatus.Completed, string? note = null,
+        long? requester = null)
     {
-        var request = new ApprovalRequest { Number = $"REQ-{leaveId}", RequestType = LeaveService.RequestType, SourceModule = "HR", SourceId = leaveId, Title = "t" };
+        var request = new ApprovalRequest { Number = $"REQ-{leaveId}", RequestType = LeaveService.RequestType, SourceModule = "HR", SourceId = leaveId, Title = "t",
+            RequesterUserId = requester };
         db.ApprovalRequests.Add(request);
         await db.SaveChangesAsync();
         var effect = new LeaveEffectHandler(db, new NumberingService(db, new NoopAuditWriter()), new NoopAuditWriter());
@@ -221,6 +223,38 @@ public class HrPhase2Tests
         Assert.False((await svc.CreateAsync(req)).Succeeded);
         var tooLong = await svc.CreateAsync(req with { FromDate = new(2026, 12, 13), ToDate = new(2026, 12, 31) });
         Assert.Equal("الرصيد لا يكفي", tooLong.Error);
+    }
+
+    [Fact]
+    public async Task An_employee_who_filed_their_own_leave_is_told_the_result_once()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1", userId: 5);
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        var created = await svc.CreateAsync(new SaveLeaveRequest(e.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+        await svc.SubmitAsync(created.Value!.Id);
+
+        await ApproveAsync(db, created.Value.Id, requester: 5);
+
+        var told = await db.Notifications.Where(n => n.RecipientUserId == 5).ToListAsync();
+        Assert.Equal("approval:hr.leave", Assert.Single(told).EntityType);
+    }
+
+    [Fact]
+    public async Task Leave_filed_by_HR_tells_both_the_filer_and_the_employee()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1", userId: 5);
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        var created = await svc.CreateAsync(new SaveLeaveRequest(e.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+        await svc.SubmitAsync(created.Value!.Id);
+
+        await ApproveAsync(db, created.Value.Id, WorkflowStatus.Rejected, "سبب الرفض", requester: 6);
+
+        Assert.Equal("approval:hr.leave", (await db.Notifications.SingleAsync(n => n.RecipientUserId == 6)).EntityType);
+        Assert.Equal("LeaveRequest", (await db.Notifications.SingleAsync(n => n.RecipientUserId == 5)).EntityType);
     }
 
     [Fact]

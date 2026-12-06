@@ -9,31 +9,9 @@ import {
   useNotifications, useUnreadCount, useMarkRead, useMarkAllRead,
   NOTIFICATIONS_KEY,
 } from '../lib/useNotifications'
+import { notificationRoute } from '../lib/notificationRoutes'
+import { auth } from '../lib/auth'
 import './notificationbell.css'
-
-function routeFor(n: NotificationDto): string | null {
-  if (!n.entityType || !n.entityId) return null
-  switch (n.entityType) {
-    case 'Document': return `/app/documents/${n.entityId}`
-    case 'IncomingMail': return `/app/incoming/${n.entityId}`
-    case 'OutgoingMail': return `/app/outgoing/${n.entityId}`
-    case 'Workflow': return '/app/workflow'
-    case 'Destruction': return '/app/disposition'
-    case 'Disposition': return '/app/disposition'
-    case 'Correspondence': return '/app/incoming'
-    // An approval task waiting on the reader.
-    case 'ApprovalRequest': return '/app/approvals'
-    default: return APPROVAL_RESULT_ROUTES[n.entityType] ?? null
-  }
-}
-
-/** A request's result, sent to its requester: "approval:<request type>" → the screen that lists it. */
-const APPROVAL_RESULT_ROUTES: Record<string, string> = {
-  'approval:hr.action': '/app/hr-actions',
-  'approval:hr.leave': '/app/hr-leave',
-  'approval:supply.issue': '/app/supply-requests',
-  'approval:supply.document': '/app/supply-documents',
-}
 
 export default function NotificationBell() {
   const { t, i18n } = useTranslation()
@@ -67,7 +45,7 @@ export default function NotificationBell() {
 
   async function onItem(n: NotificationDto) {
     if (!n.isRead) markRead.mutate(n.id)
-    const route = routeFor(n)
+    const route = notificationRoute(n, auth.hasPermission)
     setOpen(false)
     if (route) navigate(route)
   }

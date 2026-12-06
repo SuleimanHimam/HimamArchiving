@@ -1,4 +1,5 @@
-import { Fragment, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, Pencil, Plus, Send } from 'lucide-react'
@@ -15,6 +16,7 @@ import { EmployeeSelect } from './hrtShared'
 import { todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
 import RangeCalendar, { type CalendarMark } from '../../components/RangeCalendar'
+import { focusParam } from '../../lib/notificationRoutes'
 
 const PILL: Record<LeaveStatus, string> = {
   Draft: 's-new', Submitted: 's-inprogress', Approved: 's-closed', Rejected: 's-overdue', Returned: 's-onhold', Cancelled: 's-archived',
@@ -51,6 +53,7 @@ function LeaveRequests() {
   const [page, setPage] = useState(1)
   const [form, setForm] = useState<LeaveRequestDto | 'new' | null>(null)
   const canCreate = auth.hasPermission('HrLeave.Create')
+  const focusId = focusParam(useSearchParams()[0], 'leave')
   const { data, isLoading, isError } = useQuery({
     queryKey: ['hr', 'leave', status, page],
     queryFn: () => hrTime.leaves({ status: status || undefined, page, pageSize: 25 }),
@@ -73,7 +76,7 @@ function LeaveRequests() {
         <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form} onBehalf
           onDone={async () => { setForm(null); await refresh() }} onCancel={() => setForm(null)} />
       )}
-      <LeaveTable rows={data?.items} loading={isLoading} failed={isError} showEmployee
+      <LeaveTable rows={data?.items} loading={isLoading} failed={isError} showEmployee focusId={focusId}
         onEdit={canCreate ? (r) => setForm(r) : undefined} onChanged={refresh} />
       {data && data.totalPages > 1 && (
         <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: '.75rem' }}>
@@ -86,11 +89,15 @@ function LeaveRequests() {
   )
 }
 
-export function LeaveTable({ rows, loading, failed, showEmployee, onEdit, onChanged }: {
+export function LeaveTable({ rows, loading, failed, showEmployee, focusId, onEdit, onChanged }: {
   rows: LeaveRequestDto[] | undefined; loading: boolean; failed: boolean; showEmployee?: boolean
+  /** The request a notification pointed at (`?leave=`): picked out and scrolled into view. */
+  focusId?: number | null
   onEdit?: (r: LeaveRequestDto) => void; onChanged: () => Promise<unknown>
 }) {
   const { t } = useTranslation()
+  // Stable, so the row scrolls into view once when it appears, not on every render.
+  const scrollTo = useCallback((el: HTMLTableRowElement | null) => el?.scrollIntoView({ block: 'center' }), [])
   const toast = useToast()
   const { confirm } = useConfirmDialog()
   const { toggle, isExpanded } = useExpandedRow<number>()
@@ -124,7 +131,7 @@ export function LeaveTable({ rows, loading, failed, showEmployee, onEdit, onChan
             const editable = r.status === 'Draft' || r.status === 'Returned'
             return (
               <Fragment key={r.id}>
-                <tr className="reg-row">
+                <tr className={r.id === focusId ? 'reg-row is-focus' : 'reg-row'} ref={r.id === focusId ? scrollTo : undefined}>
                   <ExpandCell expanded={isExpanded(r.id)} onToggle={() => toggle(r.id)} />
                   <td dir="ltr">{r.number ?? '—'}</td>
                   <td>{r.leaveTypeName}</td>
