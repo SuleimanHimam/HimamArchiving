@@ -17,7 +17,8 @@ public sealed class WorkflowService(
     IAuditWriter audit,
     IDelegationService delegations,
     IWorkflowMailRouter mailRouter,
-    Archiving.Application.Features.Core.IApprovalOutcomeHandler? approvalOutcomes = null) : IWorkflowService
+    Archiving.Application.Features.Core.IApprovalOutcomeHandler? approvalOutcomes = null,
+    IApproverAbsence? absence = null) : IWorkflowService
 {
     private const string EntityType = "Workflow";
 
@@ -932,6 +933,42 @@ public sealed class WorkflowService(
         catch { return 1; }
     }
 
+    /// <summary>
+    /// An approver on approved leave today does not get the task: it goes to whoever covers for them
+    /// (HR setting: the substitute named on their leave, and/or the manager above; or nobody, and the
+    /// task waits). A seat with an active delegation is left alone, its delegate already sees its tasks.
+    /// The new approver is checked the same way, a few hops at most.
+    /// </summary>
+    private async Task<(long? PositionId, long? UserId)> CoverForAbsentAsync(
+        WorkflowInstance instance, long? positionId, long? userId, CancellationToken ct)
+    {
+        if (absence is null || userId is null) return (positionId, userId);
+        var requester = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
+            ? instance.InitiatedByUserId : null;
+        var now = DateTime.UtcNow;
+        var (pos, user) = (positionId, userId);
+        for (var hop = 0; hop < 5 && user is { } uid; hop++)
+        {
+            if (pos is { } p && await db.PositionDelegations.AnyAsync(d => d.FromPositionId == p && d.IsActive
+                    && d.StartDate <= now && d.EndDate >= now, ct))
+                break;
+            if (await absence.StandInAsync(uid, ct) is not { } standIn) break;
+            if (standIn.SubstituteUserId is { } sub && sub != uid && sub != requester)
+            {
+                user = sub;
+                break;
+            }
+            if (!standIn.GoUp || pos is not { } seat
+                || await SeatClimb.AboveAsync(db, seat, requester, ct) is not { Occupant: not null } above)
+                break;
+            (pos, user) = (above.Seat, above.Occupant);
+        }
+        if (user != userId)
+            await audit.WriteAsync("RoutedAroundAbsence", instance.EntityType, instance.EntityId,
+                "غياب المعتمد", newValues: $"user {userId} → {user}", ct: ct);
+        return (pos, user);
+    }
+
     private async Task OpenTaskForPositionAsync(WorkflowInstance instance, WorkflowStage stage, long positionId, CancellationToken ct)
     {
         var occupant = await db.Positions.Where(p => p.Id == positionId)
@@ -941,6 +978,7 @@ public sealed class WorkflowService(
 
     private async Task OpenTaskCoreAsync(WorkflowInstance instance, WorkflowStage stage, long? positionId, long? userId, CancellationToken ct)
     {
+        (positionId, userId) = await CoverForAbsentAsync(instance, positionId, userId, ct);
         var due = DateTime.UtcNow.AddHours(stage.ResponseHours);
         var task = new WorkflowTask
         {

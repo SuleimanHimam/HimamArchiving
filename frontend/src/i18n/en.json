@@ -1737,6 +1737,17 @@
       "weekend": "Weekend days",
       "defaultShift": "Default hours",
       "absenceType": "Leave type for absences",
+      "approverAbsence": "When the approver is on leave",
+      "approverAbsenceMode": {
+        "SubstituteThenUp": "The substitute on their leave, else the manager above",
+        "Up": "The manager above",
+        "Off": "Wait for them (escalation moves it when overdue)"
+      },
+      "approverAbsenceHint": {
+        "SubstituteThenUp": "Interim setting until the Authority sets the rule. Applies when a request reaches the approver, unless their seat has an active delegation.",
+        "Up": "Interim setting until the Authority sets the rule. The request goes to the seat above in the structure, skipping vacant seats.",
+        "Off": "Interim setting until the Authority sets the rule. The request stays with the approver until the stage deadline escalates it."
+      },
       "none": "Not set",
       "holidays": "Public holidays"
     },

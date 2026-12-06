@@ -21,11 +21,24 @@ public static class HrSettingKeys
     public const string DefaultShiftTypeId = "default_shift_type_id";
     /// <summary>Leave type id an attendance exception is deducted from when resolved as "deduct from leave".</summary>
     public const string AbsenceLeaveTypeId = "absence_leave_type_id";
+    /// <summary>Where an approval task goes when its approver is on approved leave: a <see cref="ApproverAbsenceMode"/> name.</summary>
+    public const string ApproverAbsence = "approver_absence";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId,
+        WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence,
     };
+}
+
+/// <summary>
+/// What happens to an approval task whose approver is on approved leave on the day it is opened.
+/// Interim setting until the Authority decides; <see cref="SubstituteThenUp"/> is the default.
+/// </summary>
+public enum ApproverAbsenceMode
+{
+    Off = 0,               // the task waits for the approver (escalation still moves it once overdue)
+    Up = 1,                // the manager above the approver
+    SubstituteThenUp = 2,  // the substitute named on the approver's leave, else the manager above
 }
 
 /// <summary>An official holiday: not a working day for leave counting and attendance.</summary>

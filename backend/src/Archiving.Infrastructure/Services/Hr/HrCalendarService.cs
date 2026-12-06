@@ -15,7 +15,7 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
     public async Task<HrSettingsDto> GetSettingsAsync(CancellationToken ct = default)
     {
         var s = await HrCommon.SettingsAsync(db, ct);
-        return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId);
+        return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId, s.ApproverAbsence.ToString());
     }
 
     public async Task<Result<HrSettingsDto>> SaveSettingsAsync(SaveHrSettingsRequest r, CancellationToken ct = default)
@@ -29,11 +29,19 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
             return Result<HrSettingsDto>.Fail("المناوبة الافتراضية غير موجودة أو غير مفعّلة");
         if (r.AbsenceLeaveTypeId is { } lt && !await db.LeaveTypes.AnyAsync(x => x.Id == lt && x.IsActive && x.Kind == LeaveKind.Leave, ct))
             return Result<HrSettingsDto>.Fail("نوع الإجازة المخصوم منه غير صالح");
+        ApproverAbsenceMode? absence = null;
+        if (r.ApproverAbsence is { } a)
+        {
+            if (!Enum.TryParse<ApproverAbsenceMode>(a, out var m) || !Enum.IsDefined(m) || int.TryParse(a, out _))
+                return Result<HrSettingsDto>.Fail("إعداد غياب المعتمد غير صالح");
+            absence = m;
+        }
 
         var before = await GetSettingsAsync(ct);
         await SetAsync(HrSettingKeys.WeekendDays, string.Join(',', weekend.Order()), ct);
         await SetAsync(HrSettingKeys.DefaultShiftTypeId, r.DefaultShiftTypeId?.ToString() ?? string.Empty, ct);
         await SetAsync(HrSettingKeys.AbsenceLeaveTypeId, r.AbsenceLeaveTypeId?.ToString() ?? string.Empty, ct);
+        if (absence is { } mode) await SetAsync(HrSettingKeys.ApproverAbsence, mode.ToString(), ct);
         await db.SaveChangesAsync(ct);
         var after = await GetSettingsAsync(ct);
         await audit.WriteAsync("Updated", "HrSettings", 0, "إعدادات الدوام", CoreGuards.Json(before), CoreGuards.Json(after), ct);
