@@ -43,17 +43,67 @@ public sealed class TrialHrPackTests
         Assert.Equal(10, await db.LeaveBalanceMovements.CountAsync()); // annual + casual for five people
     }
 
+    private static async Task<List<WorkflowStage>> LeavePathAsync(AppDbContext db)
+    {
+        var path = await db.WorkflowDefinitions.Include(d => d.Stages).SingleAsync(d => d.Name == TrialHrPack.LeaveWorkflowName);
+        return path.Stages.OrderBy(s => s.Order).ToList();
+    }
+
     [Fact]
-    public async Task Leave_types_go_through_direct_manager_then_the_head_of_HR()
+    public async Task Leave_types_go_through_the_direct_manager_then_the_general_director_in_order()
     {
         await using var db = NewDb();
         await TrialHrPack.SeedAsync(db);
 
-        var path = await db.WorkflowDefinitions.Include(d => d.Stages).SingleAsync(d => d.Name == TrialHrPack.LeaveWorkflowName);
-        var stages = path.Stages.OrderBy(s => s.Order).ToList();
-        Assert.Equal((StageAssigneeType.DirectManager, StageAssigneeType.Position), (stages[0].AssigneeType, stages[1].AssigneeType));
-        Assert.Equal(102, stages[1].AssigneePositionId);
-        Assert.True(await db.LeaveTypes.AllAsync(t => t.WorkflowDefinitionId == path.Id));
+        var stages = await LeavePathAsync(db);
+        Assert.Equal((DynamicAssignmentType.DepartmentHead, DynamicAssignmentType.GeneralDirector),
+            (stages[0].AssignmentType, stages[1].AssignmentType));
+        Assert.Equal((false, true), (stages[0].IsFinal, stages[1].IsFinal));
+        Assert.All(stages, s => Assert.Null(s.ParallelGroupId));
+        Assert.True(await db.LeaveTypes.AllAsync(t => t.WorkflowDefinitionId == stages[0].WorkflowDefinitionId));
+    }
+
+    /// <summary>The path seeded before the Authority answered: a static "direct manager" with no seat, then HR.</summary>
+    private static async Task SeedFirstVersionPathAsync(AppDbContext db, string secondName = "الموارد البشرية")
+    {
+        db.WorkflowDefinitions.Add(new WorkflowDefinition
+        {
+            Name = TrialHrPack.LeaveWorkflowName, TriggerModule = "HR",
+            Stages =
+            {
+                new WorkflowStage { Name = "المدير المباشر", Order = 1, AssigneeType = StageAssigneeType.DirectManager },
+                new WorkflowStage { Name = secondName, Order = 2, IsFinal = true, AssigneeType = StageAssigneeType.Position, AssigneePositionId = 102 },
+            },
+        });
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task A_path_seeded_before_the_answer_is_brought_to_the_new_shape_in_place()
+    {
+        await using var db = NewDb();
+        await SeedFirstVersionPathAsync(db);
+        var before = (await LeavePathAsync(db)).Select(s => s.Id).ToList();
+
+        await TrialHrPack.SeedAsync(db);
+
+        var stages = await LeavePathAsync(db);
+        Assert.Equal(before, stages.Select(s => s.Id).ToList());   // same rows: runs in flight keep their stages
+        Assert.Equal((DynamicAssignmentType.DepartmentHead, DynamicAssignmentType.GeneralDirector),
+            (stages[0].AssignmentType, stages[1].AssignmentType));
+        Assert.Null(stages[1].AssigneePositionId);
+    }
+
+    [Fact]
+    public async Task A_path_an_admin_already_changed_is_left_alone()
+    {
+        await using var db = NewDb();
+        await SeedFirstVersionPathAsync(db, secondName: "مدير الشؤون الإدارية");
+
+        await TrialHrPack.SeedAsync(db);
+
+        var stages = await LeavePathAsync(db);
+        Assert.Equal((DynamicAssignmentType.Static, 102L), (stages[1].AssignmentType, stages[1].AssigneePositionId!.Value));
     }
 
     [Fact]

@@ -146,30 +146,64 @@ public static class TrialHrPack
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Direct manager (from the structure), then the head of Human Resources.</summary>
+    private const string LeavePathDescription = "المدير المباشر ثم المدير العام للإدارة العامة التي يتبعها الموظف، بالتسلسل (رد الهيئة).";
+
+    /// <summary>
+    /// The Authority's answer: the direct manager approves, then the general director signs, in that
+    /// order. Both are worked out from the requester's place in the structure, so one path serves
+    /// every unit; with no general directorate above, the second signature is the head of the authority.
+    /// </summary>
     private static async Task<long?> LeaveWorkflowAsync(AppDbContext db, CancellationToken ct)
     {
-        var existing = await db.WorkflowDefinitions.Where(d => d.Name == LeaveWorkflowName).Select(d => (long?)d.Id).FirstOrDefaultAsync(ct);
-        if (existing is not null) return existing;
-        var hrSeat = await db.OrgUnits.Where(u => u.Code == "HR").Select(u => u.ManagerPositionId).FirstOrDefaultAsync(ct);
-        if (hrSeat is null) return null;   // the default departments are not seeded yet; next start picks it up
-
         const WorkflowActionType decide = WorkflowActionType.Approve | WorkflowActionType.Reject
             | WorkflowActionType.Return | WorkflowActionType.Comment;
+
+        var existing = await db.WorkflowDefinitions.Include(d => d.Stages).FirstOrDefaultAsync(d => d.Name == LeaveWorkflowName, ct);
+        if (existing is not null)
+        {
+            await UpgradeFirstLeavePathAsync(db, existing, ct);
+            return existing.Id;
+        }
+
         var d = new WorkflowDefinition
         {
             Name = LeaveWorkflowName,
-            Description = "تجريبي: المدير المباشر ثم مدير الموارد البشرية.",
+            Description = LeavePathDescription,
             TriggerModule = "HR",
             Stages =
             {
-                new WorkflowStage { Name = "المدير المباشر", Order = 1, AssigneeType = StageAssigneeType.DirectManager, AllowedActions = decide },
-                new WorkflowStage { Name = "الموارد البشرية", Order = 2, IsFinal = true, AssigneeType = StageAssigneeType.Position, AssigneePositionId = hrSeat, AllowedActions = decide },
+                new WorkflowStage { Name = "المدير المباشر", Order = 1, AssignmentType = DynamicAssignmentType.DepartmentHead, AllowedActions = decide },
+                new WorkflowStage { Name = "المدير العام", Order = 2, IsFinal = true, AssignmentType = DynamicAssignmentType.GeneralDirector, AllowedActions = decide },
             },
         };
         db.WorkflowDefinitions.Add(d);
         await db.SaveChangesAsync(ct);
         return d.Id;
+    }
+
+    /// <summary>
+    /// The first version of this path (seeded before the Authority answered) routed stage 1 to nobody
+    /// (a static "direct manager" with no seat) and ended at the head of HR. It is brought to the
+    /// current shape only while both stages are still exactly as seeded: an admin's edit is kept.
+    /// </summary>
+    private static async Task UpgradeFirstLeavePathAsync(AppDbContext db, WorkflowDefinition d, CancellationToken ct)
+    {
+        var stages = d.Stages.OrderBy(s => s.Order).ToList();
+        if (stages.Count != 2) return;
+        var (first, second) = (stages[0], stages[1]);
+        var asSeeded = first.AssigneeType == StageAssigneeType.DirectManager && first.AssignmentType == DynamicAssignmentType.Static
+            && first.EscalateToPositionId is null
+            && second.AssigneeType == StageAssigneeType.Position && second.AssignmentType == DynamicAssignmentType.Static
+            && second.Name == "الموارد البشرية";
+        if (!asSeeded) return;
+
+        first.AssigneeType = StageAssigneeType.Position;
+        first.AssignmentType = DynamicAssignmentType.DepartmentHead;
+        second.Name = "المدير العام";
+        second.AssignmentType = DynamicAssignmentType.GeneralDirector;
+        second.AssigneePositionId = null;
+        d.Description = LeavePathDescription;
+        await db.SaveChangesAsync(ct);
     }
 
     public sealed record LeaveTypes(long AnnualCivil, long AnnualContract, long Casual);

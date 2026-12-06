@@ -601,10 +601,12 @@ export default function WorkflowDesignerPage() {
                   onChange={(e) => patch(current.key, { assignmentType: Number(e.target.value) })}
                   hint={t((current.assignmentType ?? 0) === ASSIGNMENT_TYPE.DepartmentHead ? 'wfd.assignHint.deptHead'
                     : (current.assignmentType ?? 0) === ASSIGNMENT_TYPE.OrgHierarchy ? 'wfd.assignHint.hierarchy'
+                      : (current.assignmentType ?? 0) === ASSIGNMENT_TYPE.GeneralDirector ? 'wfd.assignHint.generalDirector'
                       : 'wfd.assignHint.static')}>
                   <option value={ASSIGNMENT_TYPE.Static}>محدَّد (وظيفة/إدارة/شخص)</option>
                   <option value={ASSIGNMENT_TYPE.DepartmentHead}>مدير إدارة مُقدّم الطلب</option>
                   <option value={ASSIGNMENT_TYPE.OrgHierarchy}>المستوى الأعلى في الهيكل</option>
+                  <option value={ASSIGNMENT_TYPE.GeneralDirector}>{t('wfd.assign.generalDirector')}</option>
                 </LabeledSelect>
 
                 {(current.assignmentType ?? 0) === ASSIGNMENT_TYPE.Static && (
