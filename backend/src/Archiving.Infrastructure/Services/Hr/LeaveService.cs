@@ -444,7 +444,8 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
                 cell.LeaveRequestId = l.Id;
             }
         }
-        if (employee.UserId is { } uid)
+        // The requester is told by the approval engine; the employee only when someone else filed it.
+        if (employee.UserId is { } uid && uid != request.RequesterUserId)
             HrCommon.Notify(db, uid, "اعتُمد طلبك", $"{l.LeaveType.Name} {l.Number}", "LeaveRequest", l.Id);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Approved", "LeaveRequest", l.Id, l.Number, newValues: $"{l.Quantity}", ct: ct);
@@ -463,7 +464,8 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
         l.DecisionNote = reason;
         l.DecidedAt = DateTime.UtcNow;
         var uid = await db.Employees.Where(e => e.Id == l.EmployeeId).Select(e => e.UserId).FirstOrDefaultAsync(ct);
-        if (uid is { } u) HrCommon.Notify(db, u, title, $"{l.LeaveType.Name}: {reason}", "LeaveRequest", l.Id);
+        if (uid is { } u && u != request.RequesterUserId)
+            HrCommon.Notify(db, u, title, $"{l.LeaveType.Name}: {reason}", "LeaveRequest", l.Id);
         await audit.WriteAsync(status.ToString(), "LeaveRequest", l.Id, l.LeaveType.Name, newValues: reason, ct: ct);
     }
 

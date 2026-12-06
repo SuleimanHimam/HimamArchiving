@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, CornerUpRight, Undo2, X } from 'lucide-react'
@@ -10,6 +11,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { UNREAD_COUNT_KEY } from '../../lib/useNotifications'
 import { PageHead } from '../hr/hrShared'
+import { focusParam } from '../../lib/notificationRoutes'
 import './approvals.css'
 
 type Decision = Extract<WfActionName, 'Approve' | 'RequestChanges' | 'Return' | 'Reject'>
@@ -23,6 +25,9 @@ export default function ApprovalsInboxPage() {
   const qc = useQueryClient()
   const [busy, setBusy] = useState<number | null>(null)
   const { data, isLoading, isError } = useQuery({ queryKey: ['approvals', 'inbox'], queryFn: approvalsApi.inbox })
+  // The request a notification pointed at (`?request=`): picked out and scrolled into view once.
+  const focusId = focusParam(useSearchParams()[0], 'request')
+  const scrollTo = useCallback((el: HTMLTableRowElement | null) => el?.scrollIntoView({ block: 'center' }), [])
 
   async function decide(item: ApprovalInboxItem, decision: Decision) {
     let note: string | null = null
@@ -74,7 +79,8 @@ export default function ApprovalsInboxPage() {
               {isError && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
               {data && data.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('approvals.empty')}</td></tr>}
               {data?.map((i) => (
-                <tr key={i.taskId} className={`reg-row${i.isOverdue ? ' is-overdue' : ''}`}>
+                <tr key={i.taskId} className={`reg-row${i.isOverdue ? ' is-overdue' : ''}${i.requestId === focusId ? ' is-focus' : ''}`}
+                  ref={i.requestId === focusId ? scrollTo : undefined}>
                   <td dir="ltr">{i.number}</td>
                   <td>{i.title}</td>
                   <td>{i.requesterName ?? '—'}</td>

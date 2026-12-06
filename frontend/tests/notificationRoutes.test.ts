@@ -1,0 +1,43 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { focusParam, notificationRoute } from "../src/lib/notificationRoutes.ts";
+
+const employee = () => false;
+const hrClerk = (p: string) => p === "HrLeave.View" || p === "HrShifts.View";
+
+test("a leave result sends an employee to self-service with the request picked out", () => {
+  assert.equal(notificationRoute({ entityType: "approval:hr.leave", entityId: 42 }, employee), "/app/me?leave=42");
+  assert.equal(notificationRoute({ entityType: "LeaveRequest", entityId: 42 }, employee), "/app/me?leave=42");
+});
+
+test("HR staff open a leave result on the leave screen", () => {
+  assert.equal(notificationRoute({ entityType: "approval:hr.leave", entityId: 42 }, hrClerk), "/app/hr-leave?leave=42");
+});
+
+test("an approval task opens the inbox on that request", () => {
+  assert.equal(notificationRoute({ entityType: "ApprovalRequest", entityId: 7 }, employee), "/app/approvals?request=7");
+});
+
+test("mail notifications open the mail itself, on routes that exist", () => {
+  assert.equal(notificationRoute({ entityType: "DiwanMail", entityId: 3 }, employee), "/app/diwan/3");
+  assert.equal(notificationRoute({ entityType: "InternalMail", entityId: 4 }, employee), "/app/internal/4");
+  assert.equal(notificationRoute({ entityType: "IncomingMail", entityId: 5 }, employee), "/app/diwan");
+});
+
+test("a shift roster goes to self-service for an employee without the shifts screen", () => {
+  assert.equal(notificationRoute({ entityType: "ShiftRoster", entityId: 1 }, employee), "/app/me");
+  assert.equal(notificationRoute({ entityType: "ShiftRoster", entityId: 1 }, hrClerk), "/app/hr-shifts");
+});
+
+test("no type, no record, or an unknown type points nowhere", () => {
+  assert.equal(notificationRoute({ entityType: null, entityId: 1 }, employee), null);
+  assert.equal(notificationRoute({ entityType: "Correspondence", entityId: 0 }, employee), null);
+  assert.equal(notificationRoute({ entityType: "Unknown", entityId: 1 }, employee), null);
+});
+
+test("focusParam reads only a positive whole number", () => {
+  assert.equal(focusParam(new URLSearchParams("leave=12"), "leave"), 12);
+  assert.equal(focusParam(new URLSearchParams("leave=abc"), "leave"), null);
+  assert.equal(focusParam(new URLSearchParams("leave=-3"), "leave"), null);
+  assert.equal(focusParam(new URLSearchParams(""), "leave"), null);
+});

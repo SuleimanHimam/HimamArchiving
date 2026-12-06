@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
@@ -10,6 +11,7 @@ import { thisMonth } from '../../lib/hrtUtils'
 import { BalanceTable, LeaveForm, LeaveTable } from './LeavePage'
 import { PayslipView } from './PayrollPage'
 import { day } from '../../lib/hrHooks'
+import { focusParam } from '../../lib/notificationRoutes'
 
 /** الخدمة الذاتية (image 03): my balances, my requests, my attendance, my payslips and entitlement balance. */
 export default function SelfServicePage() {
@@ -19,6 +21,7 @@ export default function SelfServicePage() {
   const [form, setForm] = useState<LeaveRequestDto | 'new' | null>(null)
   const [month, setMonth] = useState(thisMonth())
   const [openSlip, setOpenSlip] = useState<number | null>(null)
+  const focusId = focusParam(useSearchParams()[0], 'leave')
 
   const balances = useQuery({ queryKey: ['hr', 'me', 'balances', year], queryFn: () => hrTime.myBalances(year), retry: false })
   // The balances call answers 400 when the login has no employee record; everything else waits for it.
@@ -51,7 +54,7 @@ export default function SelfServicePage() {
 
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.self.requests')}</h3>
-        <LeaveTable rows={leaves.data} loading={leaves.isLoading} failed={leaves.isError} onEdit={(r) => setForm(r)} onChanged={refresh} />
+        <LeaveTable rows={leaves.data} loading={leaves.isLoading} failed={leaves.isError} focusId={focusId} onEdit={(r) => setForm(r)} onChanged={refresh} />
       </section>
 
       <section className="doc-card">

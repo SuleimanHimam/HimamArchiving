@@ -364,3 +364,14 @@ section[class*="detail"] {
 ::-webkit-scrollbar-thumb:hover {
     background: var(--text-faint);
 }
+/* The row a notification pointed at (?leave= / ?request=). */
+/* On the row, not its cells: the actions cell is a flex box and would leave a gap. */
+.reg-row.is-focus {
+    background: color-mix(in srgb, var(--m-primary) 12%, transparent);
+}
+.reg-row.is-focus > td:first-child {
+    box-shadow: inset -3px 0 0 var(--m-primary);
+}
+[dir="ltr"] .reg-row.is-focus > td:first-child {
+    box-shadow: inset 3px 0 0 var(--m-primary);
+}
