@@ -233,10 +233,12 @@ public sealed class ApprovalOutcomeHandler(
 
         // The engine already refuses a rejection or a return without a reason; this is the second gate.
         var reason = note?.Trim() ?? string.Empty;
+        string? resultNumber = null;
         switch (status)
         {
             case ApprovalRequestStatus.Approved:
                 await effect.OnApprovedAsync(request, ct);
+                resultNumber = await effect.ResultNumberAsync(request, ct);
                 break;
             case ApprovalRequestStatus.Rejected:
                 if (reason.Length == 0) throw new DomainException("سبب الرفض مطلوب");
@@ -248,7 +250,7 @@ public sealed class ApprovalOutcomeHandler(
                 break;
         }
 
-        await NotifyRequesterAsync(request, status, reason, ct);
+        await NotifyRequesterAsync(request, status, reason, resultNumber, ct);
     }
 
     public async Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(long approvalRequestId, CancellationToken ct)
@@ -266,8 +268,11 @@ public sealed class ApprovalOutcomeHandler(
     /// <summary>
     /// Tells the person who submitted the request how it ended (QA H02/H03: they had to go looking).
     /// Saved with the decision, in the same transaction. In-app only: the system has no e-mail channel yet.
+    /// An approval that produced its own number (a leave's HR-LV) is announced by that number, so the one
+    /// notification matches what the requester sees in their list; the request number stays in the body.
     /// </summary>
-    private async Task NotifyRequesterAsync(ApprovalRequest request, ApprovalRequestStatus status, string reason, CancellationToken ct)
+    private async Task NotifyRequesterAsync(ApprovalRequest request, ApprovalRequestStatus status, string reason,
+        string? resultNumber, CancellationToken ct)
     {
         if (request.RequesterUserId is not { } requester) return;
         var decider = currentUser?.UserId is { } me
@@ -277,6 +282,8 @@ public sealed class ApprovalOutcomeHandler(
 
         var (title, body) = status switch
         {
+            ApprovalRequestStatus.Approved when resultNumber is not null =>
+                ($"اعتُمد طلبك {resultNumber}", $"{request.Title}. اكتملت كل مستويات الاعتماد{by}. (الطلب {request.Number})"),
             ApprovalRequestStatus.Approved => ($"اعتُمد طلبك {request.Number}", $"{request.Title}. اكتملت كل مستويات الاعتماد{by}."),
             ApprovalRequestStatus.Rejected => ($"رُفض طلبك {request.Number}", $"{request.Title}. رُفض{by}. السبب: {reason}"),
             _ => ($"أُعيد طلبك {request.Number} للتعديل", $"{request.Title}. أُعيد{by}. السبب: {reason}"),

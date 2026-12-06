@@ -21,6 +21,11 @@ public interface IApprovalEffect
     /// Keys are prefixed with the module; values are invariant strings (enum names, ids, numbers).</summary>
     Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(ApprovalRequest request, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, string?>>(new Dictionary<string, string?>());
+
+    /// <summary>The number the approved result is known by (e.g. HR-LV-2026-00001), named in the
+    /// requester's notification in place of the request number. Called after <see cref="OnApprovedAsync"/>;
+    /// null keeps the request number.</summary>
+    Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
 public sealed record SubmitApprovalRequest(

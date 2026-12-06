@@ -303,8 +303,12 @@ function AccountLink({ file }: { file: EmployeeFileDto }) {
   const { confirm } = useConfirmDialog()
   const refresh = useRefresh(file.employee.id)
   const canLink = auth.hasPermission('Employees.Edit')
+  const qc = useQueryClient()
   const accounts = useAccounts(canLink)
   const e = file.employee
+  // One account, one employee: accounts held by someone else are shown but cannot be picked.
+  const linked = useQuery({ queryKey: ['hr', 'linkedAccounts'], queryFn: hrApi.linkedAccounts, enabled: canLink }).data ?? []
+  const takenBy = new Map(linked.filter((l) => l.employeeId !== e.id).map((l) => [l.userId, l.employeeName]))
   const [editing, setEditing] = useState(false)
   const [userId, setUserId] = useState<number | ''>(e.userId ?? '')
   const [busy, setBusy] = useState(false)
@@ -312,10 +316,14 @@ function AccountLink({ file }: { file: EmployeeFileDto }) {
   async function save(next: number | null) {
     setBusy(true)
     try {
-      await hrApi.linkAccount(e.id, next, e.rowVersion)
-      toast.success(t(next == null ? 'hr.account.unlinked' : 'hr.account.linked'))
+      const saved = await hrApi.linkAccount(e.id, next, e.rowVersion)
+      // Show the new account at once (QA leave note 1), not after the file refetch catches up.
+      qc.setQueryData<EmployeeFileDto>(['hr', 'file', e.id], (f) => f && ({
+        ...f, employee: { ...f.employee, userId: saved.userId, userName: saved.userName, rowVersion: saved.rowVersion },
+      }))
       setEditing(false)
-      await refresh()
+      toast.success(t(next == null ? 'hr.account.unlinked' : 'hr.account.linked'))
+      await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['hr', 'linkedAccounts'] })])
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
     finally { setBusy(false) }
   }
@@ -349,7 +357,15 @@ function AccountLink({ file }: { file: EmployeeFileDto }) {
     <span className="row-actions">
       <select aria-label={t('hr.account.label')} value={userId} onChange={(ev) => setUserId(ev.target.value ? Number(ev.target.value) : '')}>
         <option value="">{t('hr.account.pick')}</option>
-        {accounts.map((a) => <option key={a.id} value={a.id}>{a.fullName} · {a.email}</option>)}
+        {accounts.map((a) => {
+          const taken = takenBy.has(a.id)
+          const who = takenBy.get(a.id)
+          return (
+            <option key={a.id} value={a.id} disabled={taken}>
+              {a.fullName} · {a.email}{taken ? ` (${who ? t('hr.account.takenBy', { name: who }) : t('hr.account.takenOther')})` : ''}
+            </option>
+          )
+        })}
       </select>
       <button type="button" className="btn btn-primary btn-sm" disabled={busy || userId === ''} onClick={() => void save(Number(userId))}>
         {t('hr.common.save')}

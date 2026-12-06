@@ -14,7 +14,7 @@ import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/u
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField } from '../../components/ui/expandable-row'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
-import { ActionStatusPill, PageHead } from './hrShared'
+import { ActionStatusPill, ApprovalTrail, PageHead } from './hrShared'
 import { day, useLookups, useOrgUnits, useSites } from '../../lib/hrHooks'
 
 const PAGE_SIZE = 25
@@ -137,7 +137,7 @@ export default function PersonnelActionsPage() {
                         {a.beforeJson && <DetailField label={t('hr.actions.before')}><code dir="ltr">{a.beforeJson}</code></DetailField>}
                         {a.afterJson && <DetailField label={t('hr.actions.after')}><code dir="ltr">{a.afterJson}</code></DetailField>}
                       </DetailFields>
-                      {open && a.status !== 'Draft' && <ApprovalTrail actionId={a.id} />}
+                      {open && a.status !== 'Draft' && <ApprovalTrail queryKey={['hr', 'actions', a.id, 'progress']} load={() => hrApi.actionProgress(a.id)} />}
                     </ExpandedRow>
                   </Fragment>
                 )
@@ -154,41 +154,6 @@ export default function PersonnelActionsPage() {
         )}
       </section>
     </div>
-  )
-}
-
-/** Who holds the action's approval now, and who decided each level, when and why (QA H02/H03). */
-function ApprovalTrail({ actionId }: { actionId: number }) {
-  const { t } = useTranslation()
-  const { data, isLoading } = useQuery({
-    queryKey: ['hr', 'actions', actionId, 'progress'],
-    queryFn: () => hrApi.actionProgress(actionId),
-  })
-  if (isLoading) return <p className="muted">{t('hrProgress.loading')}</p>
-  if (!data || (data.status === 'NotSubmitted' && data.steps.length === 0)) return null
-  return (
-    <DetailFields>
-      {data.waitingStage && (
-        <DetailField label={t('hrProgress.waiting')} wide>
-          <strong>{data.waitingStage}</strong>
-          {data.waitingWith && <> · {data.waitingWith}</>}
-          {data.waitingSince && <span className="muted"> · {t('hrProgress.since', { date: day(data.waitingSince) })}</span>}
-        </DetailField>
-      )}
-      {data.steps.length > 0 && (
-        <DetailField label={t('hrProgress.title')} wide>
-          <ol style={{ margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '.35rem' }}>
-            {data.steps.map((s, i) => (
-              <li key={i}>
-                {s.stageName && <><strong>{s.stageName}</strong>: </>}{s.actorName ?? '—'} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
-                <span className="muted"> · {day(s.at)}</span>
-                {s.note && <div className="muted">{s.note}</div>}
-              </li>
-            ))}
-          </ol>
-        </DetailField>
-      )}
-    </DetailFields>
   )
 }
 

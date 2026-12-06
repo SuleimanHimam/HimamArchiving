@@ -237,8 +237,33 @@ public class HrPhase2Tests
 
         await ApproveAsync(db, created.Value.Id, requester: 5);
 
-        var told = await db.Notifications.Where(n => n.RecipientUserId == 5).ToListAsync();
-        Assert.Equal("approval:hr.leave", Assert.Single(told).EntityType);
+        var told = Assert.Single(await db.Notifications.Where(n => n.RecipientUserId == 5).ToListAsync());
+        Assert.Equal("approval:hr.leave", told.EntityType);
+        // Named by the leave's own number (QA leave note 6), with the request number kept in the body.
+        Assert.Equal("اعتُمد طلبك HR-LV-2026-00001", told.Title);
+        Assert.Contains($"REQ-{created.Value.Id}", told.Body);
+    }
+
+    [Fact]
+    public async Task A_pending_leave_shows_its_request_number_and_its_trail_only_to_its_owner_in_self_service()
+    {
+        var db = NewDb();
+        var mine = AddEmployee(db, "T-1", userId: 5);        // TestCurrentUser is user 5
+        var other = AddEmployee(db, "T-2", userId: 6);
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        var a = await svc.CreateAsync(new SaveLeaveRequest(mine.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+        var b = await svc.CreateAsync(new SaveLeaveRequest(other.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+        var request = new ApprovalRequest { Number = "REQ-2026-00077", RequestType = LeaveService.RequestType, SourceModule = "HR", SourceId = a.Value!.Id, Title = "t" };
+        db.ApprovalRequests.Add(request);
+        await db.SaveChangesAsync();
+        (await db.LeaveRequests.SingleAsync(l => l.Id == a.Value.Id)).ApprovalRequestId = request.Id;
+        await db.SaveChangesAsync();
+
+        Assert.Equal("REQ-2026-00077", (await svc.MineAsync()).Single().RequestNumber);
+        Assert.True((await svc.ProgressAsync(a.Value.Id, mineOnly: true)).Succeeded);
+        Assert.False((await svc.ProgressAsync(b.Value!.Id, mineOnly: true)).Succeeded);   // a colleague's: not through self-service
+        Assert.True((await svc.ProgressAsync(b.Value.Id, mineOnly: false)).Succeeded);   // HR scope reaches it
     }
 
     [Fact]

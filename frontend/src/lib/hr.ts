@@ -130,6 +130,8 @@ export const hrApi = {
   /** Links (or with null unlinks) the login account the employee signs in with (Employees.Edit; audited). */
   linkAccount: (id: number, userId: number | null, rowVersion: string) =>
     d(api.put<EmployeeDto>(`/core/employees/${id}/account`, { userId, rowVersion })),
+  /** Accounts already held by an employee; employeeName is null when that employee is outside the caller's scope. */
+  linkedAccounts: () => d(api.get<{ userId: number; employeeId: number; employeeName: string | null }[]>('/core/employees/linked-accounts')),
   sites: () => d(api.get<SiteDto[]>('/core/sites')),
 
   // reference lists
