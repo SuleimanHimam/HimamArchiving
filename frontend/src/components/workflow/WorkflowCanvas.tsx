@@ -10,6 +10,7 @@ import {
   ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuCheckboxItem,
 } from '../ui/context-menu'
 import { ASSIGNEE_TYPE, ASSIGNMENT_TYPE, STAGE_TYPE } from '../../lib/workflow'
+import i18n from '../../i18n'
 
 /* ─────────────────────────────────────────────────────────────────────────────
    The route drawn as a graph.
@@ -538,6 +539,7 @@ export default function WorkflowCanvas({
 function assigneeHint(s: CanvasStage): string {
   if ((s.assignmentType ?? 0) === ASSIGNMENT_TYPE.DepartmentHead) return 'مدير إدارة مُقدّم الطلب'
   if ((s.assignmentType ?? 0) === ASSIGNMENT_TYPE.OrgHierarchy) return 'المستوى الأعلى'
+  if ((s.assignmentType ?? 0) === ASSIGNMENT_TYPE.GeneralDirector) return i18n.t('wfd.assign.generalDirector')
   switch (s.assigneeType) {
     case ASSIGNEE_TYPE.OrgUnit: return 'إدارة'
     case ASSIGNEE_TYPE.User: return 'شخص محدَّد'

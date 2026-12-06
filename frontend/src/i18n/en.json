@@ -1342,10 +1342,14 @@
     "quorumHint": "Out of {{size}} stages in this group. Leave empty to require all.",
     "rejectHint": "Applies when the approver presses Reject. \"Return to previous stage\" is a separate button, shown if ticked below.",
     "firstStageReject": "First stage: there is no previous stage, so a rejection stops the route and informs the requester.",
+    "assign": {
+      "generalDirector": "General director of the requester's directorate"
+    },
     "assignHint": {
       "static": "Specified: the seat, unit or person you pick here.",
       "deptHead": "Worked out on submit: the manager of the requester's own unit, so one route serves every unit.",
-      "hierarchy": "Worked out on submit: the manager of the unit above the requester's unit."
+      "hierarchy": "Worked out on submit: the manager of the unit above the requester's unit.",
+      "generalDirector": "Worked out on submit: the head of the general directorate the requester belongs to, or the head of the authority when there is none. If that person approved the previous stage, their approval is recorded once."
     },
     "cond": {
       "field": "Field",

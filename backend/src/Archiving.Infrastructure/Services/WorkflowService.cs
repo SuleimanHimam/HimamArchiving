@@ -847,6 +847,10 @@ public sealed class WorkflowService(
             for (var i = 0; i < levels && start is { } c; i++)
                 start = await db.OrgUnits.Where(u => u.Id == c).Select(u => u.ParentId).FirstOrDefaultAsync(ct);
         }
+        else if (stage.AssignmentType == DynamicAssignmentType.GeneralDirector)
+        {
+            start = start is { } u ? await GeneralDirectorateOfAsync(u, ct) : null;
+        }
         else if (stage.AssignmentType is not (DynamicAssignmentType.DepartmentHead or DynamicAssignmentType.DocumentOwnerDepartment))
         {
             start = null;
@@ -885,6 +889,26 @@ public sealed class WorkflowService(
             cur = unit.ParentId;
         }
         return first;
+    }
+
+    /// <summary>
+    /// The general directorate (إدارة عامة) <paramref name="unitId"/> sits in — itself or its nearest such
+    /// ancestor. Units outside every general directorate (the head's office, advisors, units reporting to
+    /// the head) fall to the top of the structure, so their requests end with the head of the authority.
+    /// </summary>
+    private async Task<long?> GeneralDirectorateOfAsync(long unitId, CancellationToken ct)
+    {
+        long? top = null;
+        var seen = new HashSet<long>();
+        for (long? cur = unitId; cur is { } id && seen.Add(id);)
+        {
+            var unit = await db.OrgUnits.Where(u => u.Id == id).Select(u => new { u.ParentId, u.Type }).FirstOrDefaultAsync(ct);
+            if (unit is null) break;
+            if (unit.Type == OrgUnitType.GeneralDirectorate) return id;
+            top = id;
+            cur = unit.ParentId;
+        }
+        return top;
     }
 
     private async Task<long?> OriginatorOrgUnitAsync(WorkflowInstance instance, CancellationToken ct)
@@ -988,7 +1012,42 @@ public sealed class WorkflowService(
         var nextIndex = NextOpenableIndex(orderedStages, currentIndex, context);
         if (nextIndex < 0) { CompleteInstance(instance, eventDocumentId); return; }
 
-        await OpenStageOrGroupAsync(instance, orderedStages, orderedStages[nextIndex], ct);
+        var next = orderedStages[nextIndex];
+        if (await ApprovedAgainBySameAsync(instance, next, completedTask, ct) is { } carried)
+        {
+            await AdvanceAfterApprovalAsync(instance, orderedStages, carried, eventDocumentId, ct);
+            return;
+        }
+        await OpenStageOrGroupAsync(instance, orderedStages, next, ct);
+    }
+
+    /// <summary>
+    /// A general-director stage that lands on the person who just approved the step before (a department
+    /// reporting straight to its general director) is not asked twice: it is recorded as approved by them
+    /// and the run moves on. Returns that recorded task, or null when the stage opens normally.
+    /// </summary>
+    private async Task<WorkflowTask?> ApprovedAgainBySameAsync(
+        WorkflowInstance instance, WorkflowStage next, WorkflowTask completedTask, CancellationToken ct)
+    {
+        if (next.ParallelGroupId is not null || next.AssignmentType != DynamicAssignmentType.GeneralDirector
+            || completedTask.CompletedByUserId is not { } approver)
+            return null;
+        var (positionId, userId) = await ResolveDynamicAssigneeAsync(instance, next, ct);
+        if (userId != approver) return null;
+
+        var now = DateTime.UtcNow;
+        var task = new WorkflowTask
+        {
+            WorkflowInstanceId = instance.Id, StageId = next.Id, Stage = next,
+            AssignedToPositionId = positionId, AssignedToUserId = approver,
+            Status = WorkflowTaskStatus.Completed, ActionTaken = WorkflowActionType.Approve,
+            Note = "(اعتُمدت تلقائياً — المعتمد نفسه في المرحلة السابقة)",
+            DueAt = now, CompletedAt = now, CompletedByUserId = approver,
+        };
+        db.WorkflowTasks.Add(task);
+        instance.CurrentStageId = next.Id;
+        instance.CurrentAssigneePositionId = positionId;
+        return task;
     }
 
     /// <summary>The step before <paramref name="stage"/>'s step that this run passed through, or null

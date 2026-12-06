@@ -65,7 +65,7 @@ public static class WorkflowDefinitionRules
     {
         // Resolved at run time from the requester's place in the structure.
         DynamicAssignmentType.DepartmentHead or DynamicAssignmentType.OrgHierarchy
-            or DynamicAssignmentType.DocumentOwnerDepartment => true,
+            or DynamicAssignmentType.DocumentOwnerDepartment or DynamicAssignmentType.GeneralDirector => true,
         _ => s.AssigneeType switch
         {
             StageAssigneeType.Position => s.AssigneePositionId is > 0,

@@ -142,7 +142,7 @@ export interface WorkflowDefinitionDto {
 export const ASSIGNEE_TYPE = { Position: 0, OrgUnit: 1, Role: 2, User: 3, DirectManager: 4 } as const
 export const STAGE_TYPE = { Sequential: 0, Parallel: 1, Conditional: 2 } as const
 export const ASSIGNMENT_TYPE = {
-  Static: 0, OrgHierarchy: 1, DocumentOwnerDepartment: 2, DepartmentHead: 3,
+  Static: 0, OrgHierarchy: 1, DocumentOwnerDepartment: 2, DepartmentHead: 3, GeneralDirector: 4,
 } as const
 export const REJECT_BEHAVIOR = { StopAndReturnToRequester: 0, ReturnToPreviousStage: 1 } as const
 export const RETURN_RESUME = { ResumeAtSameStage: 0, RestartFromStart: 1 } as const

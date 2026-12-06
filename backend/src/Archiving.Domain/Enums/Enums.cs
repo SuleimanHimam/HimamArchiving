@@ -394,7 +394,8 @@ public enum DynamicAssignmentType
     Static = 0,                   // fixed position (existing behavior)
     OrgHierarchy = 1,             // the Nth-level supervisor of the originator
     DocumentOwnerDepartment = 2,  // a role within the document creator's department
-    DepartmentHead = 3            // the head of a specified or the originator's department
+    DepartmentHead = 3,           // the head of a specified or the originator's department
+    GeneralDirector = 4           // the head of the originator's general directorate (إدارة عامة); the top of the structure when none is above
 }
 
 public enum MfaMethod
