@@ -6,7 +6,13 @@ import type { EmployeeCategory, EmployeeDto, Paged } from './hr'
 const d = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data)
 
 // ---- calendar ----
-export interface HrSettingsDto { weekendDays: string; defaultShiftTypeId: number | null; absenceLeaveTypeId: number | null }
+export type ApproverAbsenceMode = 'Off' | 'Up' | 'SubstituteThenUp'
+export const APPROVER_ABSENCE_MODES: ApproverAbsenceMode[] = ['SubstituteThenUp', 'Up', 'Off']
+export interface HrSettingsDto {
+  weekendDays: string; defaultShiftTypeId: number | null; absenceLeaveTypeId: number | null
+  /** Interim setting until the Authority decides: who gets an approval task while its approver is on leave. */
+  approverAbsence: ApproverAbsenceMode
+}
 export interface HolidayDto { id: number; date: string; name: string; rowVersion: string }
 
 // ---- leave ----

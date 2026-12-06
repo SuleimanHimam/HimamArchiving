@@ -115,6 +115,7 @@ public static class DependencyInjection
         // generated step mail must not go back through it.
         services.AddScoped<IWorkflowMailRouter, Services.WorkflowMailRouter>();
         services.AddScoped<IWorkflowService, Services.WorkflowService>();
+        services.AddScoped<IApproverAbsence, Services.Hr.ApproverAbsenceService>();
         services.AddScoped<INotificationService, Services.NotificationService>();
         services.AddScoped<IPhysicalArchiveService, Services.PhysicalArchiveService>();
         services.AddScoped<IArchiveTreeService, Services.ArchiveTreeService>();

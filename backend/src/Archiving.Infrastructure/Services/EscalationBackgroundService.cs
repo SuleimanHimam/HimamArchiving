@@ -246,25 +246,9 @@ public sealed class EscalationBackgroundService(
     internal static async Task<long?> ManagerOfAssigneeAsync(AppDbContext db, WorkflowTask task, CancellationToken ct)
     {
         if (task.AssignedToPositionId is not { } assignedPos) return null;
-        var unitId = await db.Positions.Where(p => p.Id == assignedPos).Select(p => (long?)p.OrgUnitId).FirstOrDefaultAsync(ct);
         var skipUser = task.WorkflowInstance?.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
             ? task.WorkflowInstance.InitiatedByUserId : null;
-
-        long? first = null;
-        var seen = new HashSet<long>();
-        for (var cur = unitId; cur is { } id && seen.Add(id);)
-        {
-            var unit = await db.OrgUnits.Where(u => u.Id == id).Select(u => new { u.ParentId, u.ManagerPositionId }).FirstOrDefaultAsync(ct);
-            if (unit is null) break;
-            if (unit.ManagerPositionId is { } seat && seat != assignedPos)
-            {
-                first ??= seat;
-                var occupant = await OccupantAsync(db, seat, ct);
-                if (occupant is not null && occupant != skipUser) return seat;
-            }
-            cur = unit.ParentId;
-        }
-        return first;
+        return (await SeatClimb.AboveAsync(db, assignedPos, skipUser, ct))?.Seat;
     }
 
     private static Task<long?> OccupantAsync(AppDbContext db, long positionId, CancellationToken ct) =>

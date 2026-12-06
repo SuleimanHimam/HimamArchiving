@@ -7,8 +7,8 @@ namespace Archiving.Application.Features.Hr;
 
 // ---- Settings & calendar ----
 
-public sealed record HrSettingsDto(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId);
-public sealed record SaveHrSettingsRequest(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId);
+public sealed record HrSettingsDto(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string ApproverAbsence = "SubstituteThenUp");
+public sealed record SaveHrSettingsRequest(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string? ApproverAbsence = null);
 
 public sealed record HolidayDto(long Id, DateOnly Date, string Name, string RowVersion);
 public sealed record SaveHolidayRequest(DateOnly Date, string Name, string? RowVersion = null);

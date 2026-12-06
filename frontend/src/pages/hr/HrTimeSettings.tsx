@@ -5,7 +5,7 @@ import { Pencil, Trash2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { workflow } from '../../lib/workflow'
-import { hrTime, LEAVE_KINDS, type LeaveTypeDto, type SaveLeaveType } from '../../lib/hrTime'
+import { APPROVER_ABSENCE_MODES, hrTime, LEAVE_KINDS, type ApproverAbsenceMode, type LeaveTypeDto, type SaveLeaveType } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
@@ -115,16 +115,19 @@ export function WorkCalendarSettings() {
   const [weekend, setWeekend] = useState<string[] | null>(null)
   const [defaultShift, setDefaultShift] = useState<number | null | undefined>(undefined)
   const [absenceType, setAbsenceType] = useState<number | null | undefined>(undefined)
+  const [approverAbsence, setApproverAbsence] = useState<ApproverAbsenceMode | undefined>(undefined)
   // Edits win; until the user touches a field it shows what the server holds.
   const weekendNow = weekend ?? (loaded?.weekendDays ? loaded.weekendDays.split(',') : [])
   const defaultShiftNow = defaultShift === undefined ? loaded?.defaultShiftTypeId ?? null : defaultShift
   const absenceTypeNow = absenceType === undefined ? loaded?.absenceLeaveTypeId ?? null : absenceType
+  const approverAbsenceNow = approverAbsence ?? loaded?.approverAbsence ?? 'SubstituteThenUp'
   const [h, setH] = useState({ date: '', name: '' })
 
   async function saveSettings(e: FormEvent) {
     e.preventDefault()
     try {
-      await hrTime.saveSettings({ weekendDays: weekendNow.join(','), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow })
+      await hrTime.saveSettings({ weekendDays: weekendNow.join(','), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
+        approverAbsence: approverAbsenceNow })
       toast.success(t('hr.common.saved'))
       await qc.invalidateQueries({ queryKey: ['hr', 'calendarSettings'] })
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -163,6 +166,11 @@ export function WorkCalendarSettings() {
         <LabeledSelect label={t('hrt.cal.absenceType')} value={absenceTypeNow ?? ''} onChange={(e) => setAbsenceType(e.target.value ? Number(e.target.value) : null)}>
           <option value="">{t('hrt.cal.none')}</option>
           {leaveTypes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </LabeledSelect>
+        <LabeledSelect label={t('hrt.cal.approverAbsence')} value={approverAbsenceNow} searchable={false}
+          hint={t(`hrt.cal.approverAbsenceHint.${approverAbsenceNow}`)}
+          onChange={(e) => setApproverAbsence(e.target.value as ApproverAbsenceMode)}>
+          {APPROVER_ABSENCE_MODES.map((m) => <option key={m} value={m}>{t(`hrt.cal.approverAbsenceMode.${m}`)}</option>)}
         </LabeledSelect>
         {canEdit && <div className="form-actions"><button className="btn btn-primary">{t('hr.common.save')}</button></div>}
       </form>
