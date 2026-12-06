@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/ta
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField } from '../../components/ui/expandable-row'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
-import { PageHead } from './hrShared'
+import { ApprovalTrail, PageHead } from './hrShared'
 import { EmployeeSelect } from './hrtShared'
 import { todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
@@ -89,8 +89,10 @@ function LeaveRequests() {
   )
 }
 
-export function LeaveTable({ rows, loading, failed, showEmployee, focusId, onEdit, onChanged }: {
+export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId, onEdit, onChanged }: {
   rows: LeaveRequestDto[] | undefined; loading: boolean; failed: boolean; showEmployee?: boolean
+  /** Self-service: the approval trail comes from the caller's own-requests endpoint. */
+  mine?: boolean
   /** The request a notification pointed at (`?leave=`): picked out and scrolled into view. */
   focusId?: number | null
   onEdit?: (r: LeaveRequestDto) => void; onChanged: () => Promise<unknown>
@@ -133,7 +135,11 @@ export function LeaveTable({ rows, loading, failed, showEmployee, focusId, onEdi
               <Fragment key={r.id}>
                 <tr className={r.id === focusId ? 'reg-row is-focus' : 'reg-row'} ref={r.id === focusId ? scrollTo : undefined}>
                   <ExpandCell expanded={isExpanded(r.id)} onToggle={() => toggle(r.id)} />
-                  <td dir="ltr">{r.number ?? '—'}</td>
+                  <td dir="ltr">
+                    {r.number ?? (r.requestNumber
+                      ? <span className="muted" title={t('hrt.leave.requestNumberHint')}>{r.requestNumber}</span>
+                      : '—')}
+                  </td>
                   <td>{r.leaveTypeName}</td>
                   {showEmployee && <td>{r.employeeName}</td>}
                   <td dir="ltr">{r.fromDate === r.toDate ? day(r.fromDate) : `${day(r.fromDate)} → ${day(r.toDate)}`}{r.fromTime ? ` ${r.fromTime}–${r.toTime}` : ''}</td>
@@ -160,6 +166,9 @@ export function LeaveTable({ rows, loading, failed, showEmployee, focusId, onEdi
                     {r.substituteName && <DetailField label={t('hrt.leave.substitute')}>{r.substituteName}</DetailField>}
                     {r.decisionNote && <DetailField label={t('hrt.leave.decisionNote')} wide>{r.decisionNote}</DetailField>}
                   </DetailFields>
+                  {isExpanded(r.id) && r.approvalRequestId != null && (
+                    <ApprovalTrail queryKey={['hr', 'leaveProgress', r.id, r.status]} load={() => hrTime.leaveProgress(r.id, !!mine)} />
+                  )}
                 </ExpandedRow>
               </Fragment>
             )
@@ -283,7 +292,12 @@ function Balances({ canEdit }: { canEdit: boolean }) {
   const balances = useQuery({ queryKey: ['hr', 'leaveBalances', employeeId, year], queryFn: () => hrTime.balances(employeeId!, year), enabled: !!employeeId })
   const moves = useQuery({ queryKey: ['hr', 'leaveMoves', employeeId, year], queryFn: () => hrTime.movements(employeeId!, year), enabled: !!employeeId })
   const [adj, setAdj] = useState({ leaveTypeId: 0, quantity: '', kind: 'Adjustment' as 'Opening' | 'Adjustment', note: '' })
-  const refresh = () => qc.invalidateQueries({ queryKey: ['hr'] })
+  // Mark every HR list stale, then wait for both tables on screen: the movements must never lag the
+  // balance above them (QA leave note 4). Refetching while disabled (no employee) is skipped.
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ['hr'], refetchType: 'none' })
+    if (employeeId) await Promise.all([balances.refetch(), moves.refetch()])
+  }
 
   async function grant() {
     if (!await confirm({ message: t('hrt.leave.confirmGrant', { year }) })) return

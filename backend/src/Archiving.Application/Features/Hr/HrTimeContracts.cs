@@ -39,7 +39,8 @@ public sealed record SaveLeaveTypeRequest(string Code, string Name, string Kind,
 public sealed record LeaveRequestDto(long Id, string? Number, long EmployeeId, string? EmployeeName, long LeaveTypeId,
     string LeaveTypeName, string Kind, string Unit, DateOnly FromDate, DateOnly ToDate, string? FromTime, string? ToTime,
     decimal Quantity, long? SubstituteEmployeeId, string? SubstituteName, string Reason, string Status,
-    long? ApprovalRequestId, DateTime? DecidedAt, string? DecisionNote, DateTime CreatedAt, string RowVersion);
+    long? ApprovalRequestId, DateTime? DecidedAt, string? DecisionNote, DateTime CreatedAt, string RowVersion,
+    string? RequestNumber = null);
 
 /// <summary>EmployeeId null = the caller's own employee record (self-service).</summary>
 public sealed record SaveLeaveRequest(long? EmployeeId, long LeaveTypeId, DateOnly FromDate, DateOnly ToDate,
@@ -77,6 +78,9 @@ public interface ILeaveService
     Task<Result<LeaveRequestDto>> UpdateAsync(long id, SaveLeaveRequest request, CancellationToken ct = default);
     Task<Result<LeaveRequestDto>> SubmitAsync(long id, CancellationToken ct = default);
     Task<Result<LeaveRequestDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Who holds the request now and who decided each level. <paramref name="mineOnly"/> limits
+    /// it to the caller's own requests (self-service); otherwise the HR scope applies.</summary>
+    Task<Result<ApprovalProgressDto>> ProgressAsync(long id, bool mineOnly, CancellationToken ct = default);
 
     /// <summary>EmployeeId null = the caller's own balances.</summary>
     Task<Result<IReadOnlyList<LeaveBalanceDto>>> BalancesAsync(long? employeeId, int year, CancellationToken ct = default);

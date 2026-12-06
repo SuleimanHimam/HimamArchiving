@@ -54,7 +54,7 @@ export default function SelfServicePage() {
 
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.self.requests')}</h3>
-        <LeaveTable rows={leaves.data} loading={leaves.isLoading} failed={leaves.isError} focusId={focusId} onEdit={(r) => setForm(r)} onChanged={refresh} />
+        <LeaveTable rows={leaves.data} loading={leaves.isLoading} failed={leaves.isError} mine focusId={focusId} onEdit={(r) => setForm(r)} onChanged={refresh} />
       </section>
 
       <section className="doc-card">

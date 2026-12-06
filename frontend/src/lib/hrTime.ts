@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { EmployeeCategory, EmployeeDto, Paged } from './hr'
+import type { ApprovalProgress, EmployeeCategory, EmployeeDto, Paged } from './hr'
 
 /* HR phases 2–3 client: calendar, leave, shifts, attendance, payroll. Enum values travel as names. */
 
@@ -33,6 +33,8 @@ export interface LeaveRequestDto {
   kind: LeaveKind; unit: 'Days' | 'Hours'; fromDate: string; toDate: string; fromTime: string | null; toTime: string | null
   quantity: number; substituteEmployeeId: number | null; substituteName: string | null; reason: string; status: LeaveStatus
   approvalRequestId: number | null; decidedAt: string | null; decisionNote: string | null; createdAt: string; rowVersion: string
+  /** REQ number: names a submitted request until approval gives it its HR-LV number. */
+  requestNumber: string | null
 }
 export interface SaveLeave {
   employeeId: number | null; leaveTypeId: number; fromDate: string; toDate: string; fromTime: string | null; toTime: string | null
@@ -142,6 +144,8 @@ export const hrTime = {
   cancelLeave: (id: number) => d(api.post<LeaveRequestDto>(`/hr/leave/${id}/cancel`)),
   myBalances: (year: number) => d(api.get<LeaveBalanceDto[]>('/hr/leave/balances/mine', { params: { year } })),
   balances: (employeeId: number, year: number) => d(api.get<LeaveBalanceDto[]>(`/hr/leave/balances/${employeeId}`, { params: { year } })),
+  /** Approval trail: `mine` through self-service (own requests only), otherwise the HR scope. */
+  leaveProgress: (id: number, mine: boolean) => d(api.get<ApprovalProgress>(mine ? `/hr/leave/mine/${id}/progress` : `/hr/leave/${id}/progress`)),
   movements: (employeeId: number, year: number) => d(api.get<LeaveMovementDto[]>(`/hr/leave/movements/${employeeId}`, { params: { year } })),
   adjust: (b: { employeeId: number; leaveTypeId: number; year: number; quantity: number; kind: 'Opening' | 'Adjustment'; note: string }) =>
     d(api.post<LeaveMovementDto>('/hr/leave/adjustments', b)),

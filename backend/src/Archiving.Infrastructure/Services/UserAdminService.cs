@@ -139,6 +139,8 @@ public sealed class UserAdminService(
         var email = r.Email.Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(r.FullName)) return Result<AdminUserListItem>.Fail("الاسم مطلوب");
         if (string.IsNullOrWhiteSpace(email)) return Result<AdminUserListItem>.Fail("البريد الإلكتروني مطلوب");
+        // Arabic wording addressed to the user, and gender-bound leave types, both need it.
+        if (r.Gender is not (Gender.Male or Gender.Female)) return Result<AdminUserListItem>.Fail("الجنس مطلوب");
         if (!PasswordPolicy.IsStrong(r.Password, out var pwError))
             return Result<AdminUserListItem>.Fail(pwError!);
         if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct))

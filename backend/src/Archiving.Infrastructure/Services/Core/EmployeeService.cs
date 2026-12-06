@@ -128,6 +128,15 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
     }
 
+    public async Task<IReadOnlyList<LinkedAccountDto>> LinkedAccountsAsync(CancellationToken ct = default)
+    {
+        // Soft-deleted rows count, as in AccountProblemAsync: they still hold the account.
+        var links = await db.Employees.IgnoreQueryFilters().AsNoTracking().Where(e => e.UserId != null)
+            .Select(e => new { e.Id, UserId = e.UserId!.Value, e.FullName }).ToListAsync(ct);
+        var visible = (await (await ScopedAsync(ct)).Where(e => e.UserId != null).Select(e => e.Id).ToListAsync(ct)).ToHashSet();
+        return links.Select(l => new LinkedAccountDto(l.UserId, l.Id, visible.Contains(l.Id) ? l.FullName : null)).ToList();
+    }
+
     /// <summary>An account links to one employee at most, and only an active one can be linked.
     /// Soft-deleted employees count: their row still holds the link, and the index is unique.</summary>
     private async Task<string?> AccountProblemAsync(long userId, long? employeeId, CancellationToken ct)

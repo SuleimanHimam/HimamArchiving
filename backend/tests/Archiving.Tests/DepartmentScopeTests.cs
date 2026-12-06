@@ -359,6 +359,16 @@ public class DepartmentScopeTests
     }
 
     [Fact]
+    public async Task A_user_cannot_be_created_without_a_gender()
+    {
+        var db = NewDb();
+        var created = await Users(db, Admin).CreateUserAsync(NewUser("nog@x", DeptA) with { Gender = Gender.NotSpecified });
+        Assert.False(created.Succeeded);
+        Assert.Equal("الجنس مطلوب", created.Error);
+        Assert.False(await db.Users.AnyAsync(u => u.Email == "nog@x"));
+    }
+
+    [Fact]
     public async Task A_head_cannot_grant_the_administrator_role_or_staff_another_department()
     {
         var db = NewDb();
@@ -380,7 +390,7 @@ public class DepartmentScopeTests
     private static CreateUserRequest NewUser(string email, long? orgUnitId) => new(
         FullName: "موظف جديد", Email: email, Password: "Zq7!vBn2026x",
         FirstName: null, SecondName: null, ThirdName: null, FamilyName: null,
-        Gender: Gender.NotSpecified, NationalId: null, JobTitle: null,
+        Gender: Gender.Male, NationalId: null, JobTitle: null,
         Clearance: ConfidentialityLevel.Internal, OrgUnitId: orgUnitId, RoleIds: []);
 
     // ── Print designs ────────────────────────────────────────────────────────
