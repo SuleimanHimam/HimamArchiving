@@ -17,6 +17,7 @@ using Archiving.Infrastructure.Services.Supply;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using DocumentStatus = Archiving.Domain.Supply.DocumentStatus;
 using DocumentType = Archiving.Domain.Supply.DocumentType;
 
 namespace Archiving.Tests;
@@ -397,7 +398,72 @@ public partial class SupplyTests
         Assert.Equal((IssueRequestStatus.Submitted, true, 4m), (r.Status, r.ForDepartment, r.Lines.Single().Quantity));
     }
 
+    /// <summary>Records what is submitted for approval.</summary>
+    private sealed class RecordingApprovals : IApprovalService
+    {
+        private readonly StubApprovals _stub = new();
+        public List<SubmitApprovalRequest> Submitted { get; } = [];
+        public Task<Result<ApprovalRequestDto>> SubmitAsync(SubmitApprovalRequest r, CancellationToken ct = default) { Submitted.Add(r); return _stub.SubmitAsync(r, ct); }
+        public Task<IReadOnlyList<ApprovalRequestDto>> ListMineAsync(CancellationToken ct = default) => _stub.ListMineAsync(ct);
+        public Task<IReadOnlyList<ApprovalInboxItem>> InboxAsync(CancellationToken ct = default) => _stub.InboxAsync(ct);
+        public Task<ApprovalProgressDto?> ProgressAsync(long id, CancellationToken ct = default) => _stub.ProgressAsync(id, ct);
+        public Task<Result<ApprovalRequestDto>> ResubmitAsync(long id, CancellationToken ct = default) => _stub.ResubmitAsync(id, ct);
+        public Task<Result<bool>> WithdrawAsync(long id, string reason, CancellationToken ct = default) => _stub.WithdrawAsync(id, reason, ct);
+    }
+
+    [Theory]
+    [InlineData(true)]    // placed by a personnel action: the seat is on the employee
+    [InlineData(false)]   // seated by hand on the departments screen: only the seat knows
+    public async Task Monthly_quota_is_the_departments_request_not_the_one_who_pressed_the_button(bool byAction)
+    {
+        var f = NewDb();
+        f.Db.Positions.Add(new Position { Id = 500, Title = "رئيس", OrgUnitId = Unit, CurrentOccupantUserId = 6 });
+        f.Db.OrgUnits.Find(Unit)!.ManagerPositionId = 500;
+        if (byAction) f.Staff.PositionId = 500;
+        f.Db.MonthlyQuotas.Add(new MonthlyQuota { OrgUnitId = Unit, ItemId = f.Paper.Id, WarehouseId = W1, Quantity = 4 });
+        await f.Db.SaveChangesAsync();
+        var approvals = new RecordingApprovals();
+        var svc = new IssueRequestService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), approvals, Numbering(f.Db));   // user 5 presses it
+
+        await svc.RunQuotasAsync(2026, 12);
+
+        Assert.Equal(f.Staff.Id, (await f.Db.IssueRequests.SingleAsync()).RequesterEmployeeId);
+        Assert.Equal(6, Assert.Single(approvals.Submitted).RequesterUserId);
+    }
+
     // ================= counts =================
+
+    [Fact]
+    public async Task A_count_without_an_approval_path_says_so_and_leaves_nothing_behind()
+    {
+        var f = NewDb();
+        await ReceiveAsync(f);
+        var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
+        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id]))).Value!;
+        await counts.StartAsync(c.Id);
+        await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 19, null, null, null));
+        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
+        var path = await f.Db.SupplySettings.SingleAsync(s => s.Key == SupplySettingKeys.Workflow("ADJ"));
+        f.Db.SupplySettings.Remove(path);
+        await f.Db.SaveChangesAsync();
+
+        for (var i = 0; i < 3; i++) Assert.Contains("تسوية جرد", (await counts.SettleAsync(c.Id)).Error);
+        Assert.Equal(0, await f.Db.SupplyDocuments.CountAsync(d => d.CountCycleId == c.Id));
+
+        // A draft an earlier version left behind: it cannot be submitted by hand, and settling retires it.
+        var stray = new SupplyDocument { Type = DocumentType.ADJ, DocDate = new DateOnly(2026, 11, 20), Title = "تسوية", CountCycleId = c.Id, WarehouseId = W1,
+            Lines = { new SupplyDocumentLine { ItemId = f.Paper.Id, WarehouseId = W1, Quantity = -1 } } };
+        f.Db.SupplyDocuments.Add(stray);
+        f.Db.SupplySettings.Add(new SupplySetting { Key = SupplySettingKeys.Workflow("ADJ"), Value = Workflow.ToString() });
+        await f.Db.SaveChangesAsync();
+        Assert.Equal("محضر تسوية الجرد يُقدَّم من دورة الجرد نفسها", (await Documents(f.Db).SubmitAsync(stray.Id)).Error);
+
+        var settling = (await counts.SettleAsync(c.Id)).Value!;
+        Assert.Equal("Settling", settling.Status);
+        Assert.Equal(DocumentStatus.Cancelled, (await f.Db.SupplyDocuments.AsNoTracking().SingleAsync(d => d.Id == stray.Id)).Status);
+        Assert.Equal(1, await f.Db.SupplyDocuments.CountAsync(d => d.CountCycleId == c.Id && d.Status == DocumentStatus.Submitted));
+        Assert.False((await counts.SettleAsync(c.Id)).Succeeded);   // once
+    }
 
     [Fact]
     public async Task Blind_count_hides_expected_then_settles_by_an_approved_adjustment()

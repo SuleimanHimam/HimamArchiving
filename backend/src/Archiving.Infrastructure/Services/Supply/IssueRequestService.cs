@@ -79,7 +79,8 @@ public sealed class IssueRequestService(
         return error is null ? await GetAsync(req.Id, ct) : Result<IssueRequestDto>.Fail(error);
     }
 
-    private async Task<string?> SubmitCoreAsync(IssueRequest req, CancellationToken ct)
+    /// <param name="requesterUserId">The department's head, when the system raises the request for the department.</param>
+    private async Task<string?> SubmitCoreAsync(IssueRequest req, CancellationToken ct, long? requesterUserId = null)
     {
         if (req.Status is not (IssueRequestStatus.Draft or IssueRequestStatus.Returned)) return "الطلب مقدّم مسبقاً أو مغلق";
         if (req.Lines.Count == 0) return "الطلب بلا أصناف";
@@ -90,7 +91,7 @@ public sealed class IssueRequestService(
         return await db.InTransactionAsync<string?>(async () =>
         {
             req.Number ??= await SupplyCommon.NumberAsync(numbering, SupplyCommon.IssueRequestNumbering, "طلبات الصرف", ct);
-            var submitted = await approvals.SubmitAsync(new SubmitApprovalRequest(RequestType, "Supply", req.Id, $"طلب صرف {req.Number}: {name}", workflowId), ct);
+            var submitted = await approvals.SubmitAsync(new SubmitApprovalRequest(RequestType, "Supply", req.Id, $"طلب صرف {req.Number}: {name}", workflowId, requesterUserId), ct);
             if (!submitted.Succeeded) return submitted.Error;
             req.Status = IssueRequestStatus.Submitted;
             req.ApprovalRequestId = submitted.Value!.Id;
@@ -203,18 +204,24 @@ public sealed class IssueRequestService(
         {
             if (await db.IssueRequests.AnyAsync(r => r.OrgUnitId == g.Key.OrgUnitId && r.WarehouseId == g.Key.WarehouseId && r.MonthlyQuotaRunId == run, ct))
             { skipped++; continue; }
-            // The request is raised in the name of the unit's manager seat holder, else the caller.
-            var requester = await ManagerOfAsync(g.Key.OrgUnitId, ct) ?? await HrCommon.CurrentEmployeeAsync(db, user, ct);
+            // The request is the department's: raised in its head's name, so the path starts from there and whoever
+            // pressed the button may still approve it (QA 70). Without a head it is the caller's.
+            var head = await ManagerOfAsync(g.Key.OrgUnitId, ct);
+            var requester = head ?? await HrCommon.CurrentEmployeeAsync(db, user, ct);
             if (requester is null) { skipped++; continue; }
-            var req = new IssueRequest
+            // Together or not at all: a request saved but not submitted would count as this month's and block the next run.
+            var error = await db.InTransactionAsync(async () =>
             {
-                RequesterEmployeeId = requester.Id, OrgUnitId = g.Key.OrgUnitId, ForDepartment = true, WarehouseId = g.Key.WarehouseId,
-                Justification = $"الحصة الشهرية {month:00}/{year}", MonthlyQuotaRunId = run,
-            };
-            foreach (var q in g) req.Lines.Add(new IssueRequestLine { ItemId = q.ItemId, Quantity = q.Quantity });
-            db.IssueRequests.Add(req);
-            await db.SaveChangesAsync(ct);
-            var error = await SubmitCoreAsync(req, ct);
+                var req = new IssueRequest
+                {
+                    RequesterEmployeeId = requester.Id, OrgUnitId = g.Key.OrgUnitId, ForDepartment = true, WarehouseId = g.Key.WarehouseId,
+                    Justification = $"الحصة الشهرية {month:00}/{year}", MonthlyQuotaRunId = run,
+                };
+                foreach (var q in g) req.Lines.Add(new IssueRequestLine { ItemId = q.ItemId, Quantity = q.Quantity });
+                db.IssueRequests.Add(req);
+                await db.SaveChangesAsync(ct);
+                return await SubmitCoreAsync(req, ct, head?.UserId);
+            }, e => e is null, ct);
             if (error is not null) return Result<QuotaRunResult>.Fail(error);
             created++;
         }
@@ -262,7 +269,12 @@ public sealed class IssueRequestService(
     private async Task<Employee?> ManagerOfAsync(long orgUnitId, CancellationToken ct)
     {
         var seat = await db.OrgUnits.AsNoTracking().Where(u => u.Id == orgUnitId).Select(u => u.ManagerPositionId).FirstOrDefaultAsync(ct);
-        return seat is { } s ? await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.PositionId == s && e.Status == EmployeeStatus.Active, ct) : null;
+        if (seat is not { } s) return null;
+        // By the employee's seat, else by the account sitting on it: a head seated by hand on the departments
+        // screen has no seat on the employee record.
+        return await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.PositionId == s && e.Status == EmployeeStatus.Active, ct)
+            ?? await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Status == EmployeeStatus.Active && e.UserId != null
+                && db.Positions.Any(p => p.Id == s && p.CurrentOccupantUserId == e.UserId), ct);
     }
 
     /// <summary>Own requests; with SupplyRequests.View also the units in scope and the caller's warehouses.</summary>

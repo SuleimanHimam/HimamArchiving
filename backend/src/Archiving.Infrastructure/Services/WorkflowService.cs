@@ -213,7 +213,13 @@ public sealed class WorkflowService(
 
     // ---- Instances ----
 
-    public async Task<Result<WorkflowInstanceDto>> StartAsync(StartWorkflowRequest r, CancellationToken ct = default)
+    public Task<Result<WorkflowInstanceDto>> StartAsync(StartWorkflowRequest r, CancellationToken ct = default) =>
+        StartCoreAsync(r, currentUser.UserId, ct);
+
+    public Task<Result<WorkflowInstanceDto>> StartForAsync(StartWorkflowRequest r, long initiatorUserId, CancellationToken ct = default) =>
+        StartCoreAsync(r, initiatorUserId, ct);
+
+    private async Task<Result<WorkflowInstanceDto>> StartCoreAsync(StartWorkflowRequest r, long? initiatorUserId, CancellationToken ct)
     {
         var def = await db.WorkflowDefinitions.Include(d => d.Stages)
             .FirstOrDefaultAsync(d => d.Id == r.WorkflowDefinitionId && d.IsActive, ct);
@@ -227,7 +233,7 @@ public sealed class WorkflowService(
             EntityId = r.EntityId,
             Status = WorkflowStatus.Running,
             StartedAt = DateTime.UtcNow,
-            InitiatedByUserId = currentUser.UserId,
+            InitiatedByUserId = initiatorUserId,
             // A mail-driven run keeps the correspondence that raised it: every message the engine
             // generates threads under it, so the request and its whole approval chain stay one
             // conversation in المراسلات.
@@ -836,10 +842,43 @@ public sealed class WorkflowService(
         await OpenTaskCoreAsync(instance, stage, positionId, userId, ct);
     }
 
-    private async Task<(long? PositionId, long? UserId)> ResolveStageAsync(WorkflowInstance instance, WorkflowStage stage, CancellationToken ct) =>
-        stage.AssignmentType == DynamicAssignmentType.Static
-            ? await ResolveAssigneeAsync(stage, ct)
-            : await ResolveDynamicAssigneeAsync(instance, stage, ct);
+    private async Task<(long? PositionId, long? UserId)> ResolveStageAsync(WorkflowInstance instance, WorkflowStage stage, CancellationToken ct)
+    {
+        if (stage.AssignmentType != DynamicAssignmentType.Static) return await ResolveDynamicAssigneeAsync(instance, stage, ct);
+        var assigned = await ResolveAssigneeAsync(stage, ct);
+        // A committee member's place is theirs: the requester's own vote stays open and unused, and the rest decide.
+        return IsApprovalRequest(instance) && stage.ParallelGroupId is null ? await AboveIfIdleAsync(instance, assigned, ct) : assigned;
+    }
+
+    /// <summary>
+    /// The Authority's rule for a stage fixed to one seat or person: when that is the requester himself, the
+    /// manager above decides instead; a vacant seat or a switched-off account passes up the same way (QA 43,
+    /// 65, 70). With nobody above able to decide, the stage stays where it was and is reported as stranded.
+    /// </summary>
+    private async Task<(long? PositionId, long? UserId)> AboveIfIdleAsync(
+        WorkflowInstance instance, (long? PositionId, long? UserId) assigned, CancellationToken ct)
+    {
+        var requester = RequesterOf(instance);
+        if (await Approvers.CanActAsync(db, assigned.PositionId, assigned.UserId, requester, ct)) return assigned;
+
+        // A named person is placed by the seat they hold, a manager's seat before any other.
+        var seat = assigned.PositionId ?? (assigned.UserId is { } holder
+            ? await db.Positions.Where(p => p.CurrentOccupantUserId == holder)
+                .OrderByDescending(p => db.OrgUnits.Any(u => u.ManagerPositionId == p.Id)).ThenBy(p => p.Id)
+                .Select(p => (long?)p.Id).FirstOrDefaultAsync(ct)
+            : null);
+        if (seat is { } s && await SeatClimb.AboveAsync(db, s, requester, ct) is { Occupant: { } above } found
+            && await Approvers.CanActAsync(db, null, above, requester, ct))
+            return (found.Seat, above);
+
+        // Holding no seat, they still belong to a department.
+        if (seat is null && assigned.UserId is { } person
+            && await db.Users.Where(u => u.Id == person).Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct) is { } unit
+            && await ClimbToActingSeatAsync(unit, requester, ct) is { UserId: { } head } climbed
+            && await Approvers.CanActAsync(db, null, head, requester, ct))
+            return climbed;
+        return assigned;
+    }
 
     /// <summary>Phase 7 dynamic assignment: resolves the seat from the org hierarchy relative to the
     /// originator/document owner, then climbs to the first seat that can act (see

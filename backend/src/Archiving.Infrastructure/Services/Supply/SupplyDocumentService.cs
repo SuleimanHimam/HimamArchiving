@@ -81,9 +81,17 @@ public sealed class SupplyDocumentService(
     {
         var d = await FindTrackedAsync(id, ct);
         if (d is null) return Result<SupplyDocumentDto>.Fail(NotFound);
+        // The count submits its own adjustment. A second one by hand would book the difference twice.
+        if (d.CountCycleId is not null) return Result<SupplyDocumentDto>.Fail("محضر تسوية الجرد يُقدَّم من دورة الجرد نفسها");
         var result = await SubmitCoreAsync(db, approvals, numbering, audit, d, ct);
         return result is null ? await GetAsync(d.Id, ct) : Result<SupplyDocumentDto>.Fail(result);
     }
+
+    /// <summary>Why a document of this type cannot be submitted yet: no approval path is set. Null when one is.</summary>
+    internal static async Task<string?> PathErrorAsync(AppDbContext db, DocumentType type, CancellationToken ct) =>
+        SupplyCommon.Long(await SupplyCommon.SettingsAsync(db, ct), SupplySettingKeys.Workflow(type.ToString())) is null
+            ? $"لم يُحدَّد مسار اعتماد لمحاضر «{SupplyCommon.TypeName(type)}». يحدده مدير اللوازم من إعدادات اللوازم"
+            : null;
 
     /// <summary>Shared by the count (ADJ) and opening (OPN) flows. Returns an error, or null on success.</summary>
     internal static async Task<string?> SubmitCoreAsync(AppDbContext db, IApprovalService approvals, INumberingService numbering,
@@ -91,9 +99,9 @@ public sealed class SupplyDocumentService(
     {
         if (d.Status is not (DocumentStatus.Draft or DocumentStatus.Returned)) return "المحضر مقدّم مسبقاً أو مغلق";
         if (d.Lines.Count == 0) return "المحضر بلا أسطر";
+        if (await PathErrorAsync(db, d.Type, ct) is { } noPath) return noPath;
         var settings = await SupplyCommon.SettingsAsync(db, ct);
-        if (SupplyCommon.Long(settings, SupplySettingKeys.Workflow(d.Type.ToString())) is not { } workflowId)
-            return "لم يُحدَّد مسار اعتماد لهذا النوع من المحاضر. يحدده مدير اللوازم من إعدادات اللوازم";
+        var workflowId = SupplyCommon.Long(settings, SupplySettingKeys.Workflow(d.Type.ToString()))!.Value;
         if (d.Type == DocumentType.OPN && settings.ContainsKey(SupplySettingKeys.OpeningLockedOn)
             && settings[SupplySettingKeys.OpeningLockedOn].Length > 0)
             return "تاريخ الافتتاح مقفل: ما يُكتشف لاحقاً يدخل بمحضر تسوية جرد";
