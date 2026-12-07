@@ -120,6 +120,8 @@ export function WorkCalendarSettings() {
   const weekendNow = weekend ?? (loaded?.weekendDays ? loaded.weekendDays.split(',') : [])
   const defaultShiftNow = defaultShift === undefined ? loaded?.defaultShiftTypeId ?? null : defaultShift
   const absenceTypeNow = absenceType === undefined ? loaded?.absenceLeaveTypeId ?? null : absenceType
+  const [leaveInMail, setLeaveInMail] = useState<boolean | undefined>(undefined)
+  const leaveInMailNow = leaveInMail ?? loaded?.leaveInMail ?? true
   const approverAbsenceNow = approverAbsence ?? loaded?.approverAbsence ?? 'SubstituteThenUp'
   const [h, setH] = useState({ date: '', name: '' })
 
@@ -127,7 +129,7 @@ export function WorkCalendarSettings() {
     e.preventDefault()
     try {
       await hrTime.saveSettings({ weekendDays: weekendNow.join(','), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
-        approverAbsence: approverAbsenceNow })
+        approverAbsence: approverAbsenceNow, leaveInMail: leaveInMailNow })
       toast.success(t('hr.common.saved'))
       await qc.invalidateQueries({ queryKey: ['hr', 'calendarSettings'] })
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -172,6 +174,10 @@ export function WorkCalendarSettings() {
           onChange={(e) => setApproverAbsence(e.target.value as ApproverAbsenceMode)}>
           {APPROVER_ABSENCE_MODES.map((m) => <option key={m} value={m}>{t(`hrt.cal.approverAbsenceMode.${m}`)}</option>)}
         </LabeledSelect>
+        <div className="field--wide">
+          <Check label={t('hrt.cal.leaveInMail')} checked={leaveInMailNow} onChange={setLeaveInMail} />
+          <p className="muted">{t('hrt.cal.leaveInMailHint')}</p>
+        </div>
         {canEdit && <div className="form-actions"><button className="btn btn-primary">{t('hr.common.save')}</button></div>}
       </form>
 

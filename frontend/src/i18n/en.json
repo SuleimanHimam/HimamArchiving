@@ -1747,6 +1747,8 @@
       "weekend": "Weekend days",
       "defaultShift": "Default hours",
       "absenceType": "Leave type for absences",
+      "leaveInMail": "Show leave requests in Correspondence",
+      "leaveInMailHint": "Interim setting until the Authority decides. Each approver receives the request as a message with its form, then the requester receives the result. Only the people on the request and the system administrator can read it.",
       "approverAbsence": "When the approver is on leave",
       "approverAbsenceMode": {
         "SubstituteThenUp": "The substitute on their leave, else the manager above",

@@ -12,6 +12,8 @@ export interface HrSettingsDto {
   weekendDays: string; defaultShiftTypeId: number | null; absenceLeaveTypeId: number | null
   /** Interim setting until the Authority decides: who gets an approval task while its approver is on leave. */
   approverAbsence: ApproverAbsenceMode
+  /** Whether a leave request also goes through المراسلات with its form attached. */
+  leaveInMail: boolean
 }
 export interface HolidayDto { id: number; date: string; name: string; rowVersion: string }
 

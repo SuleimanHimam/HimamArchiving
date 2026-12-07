@@ -91,6 +91,7 @@ public static class DependencyInjection
         services.AddScoped<Archiving.Application.Features.Hr.ILeaveTypeService, Services.Hr.LeaveTypeService>();
         services.AddScoped<Archiving.Application.Features.Hr.ILeaveService, Services.Hr.LeaveService>();
         services.AddScoped<Archiving.Application.Features.Core.IApprovalEffect, Services.Hr.LeaveEffectHandler>();
+        services.AddScoped<Archiving.Application.Features.Core.IRequestForm, Services.Hr.LeaveForms>();
         services.AddScoped<Archiving.Application.Features.Hr.IShiftService, Services.Hr.ShiftService>();
         services.AddScoped<Archiving.Application.Features.Hr.IAttendanceService, Services.Hr.AttendanceService>();
         services.AddScoped<Archiving.Application.Features.Hr.IPayrollSettingsService, Services.Hr.PayrollSettingsService>();

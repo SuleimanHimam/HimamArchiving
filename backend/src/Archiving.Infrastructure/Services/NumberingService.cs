@@ -18,6 +18,8 @@ public sealed partial class NumberingService(AppDbContext db, IAuditWriter audit
         long? orgUnitId = null, long? documentTypeId = null,
         IReadOnlyDictionary<string, string>? extraTokens = null, CancellationToken ct = default)
     {
+        // Two requests at once would read the same sequence, and the second fail on the repeated number.
+        await db.LockAsync($"numbering:{entityType}", ct);
         var candidates = await db.NumberingTemplates
             .Where(t => t.IsActive && t.EntityType == entityType
                 && (t.InstitutionId == null || t.InstitutionId == institutionId)

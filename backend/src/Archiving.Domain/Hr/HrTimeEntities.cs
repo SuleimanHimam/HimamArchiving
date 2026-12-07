@@ -23,10 +23,12 @@ public static class HrSettingKeys
     public const string AbsenceLeaveTypeId = "absence_leave_type_id";
     /// <summary>Where an approval task goes when its approver is on approved leave: a <see cref="ApproverAbsenceMode"/> name.</summary>
     public const string ApproverAbsence = "approver_absence";
+    /// <summary>Whether a leave request also goes through المراسلات, with its form attached: "true" (default) or "false".</summary>
+    public const string LeaveInMail = "leave_in_mail";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence,
+        WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence, LeaveInMail,
     };
 }
 

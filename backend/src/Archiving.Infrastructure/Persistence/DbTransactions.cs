@@ -14,6 +14,21 @@ namespace Archiving.Infrastructure.Persistence;
 /// </summary>
 internal static class DbTransactions
 {
+    /// <summary>
+    /// Holds <paramref name="resource"/> until the open transaction ends, so a number read and then written is not
+    /// read by another request in between. Outside a transaction, or off SQL Server, it does nothing.
+    /// </summary>
+    public static async Task LockAsync(this AppDbContext db, string resource, CancellationToken ct)
+    {
+        if (!db.Database.IsRelational() || db.Database.CurrentTransaction is null
+            || db.Database.ProviderName?.EndsWith("SqlServer", StringComparison.Ordinal) != true) return;
+        await db.Database.ExecuteSqlAsync($"""
+            DECLARE @held int;
+            EXEC @held = sp_getapplock @Resource = {resource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000;
+            IF @held < 0 THROW 50001, 'The sequence is busy.', 1;
+            """, ct);
+    }
+
     public static async Task<T> InTransactionAsync<T>(this AppDbContext db, Func<Task<T>> body,
         Func<T, bool> commit, CancellationToken ct)
     {

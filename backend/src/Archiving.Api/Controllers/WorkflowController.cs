@@ -16,7 +16,7 @@ namespace Archiving.Api.Controllers;
 [ApiController]
 [Route("api/workflow")]
 [Authorize]
-public sealed class WorkflowController(IWorkflowService service) : ControllerBase
+public sealed class WorkflowController(IWorkflowService service, IInternalMailService mail) : ControllerBase
 {
     // ---- Definitions (admin designer) ----
 
@@ -111,10 +111,12 @@ public sealed class WorkflowController(IWorkflowService service) : ControllerBas
     // ---- Internal-mail integration ----
 
     /// <summary>The workflow strip for a piece of correspondence: which run it belongs to, whether this
-    /// caller owes it an action, and the timeline. 204 when the mail is ordinary correspondence.</summary>
+    /// caller owes it an action, and the timeline. 204 when the mail is ordinary correspondence, or not the
+    /// caller's to read.</summary>
     [HttpGet("for-mail/{internalMailId:long}")]
     public async Task<IActionResult> ForMail(long internalMailId, CancellationToken ct)
     {
+        if (!(await mail.GetByIdAsync(internalMailId, ct)).Succeeded) return NoContent();
         var ctx = await service.ContextForInternalMailAsync(internalMailId, ct);
         return ctx is null ? NoContent() : Ok(ctx);
     }
