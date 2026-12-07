@@ -20,6 +20,7 @@ import { EmployeeSelect } from '../hr/hrtShared'
 import { BarcodeInput, DocStatusPill, Folders, KindPill, Pager } from './supplyShared'
 import { useItems, useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
 import { focusParam } from '../../lib/notificationRoutes'
+import { blobError, printPdf } from '../../lib/printPdf'
 
 type Folder = 'all' | DocType
 
@@ -46,6 +47,11 @@ export default function DocumentsPage() {
     placeholderData: keepPreviousData,
   })
   const refresh = () => qc.invalidateQueries({ queryKey: ['supply'] })
+  const toast = useToast()
+  async function print(id: number) {
+    try { printPdf(await supply.documentFile(id)) }
+    catch (err) { toast.error(await blobError(err, t('hrt.print.failed'))) }
+  }
   const closeForm = () => { setForm(null); if (params.has('new')) { params.delete('new'); params.delete('asset'); setParams(params, { replace: true }) } }
 
   return (
@@ -99,7 +105,7 @@ export default function DocumentsPage() {
                     <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                       <button className="btn btn-ghost btn-sm" title={t('sup.common.view')} aria-label={t('sup.common.view')} onClick={() => setOpen(d.id)}><Eye size={14} aria-hidden /></button>
                       <button className="btn btn-ghost btn-sm" title={t('sup.common.print')} aria-label={t('sup.common.print')}
-                        onClick={() => { setOpen(d.id); void supply.documentPrinted(d.id); setTimeout(() => window.print(), 300) }}><Printer size={14} aria-hidden /></button>
+                        onClick={() => void print(d.id)}><Printer size={14} aria-hidden /></button>
                     </td>
                   </tr>
                   {open === d.id && (
@@ -195,10 +201,6 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
             ))}
           </tbody>
         </table>
-      </div>
-      {/* Paper copy: the recipient signs here (§6.3 — or on the tablet, then scanned and attached). */}
-      <div className="sup-print-only sup-print-sign">
-        <div>{t('sup.doc.signKeeper')}: ____________</div><div>{t('sup.doc.signRecipient')}: ____________</div>
       </div>
     </div>
   )

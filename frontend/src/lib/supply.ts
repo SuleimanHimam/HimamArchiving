@@ -95,6 +95,8 @@ export interface SaveDocument {
   receivedByName: string | null; lines: SaveDocLine[]; rowVersion?: string | null
 }
 
+export type ReportName = 'balances' | 'item-card' | 'consumption' | 'maintenance' | 'stagnant' | 'custody'
+
 /** An employee as the supply lists pick one. */
 export interface SupplyEmployeeDto { id: number; employeeNumber: string; fullName: string }
 
@@ -198,7 +200,10 @@ export const supply = {
     d(api.get<ItemCardDto>(`${base}/stock/reports/item-card/${itemId}`, { params: { from, to, warehouseId } })),
   consumption: (from: string, to: string) => d(api.get<ConsumptionRow[]>(`${base}/stock/reports/consumption`, { params: { from, to } })),
   maintenanceReport: (from: string, to: string) => d(api.get<MaintenanceCostRow[]>(`${base}/stock/reports/maintenance`, { params: { from, to } })),
-  stagnant: () => d(api.get<StagnantRow[]>(`${base}/stock/reports/stagnant`)),
+  stagnant: (days?: number) => d(api.get<{ days: number; items: StagnantRow[] }>(`${base}/stock/reports/stagnant`, { params: { days } })),
+  /** A report as an official PDF or an Excel file; the server records it. */
+  reportFile: (report: ReportName, format: 'pdf' | 'xlsx', params: Record<string, string | number | undefined>) =>
+    d(api.get<Blob>(`${base}/stock/reports/${report}/file`, { params: { ...params, format }, responseType: 'blob' })),
 
   // documents
   documents: (p: { type?: string; status?: string; search?: string; page: number; pageSize: number }) =>
@@ -212,7 +217,8 @@ export const supply = {
   documentProgress: (id: number) => d(api.get<ApprovalProgress>(`${base}/documents/${id}/progress`)),
   cancelDocument: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/cancel`)),
   confirmReceipt: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/confirm-receipt`)),
-  documentPrinted: (id: number) => api.post(`${base}/documents/${id}/printed`),
+  /** The document as an official PDF; the server records the print. */
+  documentFile: (id: number) => d(api.get<Blob>(`${base}/documents/${id}/file`, { responseType: 'blob' })),
 
   // requests
   requests: (p: { status?: string; mine?: boolean; page: number; pageSize: number }) =>

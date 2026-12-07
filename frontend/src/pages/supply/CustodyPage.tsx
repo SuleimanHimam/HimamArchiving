@@ -2,13 +2,13 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Printer } from 'lucide-react'
 import { day, useUnitOptions } from '../../lib/hrHooks'
 import { supply, money, num } from '../../lib/supply'
 import { useSupplyEmployees } from '../../lib/supplyHooks'
 import { LabeledSelect } from '../../components/ui/labeled-input'
 import { PageHead } from '../hr/hrShared'
 import { EmployeeSelect } from '../hr/hrtShared'
+import ReportActions from './ReportActions'
 import { AssetStatusPill, Folders } from './supplyShared'
 
 type Mode = 'employee' | 'unit'
@@ -31,7 +31,7 @@ export default function CustodyPage() {
   return (
     <div>
       <PageHead title={t('sup.custody.title')}>
-        <button className="btn btn-ghost" disabled={!data} onClick={() => window.print()}><Printer size={15} aria-hidden /> {t('sup.custody.print')}</button>
+        <ReportActions report="custody" disabled={!data} params={mode === 'employee' ? { employeeId: employeeId ?? undefined } : { orgUnitId: unitId ?? undefined }} />
       </PageHead>
       <p className="muted" style={{ marginTop: '-.5rem' }}>{t('sup.custody.subtitle')}</p>
       <section className="doc-card" style={{ marginBottom: '1rem' }}>

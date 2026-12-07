@@ -87,6 +87,16 @@ public sealed record ConsumptionRowDto(long OrgUnitId, string OrgUnitName, long 
 public sealed record MaintenanceCostRowDto(long? AssetId, string? AssetNumber, string? ItemName, int Orders, decimal Cost);
 public sealed record StagnantItemDto(long ItemId, string ItemName, string Unit, decimal Balance, DateOnly? LastMovement);
 
+/// <summary>Items on hand that have not moved for <paramref name="Days"/> days.</summary>
+public sealed record StagnantReportDto(int Days, IReadOnlyList<StagnantItemDto> Items);
+
+/// <summary>A file to print or to open in Excel.</summary>
+public sealed record SupplyFile(byte[] Content, string ContentType, string FileName);
+
+/// <summary>What a report is asked for. Each report reads the parts it needs; Format is "pdf" (default) or "xlsx".</summary>
+public sealed record ReportFileQuery(string? Format = null, long? WarehouseId = null, long? ItemId = null, DateOnly? From = null, DateOnly? To = null,
+    long? EmployeeId = null, long? OrgUnitId = null, int? Days = null);
+
 /// <summary>An employee as the supply screens pick one: a name and a number, nothing from the employee file.</summary>
 public sealed record SupplyEmployeeDto(long Id, string EmployeeNumber, string FullName);
 
@@ -109,7 +119,10 @@ public interface ISupplyStockService
     Task<Result<ItemCardDto>> ItemCardAsync(long itemId, long? warehouseId, DateOnly from, DateOnly to, CancellationToken ct = default);
     Task<IReadOnlyList<ConsumptionRowDto>> ConsumptionReportAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
     Task<IReadOnlyList<MaintenanceCostRowDto>> MaintenanceReportAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
-    Task<IReadOnlyList<StagnantItemDto>> StagnantReportAsync(CancellationToken ct = default);
+    /// <summary>Days null = the supply setting.</summary>
+    Task<StagnantReportDto> StagnantReportAsync(int? days = null, CancellationToken ct = default);
+    /// <summary>A report on paper or in Excel: balances, item-card, consumption, maintenance, stagnant or custody. Audited.</summary>
+    Task<Result<SupplyFile>> ReportFileAsync(string report, ReportFileQuery query, CancellationToken ct = default);
 }
 
 // ---- Documents (المحاضر) ----
@@ -155,8 +168,8 @@ public interface ISupplyDocumentService
     Task<Result<Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
     /// <summary>MOV: the receiving keeper confirms; only now does stock leave one warehouse and enter the other.</summary>
     Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, CancellationToken ct = default);
-    /// <summary>Records that the document was printed (audited).</summary>
-    Task<Result<bool>> PrintedAsync(long id, CancellationToken ct = default);
+    /// <summary>The document on paper. Printing is audited.</summary>
+    Task<Result<SupplyFile>> PrintAsync(long id, CancellationToken ct = default);
 }
 
 // ---- Issue requests (طلبات الصرف) ----

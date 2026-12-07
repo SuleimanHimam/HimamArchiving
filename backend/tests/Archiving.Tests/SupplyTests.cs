@@ -709,8 +709,7 @@ public partial class SupplyTests
             var code = attr!.Policy![HasPermissionAttribute.PolicyPrefix.Length..];
             Assert.Contains(code, PermissionCatalog.AllCodes);
             var verb = action.GetCustomAttributes<HttpMethodAttribute>().FirstOrDefault()?.HttpMethods.Single();
-            // "printed" only records that a document was printed (audit); it changes nothing.
-            if (verb is null or "GET" || action.Name == "Printed") continue;
+            if (verb is null or "GET") continue;
             Assert.False(code.EndsWith(".View"), $"{controller.Name}.{action.Name} ({verb}) is guarded only by a View permission");
         }
     }

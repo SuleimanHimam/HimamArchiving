@@ -289,14 +289,90 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
         }).OrderByDescending(r => r.Cost).ToList();
     }
 
-    public async Task<IReadOnlyList<StagnantItemDto>> StagnantReportAsync(CancellationToken ct = default)
+    public async Task<StagnantReportDto> StagnantReportAsync(int? days = null, CancellationToken ct = default)
     {
-        var days = SupplyCommon.Int(await SupplyCommon.SettingsAsync(db, ct), SupplySettingKeys.StagnantDays) ?? 180;
-        var cutoff = SupplyCommon.Today().AddDays(-days);
+        var still = Math.Clamp(days ?? SupplyCommon.Int(await SupplyCommon.SettingsAsync(db, ct), SupplySettingKeys.StagnantDays) ?? 180, 1, 3650);
+        var cutoff = SupplyCommon.Today().AddDays(-still);
         var rows = await db.StockMovements.AsNoTracking().GroupBy(m => m.ItemId)
             .Select(g => new { g.Key, Q = g.Sum(m => m.Quantity), Last = g.Max(m => m.MovementDate) }).ToListAsync(ct);
         var items = await db.Items.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
-        return rows.Where(r => r.Q > 0 && r.Last < cutoff)
-            .Select(r => new StagnantItemDto(r.Key, items[r.Key].Name, items[r.Key].Unit, r.Q, r.Last)).OrderBy(r => r.LastMovement).ToList();
+        return new StagnantReportDto(still, rows.Where(r => r.Q > 0 && r.Last < cutoff)
+            .Select(r => new StagnantItemDto(r.Key, items[r.Key].Name, items[r.Key].Unit, r.Q, r.Last)).OrderBy(r => r.LastMovement).ToList());
+    }
+
+    public async Task<Result<SupplyFile>> ReportFileAsync(string report, ReportFileQuery q, CancellationToken ct = default)
+    {
+        var xlsx = string.Equals(q.Format, "xlsx", StringComparison.OrdinalIgnoreCase);
+        var built = await SheetAsync(report, q, ct);
+        if (!built.Succeeded) return Result<SupplyFile>.Fail(built.Error!);
+        var sheet = built.Value!;
+        var content = xlsx ? sheet.ToXlsx() : sheet.ToPdf(await OfficialHead.LoadAsync(db, ct), await SupplyCommon.StampAsync(db, user, ct));
+        await audit.WriteAsync(xlsx ? "Exported" : "Printed", "SupplyReport", 0, sheet.Title,
+            newValues: string.Join("؛ ", sheet.Filters.Select(f => $"{f.Label}: {f.Value}")), ct: ct);
+        return Result<SupplyFile>.Ok(new SupplyFile(content,
+            xlsx ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "application/pdf",
+            $"supply-{report}-{SupplyCommon.Today():yyyy-MM-dd}.{(xlsx ? "xlsx" : "pdf")}"));
+    }
+
+    private async Task<Result<ReportSheet>> SheetAsync(string report, ReportFileQuery q, CancellationToken ct)
+    {
+        Result<ReportSheet> Ok(string title, IReadOnlyList<(string, string)> filters, IReadOnlyList<(string, float)> columns,
+            IEnumerable<IReadOnlyList<object?>> rows, string? summary = null) => Result<ReportSheet>.Ok(new ReportSheet(title, filters, columns, rows.ToList(), summary));
+        var today = SupplyCommon.Today();
+        var from = q.From ?? new DateOnly(today.Year, today.Month, 1);
+        var to = q.To ?? today;
+        if (to < from) return Result<ReportSheet>.Fail("الفترة غير صالحة");
+        (string, string)[] period = [("من", OfficialPdf.Day(from)), ("إلى", OfficialPdf.Day(to))];
+        var warehouse = q.WarehouseId is { } w ? (await SupplyCommon.WarehouseNamesAsync(db, ct)).GetValueOrDefault(w) : null;
+
+        switch (report)
+        {
+            case "balances":
+                return Ok("أرصدة المستودعات", [("المستودع", warehouse ?? "الكل"), ("بتاريخ", OfficialPdf.Day(today))],
+                    [("المستودع", 2.4f), ("الرمز", 1.4f), ("الصنف", 3), ("النوع", 1.6f), ("الرصيد", 1.3f), ("الوحدة", 1.2f)],
+                    (await BalancesReportAsync(q.WarehouseId, ct)).Select(r => (IReadOnlyList<object?>)[r.WarehouseName, r.ItemCode, r.ItemName, SupplyCommon.KindName(r.Kind), r.Balance, r.Unit]));
+            case "item-card":
+            {
+                if (q.ItemId is not { } itemId) return Result<ReportSheet>.Fail("اختر الصنف");
+                var card = await ItemCardAsync(itemId, q.WarehouseId, from, to, ct);
+                if (!card.Succeeded) return Result<ReportSheet>.Fail(card.Error!);
+                var c = card.Value!;
+                return Ok($"بطاقة صنف: {c.Item.Name}", [("المستودع", warehouse ?? "الكل"), .. period],
+                    [("التاريخ", 1.4f), ("رقم المحضر", 2.2f), ("النوع", 1.8f), ("المستودع", 2), ("وارد", 1), ("صادر", 1), ("الرصيد", 1.1f)],
+                    c.Lines.Select(l => (IReadOnlyList<object?>)[l.Date, l.DocumentNumber is { } n ? OfficialPdf.Ltr(n) : null,
+                        Enum.TryParse<DocumentType>(l.DocumentType, out var t) ? SupplyCommon.TypeName(t) : l.DocumentType, l.WarehouseName,
+                        l.In == 0 ? null : l.In, l.Out == 0 ? null : l.Out, l.Balance]),
+                    $"الرصيد أول المدة: {OfficialPdf.Number(c.Opening)}   ·   الرصيد آخر المدة: {OfficialPdf.Number(c.Closing)} {c.Item.Unit}");
+            }
+            case "consumption":
+                return Ok("استهلاك الدوائر", period, [("الدائرة", 3), ("الصنف", 3), ("الفترة", 1.3f), ("الفترة السابقة", 1.5f), ("الوحدة", 1.2f)],
+                    (await ConsumptionReportAsync(from, to, ct)).Select(r => (IReadOnlyList<object?>)[r.OrgUnitName, r.ItemName, r.Quantity, r.PreviousQuantity, r.Unit]));
+            case "maintenance":
+            {
+                var rows = await MaintenanceReportAsync(from, to, ct);
+                return Ok("كلفة الصيانة", period, [("رقم الأصل", 2), ("الصنف", 3), ("عدد الأوامر", 1.3f), ("الكلفة (₪)", 1.5f)],
+                    rows.Select(r => (IReadOnlyList<object?>)[r.AssetNumber ?? "أماكن (بلا أصل)", r.ItemName, r.Orders, r.Cost]),
+                    $"المجموع: {OfficialPdf.Number(rows.Sum(r => r.Cost))} ₪");
+            }
+            case "stagnant":
+            {
+                var still = await StagnantReportAsync(q.Days, ct);
+                return Ok("الأصناف الراكدة", [("بلا حركة منذ", $"{still.Days} يوماً أو أكثر"), ("بتاريخ", OfficialPdf.Day(today))],
+                    [("الصنف", 4), ("الرصيد", 1.3f), ("الوحدة", 1.3f), ("آخر حركة", 1.6f)],
+                    still.Items.Select(r => (IReadOnlyList<object?>)[r.ItemName, r.Balance, r.Unit, r.LastMovement]));
+            }
+            case "custody":
+            {
+                var sheet = await CustodyAsync(new CustodyQuery(q.EmployeeId, q.OrgUnitId), ct);
+                if (!sheet.Succeeded) return Result<ReportSheet>.Fail(sheet.Error!);
+                var holder = q.EmployeeId is { } e ? await db.Employees.Where(x => x.Id == e).Select(x => $"{x.FullName} ({x.EmployeeNumber})").FirstOrDefaultAsync(ct)
+                    : await db.OrgUnits.Where(u => u.Id == q.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+                return Ok("كشف عهدة", [(q.EmployeeId is null ? "الدائرة" : "الموظف", holder ?? "—"), ("بتاريخ", OfficialPdf.Day(today))],
+                    [("رقم الأصل", 1.6f), ("الصنف", 2.6f), ("الرقم التسلسلي", 1.8f), ("صاحب العهدة", 2.6f), ("الحالة", 1.4f), ("القيمة (₪)", 1.4f)],
+                    sheet.Value!.Assets.Select(a => (IReadOnlyList<object?>)[a.AssetNumber, a.ItemName, a.SerialNumber, a.HolderName, SupplyCommon.ConditionName(a.Condition), a.Value]),
+                    $"عدد الأصول: {sheet.Value.AssetCount}   ·   مجموع القيمة: {OfficialPdf.Number(sheet.Value.TotalValue)} ₪");
+            }
+            default: return Result<ReportSheet>.Fail("التقرير غير موجود");
+        }
     }
 }
