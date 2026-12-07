@@ -364,7 +364,7 @@ public sealed class IssueRequestService(
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
         var reqIds = rows.Select(r => r.Id).ToList();
         var docs = await db.SupplyDocuments.AsNoTracking().Where(d => d.IssueRequestId != null && reqIds.Contains(d.IssueRequestId.Value))
-            .Select(d => new { d.Id, R = d.IssueRequestId!.Value }).ToListAsync(ct);
+            .OrderBy(d => d.Id).Select(d => new { d.Id, d.Number, d.DocDate, d.Status, R = d.IssueRequestId!.Value }).ToListAsync(ct);
         // Nothing touches a suspended request but ending the suspension, so its last editor suspended it.
         var suspenders = rows.Where(r => r.Status == IssueRequestStatus.Suspended && r.UpdatedBy != null).Select(r => r.UpdatedBy!.Value).Distinct().ToList();
         var suspenderNames = suspenders.Count == 0 ? [] : await db.Users.AsNoTracking().Where(u => suspenders.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
@@ -382,7 +382,8 @@ public sealed class IssueRequestService(
             }).ToList(),
             docs.Where(d => d.R == r.Id).Select(d => d.Id).ToList(), HrCommon.B64(r.RowVersion),
             r.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null,
-            r.Status == IssueRequestStatus.Suspended && r.UpdatedBy is { } by ? suspenderNames.GetValueOrDefault(by) : null)).ToList();
+            r.Status == IssueRequestStatus.Suspended && r.UpdatedBy is { } by ? suspenderNames.GetValueOrDefault(by) : null,
+            docs.Where(d => d.R == r.Id).Select(d => new IssueRequestDocumentDto(d.Id, d.Number, d.DocDate, d.Status.ToString())).ToList())).ToList();
     }
 }
 

@@ -270,10 +270,11 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
   const manager = useQuery({ queryKey: ['hr', 'manager', e.id], queryFn: () => hrTime.manager(e.id) }).data
   // The seat, by title (QA bug 26: a hire's seat was saved but not shown anywhere).
   const seat = useQuery({
-    queryKey: ['hr', 'positions', e.orgUnitId],
-    queryFn: () => organization.positions(e.orgUnitId),
-    enabled: e.positionId != null,
-  }).data?.find((p) => p.id === e.positionId)
+    queryKey: ['hr', 'positions', 'all'],
+    queryFn: () => organization.positions(),
+    enabled: e.positionId != null || e.userId != null,
+  // A seat given on the departments screen names its holder's account, and may be in another unit.
+  }).data?.find((p) => (e.positionId != null ? p.id === e.positionId : p.currentOccupantUserId === e.userId))
   return (
     <section className="doc-card">
       <div className="form-grid">

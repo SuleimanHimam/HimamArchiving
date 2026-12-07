@@ -65,6 +65,14 @@ internal static class SeatOccupancy
         return taken ? $"المقعد «{seat.Title}» مشغول. اختر مقعداً شاغراً، أو انقل شاغله أولاً" : null;
     }
 
+    /// <summary>The employees behind these logins, by login. A seat is shown under its holder's name, not their account's.</summary>
+    public static async Task<Dictionary<long, string>> EmployeeNamesAsync(AppDbContext db, IEnumerable<long?> userIds, CancellationToken ct)
+    {
+        var ids = userIds.OfType<long>().Distinct().ToList();
+        return await db.Employees.AsNoTracking().Where(e => e.UserId != null && ids.Contains(e.UserId.Value))
+            .ToDictionaryAsync(e => e.UserId!.Value, e => e.FullName, ct);
+    }
+
     /// <summary>Changes the occupant and keeps the assignment history (one current row per seat).</summary>
     private static async Task SetAsync(AppDbContext db, Position seat, long? userId, CancellationToken ct)
     {

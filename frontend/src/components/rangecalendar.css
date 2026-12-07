@@ -54,10 +54,18 @@
 .rcal__tag--holiday { background: color-mix(in srgb, var(--m-text-3) 22%, transparent); color: var(--m-text-2); }
 .rcal__tag--pending { background: color-mix(in srgb, var(--m-warning) 22%, transparent); color: var(--m-text); }
 .rcal__tag--approved { background: color-mix(in srgb, var(--m-success) 22%, transparent); color: var(--m-text); }
+.rcal__tag--present { background: color-mix(in srgb, var(--m-success) 22%, transparent); color: var(--m-text); }
+.rcal__tag--plan { background: color-mix(in srgb, var(--m-primary) 14%, transparent); color: var(--m-text); }
+.rcal__tag--mission { background: color-mix(in srgb, var(--m-accent-2) 22%, transparent); color: var(--m-text); }
+.rcal__tag--exception { background: color-mix(in srgb, var(--m-danger) 22%, transparent); color: var(--m-text); }
+/* In the attendance month green is for days worked, so leave has its own colour. */
+.rcal__tag--leave { background: color-mix(in srgb, var(--m-accent) 22%, transparent); color: var(--m-text); }
+.rcal__legend { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.rcal__cell.is-blank { background: transparent; cursor: default; }
 
 @media (max-width: 640px) {
   .rcal__cell { min-block-size: 48px; padding: .2rem; }
   .rcal__wd { font-size: .68rem; }
-  .rcal__tag { display: none; }
+  .rcal__grid .rcal__tag { display: none; }
   .rcal__cell.is-holiday .rcal__num { text-decoration: underline; }
 }

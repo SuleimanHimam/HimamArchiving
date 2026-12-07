@@ -119,13 +119,14 @@ public sealed class ReportService(AppDbContext db, ICurrentUser currentUser, IAc
                 : activity.Where(a => a.UserId == me
                     || (a.UserId != null && db.Users.Any(u => u.Id == a.UserId
                         && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))));
-        var recentActivity = await (
+        var log = await (
             from a in activity
             join u in db.Users.IgnoreQueryFilters() on a.UserId equals (long?)u.Id into uj
             from u in uj.DefaultIfEmpty()
             orderby a.CreatedAt descending
-            select new AuditItem(a.Id, a.Action, a.EntityType ?? "", a.EntityTitle ?? "", a.CreatedAt, u.FullName)
-        ).Take(8).ToListAsync(ct);
+            select new ActivityFeed.Row(a.Id, a.Action, a.EntityType ?? "", a.EntityId ?? 0, a.EntityTitle, a.CreatedAt, a.UserId, u.FullName)
+        ).Take(80).ToListAsync(ct);
+        var recentActivity = await ActivityFeed.BuildAsync(db, log, 8, ct);
 
         return new DashboardSummary(
             TotalDocuments: docsByStatus.Sum(s => s.Count),

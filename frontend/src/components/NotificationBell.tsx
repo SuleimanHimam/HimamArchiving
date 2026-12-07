@@ -25,6 +25,16 @@ export default function NotificationBell() {
   const markRead = useMarkRead()
   const markAll = useMarkAllRead()
 
+  // A new notification is news about something that may be open: a document approved while its page is showing.
+  const seen = useRef(unread)
+  useEffect(() => {
+    if (unread > seen.current) {
+      qc.invalidateQueries({ queryKey: ['supply'] })
+      qc.invalidateQueries({ queryKey: ['hr', 'me'] })
+    }
+    seen.current = unread
+  }, [unread, qc])
+
   const items = list?.items ?? []
   const locale = i18n.language === 'ar' ? 'ar-u-nu-latn' : 'en'
 

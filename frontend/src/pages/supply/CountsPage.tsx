@@ -173,7 +173,6 @@ export function CountCyclePage() {
             {c.status === 'Planning' && !editing && <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>{t('hr.common.edit')}</button>}
             {c.status === 'Planning' && <button className="btn btn-primary btn-sm" onClick={() => act('start')}><Play size={14} aria-hidden /> {t('sup.count.start')}</button>}
             {c.status === 'Counting' && <button className="btn btn-primary btn-sm" onClick={() => act('reconcile')}><Scale size={14} aria-hidden /> {t('sup.count.reconcile')}</button>}
-            {c.status === 'Reconciled' && <button className="btn btn-success btn-sm" onClick={() => act('settle')}><CheckCheck size={14} aria-hidden /> {t('sup.count.settle')}</button>}
             {(c.status === 'Planning' || c.status === 'Counting' || c.status === 'Reconciled') &&
               <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.count.cancel')}</button>}
             {c.adjustmentDocumentId && <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/app/supply-documents?open=${c.adjustmentDocumentId}`)}>{t('sup.count.adjDoc')}</button>}
@@ -181,7 +180,7 @@ export function CountCyclePage() {
         )}
       </section>
       {c.status === 'Counting' && (c.isCommitteeMember || canPlan) && <CountEntry cycle={c} />}
-      {['Reconciled', 'Settling', 'Closed'].includes(c.status) && <Variances cycle={c} />}
+      {['Reconciled', 'Settling', 'Closed'].includes(c.status) && <Variances cycle={c} onSettle={canPlan ? () => void act('settle') : undefined} />}
     </div>
   )
 }
@@ -271,7 +270,7 @@ function CountEntry({ cycle }: { cycle: CountCycleDto }) {
   )
 }
 
-function Variances({ cycle }: { cycle: CountCycleDto }) {
+function Variances({ cycle, onSettle }: { cycle: CountCycleDto; onSettle?: () => void }) {
   const { t } = useTranslation()
   const toast = useToast()
   const { data, refetch } = useQuery({ queryKey: ['supply', 'variances', cycle.id], queryFn: () => supply.variances(cycle.id) })
@@ -282,6 +281,7 @@ function Variances({ cycle }: { cycle: CountCycleDto }) {
   async function justify(vid: number) {
     try {
       await supply.justify(cycle.id, vid, text[vid] ?? '')
+      toast.success(t('hr.common.saved'))
       await refetch()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
@@ -312,7 +312,7 @@ function Variances({ cycle }: { cycle: CountCycleDto }) {
                   {editable ? (
                     <div style={{ display: 'flex', gap: '.3rem' }}>
                       <input className="input" aria-label={t('sup.count.justification')} value={text[v.id] ?? v.justification ?? ''} onChange={(e) => setText((x) => ({ ...x, [v.id]: e.target.value }))} />
-                      <button className="btn btn-ghost btn-sm" onClick={() => justify(v.id)}>{t('hr.common.save')}</button>
+                      <button className="btn btn-ghost btn-sm" disabled={text[v.id] === undefined || text[v.id] === (v.justification ?? '')} onClick={() => justify(v.id)}>{t('hr.common.save')}</button>
                     </div>
                   ) : v.justification ?? '—'}
                 </td>
@@ -321,6 +321,11 @@ function Variances({ cycle }: { cycle: CountCycleDto }) {
           </tbody>
         </table>
       </div>
+      {cycle.status === 'Reconciled' && onSettle && (
+        <div className="row-actions" style={{ marginTop: '.8rem' }}>
+          <button className="btn btn-success" onClick={onSettle}><CheckCheck size={15} aria-hidden /> {t('sup.count.settle')}</button>
+        </div>
+      )}
     </section>
   )
 }

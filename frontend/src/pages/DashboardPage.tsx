@@ -7,9 +7,10 @@ import {
   FileText, Clock, Trash2,
   CheckCircle2, XCircle, DatabaseBackup,
   FolderPlus, Users, Settings, Inbox, Send, ArrowDownLeft, ArrowUpRight, type LucideIcon,
-  Plus, Pencil, Check, CircleCheck, CircleSlash, RotateCcw, LogIn, KeyRound, Circle,
+  Plus, Pencil, Check, CircleCheck, CircleSlash, RotateCcw, LogIn, KeyRound, Circle, Printer,
 } from 'lucide-react'
 import { auth } from '../lib/auth'
+import { activityRoute } from '../lib/notificationRoutes'
 import { clearanceLabel, clearanceClass } from '../lib/shared'
 import { roleLabel } from '../lib/users'
 import { diwan } from '../lib/diwan'
@@ -46,7 +47,7 @@ function timeAgo(iso: string, t: TFn): string {
 
 const ACTION_ICON: Record<string, LucideIcon> = {
   Create: Plus, Created: Plus,
-  Edit: Pencil, PermissionsUpdated: Pencil, RolesUpdated: Pencil,
+  Edit: Pencil, Print: Printer, Act: Check, PermissionsUpdated: Pencil, RolesUpdated: Pencil,
   Delete: Trash2, Deleted: Trash2,
   Approve: Check, Activated: CircleCheck, Deactivated: CircleSlash,
   PermissionsReset: RotateCcw, Login: LogIn, PasswordReset: KeyRound,
@@ -130,7 +131,10 @@ function ActivityItem({ item, i, isLast }: { item: AuditItem; i: number; isLast:
   const { t } = useTranslation()
   const Icon = ACTION_ICON[item.action] ?? Circle
   const verb = t(`dash.action.${item.action}`, { defaultValue: item.action })
-  const etype = t(`dash.entity.${item.entityType}`, { defaultValue: item.entityType })
+  // A record with no Arabic name is shown by its title alone, never by the system's own word for it.
+  const etype = [t(`dash.entity.${item.entityType}`, { defaultValue: '' }), item.kind && t(`sup.docType.${item.kind}`, { defaultValue: '' })].filter(Boolean).join(' ')
+  const text = [etype, item.entityTitle].filter(Boolean).join(': ')
+  const to = activityRoute(item, auth.hasPermission)
   return (
     <motion.li
       className={`dash-activity__item ${isLast ? 'is-last' : ''}`}
@@ -143,7 +147,7 @@ function ActivityItem({ item, i, isLast }: { item: AuditItem; i: number; isLast:
         <span className="dash-activity__who">{item.userName ?? t('dash.system')}</span>
         <span className="dash-activity__verb">{verb}</span>
         {item.entityTitle && (
-          <span className="dash-activity__entity">{etype}: {item.entityTitle}</span>
+          <span className="dash-activity__entity" title={text}>{to ? <Link to={to}>{text}</Link> : text}</span>
         )}
       </div>
       <span className="dash-activity__time">{timeAgo(item.createdAt, t)}</span>

@@ -37,7 +37,7 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         var size = Math.Clamp(q.PageSize, 1, 200);
         var total = await query.CountAsync(ct);
         var rows = await query.OrderByDescending(w => w.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<WorkOrderDto> { Items = await ToDtosAsync(db, rows, ct), Page = page, PageSize = size, TotalCount = total };
+        return new PagedResult<WorkOrderDto> { Items = await DtosAsync(rows, ct), Page = page, PageSize = size, TotalCount = total };
     }
 
     public async Task<WorkOrderCountsDto> CountsAsync(CancellationToken ct = default)
@@ -51,7 +51,7 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     public async Task<Result<WorkOrderDto>> GetAsync(long id, CancellationToken ct = default)
     {
         var w = await (await ScopedAsync(ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
-        return w is null ? Result<WorkOrderDto>.Fail(NotFound) : Result<WorkOrderDto>.Ok((await ToDtosAsync(db, [w], ct))[0]);
+        return w is null ? Result<WorkOrderDto>.Fail(NotFound) : Result<WorkOrderDto>.Ok((await DtosAsync([w], ct))[0]);
     }
 
     public async Task<Result<WorkOrderDto>> ReportAsync(ReportFaultRequest r, CancellationToken ct = default)
@@ -65,11 +65,9 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         Asset? asset = null;
         if (CoreGuards.CleanOrNull(r.Barcode) is { } code)
         {
-            asset = await db.Assets.FirstOrDefaultAsync(a => a.Barcode == code || a.AssetNumber == code, ct);
-            if (asset is null) return Result<WorkOrderDto>.Fail("لا يوجد أصل بهذا الباركود");
-            if (asset.Status is AssetStatus.Disposed or AssetStatus.Missing) return Result<WorkOrderDto>.Fail("الأصل مشطوب أو مفقود");
-            if (await db.WorkOrders.AnyAsync(w => w.AssetId == asset.Id && Open.Contains(w.Status), ct))
-                return Result<WorkOrderDto>.Fail("للأصل أمر عمل مفتوح");
+            var found = await ReportableAsync(code, ct);
+            if (!found.Succeeded) return Result<WorkOrderDto>.Fail(found.Error!);
+            asset = found.Value;
         }
         else if (location is null) return Result<WorkOrderDto>.Fail("امسح باركود الأصل أو اكتب المكان");
         if (r.SiteId is { } sid && !await db.Sites.AnyAsync(s => s.Id == sid, ct)) return Result<WorkOrderDto>.Fail("المعبر غير موجود");
@@ -87,7 +85,7 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         db.WorkOrders.Add(w);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Reported", "WorkOrder", w.Id, w.Number, newValues: description, ct: ct);
-        return Result<WorkOrderDto>.Ok((await ToDtosAsync(db, [w], ct))[0]);
+        return Result<WorkOrderDto>.Ok((await DtosAsync([w], ct))[0]);
     }
 
     public async Task<Result<WorkOrderDto>> UpdateAsync(long id, UpdateWorkOrderRequest r, CancellationToken ct = default)
@@ -107,7 +105,7 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Result<WorkOrderDto>.Fail(CoreGuards.Stale); }
         await audit.WriteAsync("Updated", "WorkOrder", w.Id, w.Number, newValues: status.ToString(), ct: ct);
-        return Result<WorkOrderDto>.Ok((await ToDtosAsync(db, [w], ct))[0]);
+        return Result<WorkOrderDto>.Ok((await DtosAsync([w], ct))[0]);
     }
 
     public async Task<Result<WorkOrderDto>> IssuePartsAsync(long id, WorkOrderPartsRequest r, CancellationToken ct = default)
@@ -194,10 +192,67 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Result<WorkOrderDto>.Fail(CoreGuards.Stale); }
         await audit.WriteAsync("Closed", "WorkOrder", w.Id, w.Number, newValues: $"{w.Status}; cost={w.LaborCost + w.PartsCost}", ct: ct);
-        return Result<WorkOrderDto>.Ok((await ToDtosAsync(db, [w], ct))[0]);
+        return Result<WorkOrderDto>.Ok((await DtosAsync([w], ct))[0]);
+    }
+
+    public async Task<Result<WorkOrderDto>> CancelAsync(long id, CancelWorkOrderRequest r, CancellationToken ct = default)
+    {
+        var w = await (await ScopedAsync(ct)).AsTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (w is null) return Result<WorkOrderDto>.Fail(NotFound);
+        if (!Open.Contains(w.Status)) return Result<WorkOrderDto>.Fail("أمر العمل مغلق");
+        if (!CoreGuards.IsCurrent(w.RowVersion, r.RowVersion)) return Result<WorkOrderDto>.Fail(CoreGuards.Stale);
+        var reason = CoreGuards.Clean(r.Reason);
+        if (reason.Length is 0 or > 1000) return Result<WorkOrderDto>.Fail("سبب الإلغاء مطلوب");
+        var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id;
+        if (!CanCancel(w, me, await ManagesAsync(ct))) return Result<WorkOrderDto>.Fail("يلغي البلاغَ مقدّمُه قبل أن تبدأ الصيانة به، أو مسؤول الصيانة");
+        if (await db.SupplyDocuments.AnyAsync(d => d.WorkOrderId == id, ct)) return Result<WorkOrderDto>.Fail("صُرفت مستلزمات على الأمر: أغلقه بنتيجته");
+        w.Status = WorkOrderStatus.Cancelled;
+        w.Outcome = reason;
+        w.ClosedAt = DateTime.UtcNow;
+        if (w.AssetId is { } aid)
+        {
+            var asset = await db.Assets.FirstAsync(a => a.Id == aid, ct);
+            asset.Status = asset.StatusBeforeMaintenance ?? AssetStatus.InStock;
+            asset.StatusBeforeMaintenance = null;
+        }
+        if (w.ReporterEmployeeId != me)
+            await SupplyCommon.NotifyEmployeeAsync(db, w.ReporterEmployeeId, "أُلغي بلاغ العطل", $"{w.Number}: {reason}", "WorkOrder", w.Id, ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<WorkOrderDto>.Fail(CoreGuards.Stale); }
+        await audit.WriteAsync("Cancelled", "WorkOrder", w.Id, w.Number, newValues: reason, ct: ct);
+        return Result<WorkOrderDto>.Ok((await DtosAsync([w], ct))[0]);
+    }
+
+    public async Task<Result<FaultAssetDto>> FaultAssetAsync(string code, CancellationToken ct = default)
+    {
+        var found = await ReportableAsync(CoreGuards.Clean(code), ct);
+        if (!found.Succeeded) return Result<FaultAssetDto>.Fail(found.Error!);
+        var a = (await SupplyCommon.AssetDtosAsync(db, [found.Value!], ct))[0];
+        return Result<FaultAssetDto>.Ok(new FaultAssetDto(a.AssetNumber, a.ItemName, a.HolderName));
     }
 
     // ---- helpers ----
+
+    private async Task<Result<Asset>> ReportableAsync(string code, CancellationToken ct)
+    {
+        var asset = await db.Assets.FirstOrDefaultAsync(a => a.Barcode == code || a.AssetNumber == code, ct);
+        if (asset is null) return Result<Asset>.Fail("لا يوجد أصل بهذا الباركود");
+        if (asset.Status is AssetStatus.Disposed or AssetStatus.Missing) return Result<Asset>.Fail("الأصل مشطوب أو مفقود");
+        return await db.WorkOrders.AnyAsync(w => w.AssetId == asset.Id && Open.Contains(w.Status), ct)
+            ? Result<Asset>.Fail("للأصل أمر عمل مفتوح") : Result<Asset>.Ok(asset);
+    }
+
+    private Task<bool> ManagesAsync(CancellationToken ct) => scope.HasPermissionAsync("SupplyMaintenance.Edit", ct);
+
+    private static bool CanCancel(WorkOrder w, long? employeeId, bool manages) => Open.Contains(w.Status)
+        && (manages || (w.Status == WorkOrderStatus.New && w.AssigneeEmployeeId is null && employeeId is not null && w.ReporterEmployeeId == employeeId));
+
+    private async Task<IReadOnlyList<WorkOrderDto>> DtosAsync(IReadOnlyList<WorkOrder> rows, CancellationToken ct)
+    {
+        var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id;
+        var manages = await ManagesAsync(ct);
+        return (await ToDtosAsync(db, rows, ct)).Zip(rows, (dto, w) => dto with { CanCancel = CanCancel(w, me, manages) && dto.DocumentIds.Count == 0 }).ToList();
+    }
 
     /// <summary>Parts cost: issued quantities at the latest receipt value of each item (no costing method fixed yet).</summary>
     private async Task<decimal> PartsCostAsync(long workOrderId, CancellationToken ct)

@@ -330,6 +330,9 @@ public sealed class SupplyDocumentService(
             if (l.UnitValue is < 0) return $"السطر {i}: القيمة غير صالحة";
             var serial = CoreGuards.CleanOrNull(l.SerialNumber);
             if (serial?.Length > 100) return $"السطر {i}: الرقم التسلسلي طويل";
+            // Only a piece being received is labelled here. Left empty, the system numbers its label.
+            var barcode = isAsset && d.Type == DocumentType.RCV ? CoreGuards.CleanOrNull(l.Barcode) : null;
+            if (barcode?.Length > 64) return $"السطر {i}: الباركود طويل";
             var note = CoreGuards.CleanOrNull(l.Note);
             if (note?.Length > 500) return $"السطر {i}: الملاحظة طويلة";
             // An existing piece is described on the document as it is now; a return defaults to "good", as it is carried out.
@@ -337,7 +340,7 @@ public sealed class SupplyDocumentService(
             lines.Add(new SupplyDocumentLine
             {
                 ItemId = item.Id, Quantity = qty, AssetId = piece?.Id,
-                SerialNumber = piece is not null ? piece.SerialNumber : d.Type == DocumentType.RCV ? serial : null,
+                SerialNumber = piece is not null ? piece.SerialNumber : d.Type == DocumentType.RCV ? serial : null, Barcode = barcode,
                 Condition = condition ?? (piece is null ? null : d.Type == DocumentType.RET ? AssetCondition.Good : piece.Condition),
                 UnitValue = l.UnitValue is { } v ? decimal.Round(v, 2, MidpointRounding.AwayFromZero) : piece?.Value,
                 PurchaseDate = l.PurchaseDate, Note = note,
@@ -347,6 +350,10 @@ public sealed class SupplyDocumentService(
         {
             var serials = lines.Where(l => l.SerialNumber != null).Select(l => (l.ItemId, l.SerialNumber)).ToList();
             if (serials.Count != serials.Distinct().Count()) return "رقم تسلسلي مكرر في المحضر";
+            var labels = lines.Where(l => l.Barcode != null).Select(l => l.Barcode!).ToList();
+            if (labels.Count != labels.Distinct().Count()) return "باركود مكرر في المحضر";
+            if (await db.Assets.Where(a => labels.Contains(a.Barcode)).Select(a => a.Barcode).FirstOrDefaultAsync(ct) is { } used)
+                return $"الباركود {used} مستخدم مسبقاً";
         }
         if (await ObstacleAsync(db, d.Type, r.WarehouseId, lines, ct) is { } obstacle) return obstacle;
 

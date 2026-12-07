@@ -366,6 +366,16 @@ public sealed class SupplyMaintenanceController(IMaintenanceService maintenance)
     [HttpPost("{id:long}/close")]
     [HasPermission("SupplyMaintenance.Edit")]
     public async Task<IActionResult> Close(long id, [FromBody] CloseWorkOrderRequest r, CancellationToken ct) => this.From(await maintenance.CloseAsync(id, r, ct));
+
+    /// <summary>The service decides who may: the reporter at first, maintenance after.</summary>
+    [HttpPost("{id:long}/cancel")]
+    [HasPermission("SupplyMaintenance.Create")]
+    public async Task<IActionResult> Cancel(long id, [FromBody] CancelWorkOrderRequest r, CancellationToken ct) => this.From(await maintenance.CancelAsync(id, r, ct));
+
+    /// <summary>The piece behind a barcode, shown before the report is sent.</summary>
+    [HttpGet("asset")]
+    [HasPermission("SupplyMaintenance.Create")]
+    public async Task<IActionResult> Asset([FromQuery] string? code, CancellationToken ct) => this.From(await maintenance.FaultAssetAsync(code ?? string.Empty, ct));
 }
 
 [ApiController]

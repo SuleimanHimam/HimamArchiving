@@ -3,6 +3,7 @@ using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Organization;
 using Archiving.Domain.Entities;
 using Archiving.Infrastructure.Persistence;
+using Archiving.Infrastructure.Services.Core;
 using Microsoft.EntityFrameworkCore;
 
 namespace Archiving.Infrastructure.Services;
@@ -137,10 +138,12 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
     {
         var q = db.Positions.Include(p => p.OrgUnit).Include(p => p.CurrentOccupant).AsQueryable();
         if (orgUnitId is { } id) q = q.Where(p => p.OrgUnitId == id);
-        return await q.OrderByDescending(p => p.Rank).ThenBy(p => p.Title)
+        var seats = await q.OrderByDescending(p => p.Rank).ThenBy(p => p.Title)
             .Select(p => new PositionDto(p.Id, p.Title, p.Code, p.OrgUnitId, p.OrgUnit.Name, p.Rank,
                 p.CurrentOccupantUserId, p.CurrentOccupant != null ? p.CurrentOccupant.FullName : null, p.IsActive))
             .ToListAsync(ct);
+        var people = await SeatOccupancy.EmployeeNamesAsync(db, seats.Select(s => s.CurrentOccupantUserId), ct);
+        return seats.Select(s => s.CurrentOccupantUserId is { } o && people.TryGetValue(o, out var name) ? s with { CurrentOccupantName = name } : s).ToList();
     }
 
     public async Task<Result<PositionDto>> CreatePositionAsync(CreatePositionRequest r, CancellationToken ct = default)

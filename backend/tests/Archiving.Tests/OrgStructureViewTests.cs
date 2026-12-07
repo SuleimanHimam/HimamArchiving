@@ -102,6 +102,22 @@ public sealed class OrgStructureViewTests
         Assert.Equal(2, tree.Single(n => n.Name == "إدارة عامة تجريبية").Seats); // head + deputy
     }
 
+    [Fact]
+    public async Task A_seat_is_shown_under_its_holders_name_not_their_accounts()
+    {
+        await using var db = await ImportedAsync();
+        var section = await db.OrgUnits.SingleAsync(u => u.Name == "قسم تجريبي");
+        db.Users.Add(new User { Id = 50, FullName = "Test Account", Email = "u50@test.invalid" });
+        (await db.Positions.SingleAsync(p => p.Id == section.ManagerPositionId)).CurrentOccupantUserId = 50;
+        db.Employees.Add(new Employee { EmployeeNumber = "T-1", FullName = "موظف أ", OrgUnitId = section.Id, UserId = 50 });
+        await db.SaveChangesAsync();
+
+        var tree = await new OrgStructureService(db, new NoopAuditWriter()).TreeAsync(null);
+        Assert.Equal("موظف أ", tree.Single(n => n.Id == section.Id).ManagerName);
+        var seats = await new OrganizationService(db, new NoopAuditWriter(), new TestCurrentUser()).ListPositionsAsync(section.Id);
+        Assert.Equal("موظف أ", seats.Single(s => s.CurrentOccupantUserId == 50).CurrentOccupantName);
+    }
+
     [Theory]
     [InlineData(nameof(OrganizationController.Tree), "Organization.View")]
     [InlineData(nameof(OrganizationController.ExportStructure), "Organization.Edit")]

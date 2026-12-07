@@ -821,7 +821,13 @@
       "Deactivated": "أُوقف",
       "PermissionsReset": "أُعيد ضبط الصلاحيات",
       "Login": "تسجيل دخول",
-      "PasswordReset": "إعادة كلمة مرور"
+      "PasswordReset": "إعادة كلمة مرور",
+      "Edited": "عُدِّل",
+      "Updated": "عُدِّل",
+      "Print": "طُبع",
+      "Download": "نُزِّل",
+      "DownloadAttachment": "نُزِّل مرفق",
+      "Act": "أُجري إجراء على"
     },
     "entity": {
       "Document": "وثيقة",
@@ -830,7 +836,52 @@
       "User": "مستخدم",
       "Role": "دور",
       "Workflow": "سير عمل",
-      "Archive": "أرشيف"
+      "Archive": "أرشيف",
+      "SupplyDocument": "محضر",
+      "IssueRequest": "طلب صرف",
+      "WorkOrder": "أمر عمل",
+      "CountCycle": "دورة جرد",
+      "LeaveRequest": "طلب",
+      "Employee": "موظف",
+      "Employees": "موظف",
+      "OrgUnit": "وحدة تنظيمية",
+      "Organization": "الهيكل التنظيمي",
+      "Position": "مقعد",
+      "Site": "معبر",
+      "Sites": "معبر",
+      "Users": "مستخدم",
+      "Correspondence": "مراسلة",
+      "WorkflowDefinition": "مسار اعتماد",
+      "SupplyItems": "لوازم",
+      "SupplyStock": "مخزون",
+      "SupplyOpening": "رصيد افتتاحي",
+      "PersonnelAction": "حركة إدارية",
+      "HrActions": "حركة إدارية",
+      "LeaveType": "نوع إجازة",
+      "Letterhead": "ترويسة",
+      "Settings": "إعدادات",
+      "Lookups": "قائمة مرجعية",
+      "Lookup": "قائمة مرجعية",
+      "PublicHoliday": "عطلة رسمية",
+      "ShiftType": "مناوبة",
+      "DocumentType": "نوع وثيقة",
+      "DocumentCategory": "تصنيف",
+      "Box": "صندوق",
+      "Shelf": "رف",
+      "Cabinet": "خزانة",
+      "Room": "غرفة",
+      "Building": "مبنى",
+      "MonthlyQuota": "حصة شهرية",
+      "Warehouse": "مستودع",
+      "Item": "صنف",
+      "ItemCategory": "فئة أصناف",
+      "Institution": "المؤسسة",
+      "ExternalContact": "جهة اتصال",
+      "ExternalOrganization": "جهة خارجية",
+      "PayElement": "عنصر راتب",
+      "HrPayroll": "الرواتب",
+      "HrShifts": "المناوبات",
+      "HrAttendance": "الدوام"
     },
     "hero": "{{greeting}}، {{name}}"
   },
@@ -1577,9 +1628,11 @@
       "title": "الخدمة الذاتية",
       "notLinked": "حسابك غير مرتبط بسجل موظف. تواصل مع شؤون الموظفين.",
       "balances": "أرصدتي لسنة {{year}}",
-      "requests": "طلباتي",
+      "requests": "طلبات الإجازة والمغادرة",
       "attendance": "دوامي",
-      "payslips": "قسائمي"
+      "payslips": "قسائمي",
+      "supplies": "طلبات اللوازم",
+      "allSupplies": "كل طلبات الصرف"
     },
     "att": {
       "title": "الحضور والدوام",
@@ -1626,7 +1679,8 @@
       "Leave": "إجازة",
       "Mission": "مهمة رسمية",
       "Holiday": "عطلة رسمية",
-      "NoShift": "بلا دوام محدد"
+      "NoShift": "بلا دوام محدد",
+      "Planned": "دوام مقرر"
     },
     "exKind": {
       "Late": "تأخير",
@@ -1841,6 +1895,24 @@
       "noManager": "بلا مدير محدد",
       "directManager": "المدير المباشر",
       "noManagerFound": "غير محدد في الهيكل"
+    },
+    "month": {
+      "calendar": "عرض التقويم",
+      "list": "عرض القائمة",
+      "worked": "أيام الدوام: {{n}}",
+      "leave": "أيام الإجازة: {{n}}",
+      "absent": "الغياب: {{n}}",
+      "late": "دقائق التأخير: {{n}}",
+      "departure": "ساعات المغادرة: {{n}}",
+      "legend": {
+        "present": "حاضر",
+        "plan": "دوام مقرر",
+        "leave": "إجازة معتمدة",
+        "pending": "طلب قيد الاعتماد",
+        "mission": "مهمة رسمية",
+        "holiday": "راحة أو عطلة",
+        "exception": "استثناء"
+      }
     }
   },
   "sup": {
@@ -2022,7 +2094,7 @@
       "number": "رقم الأصل",
       "serial": "الرقم التسلسلي",
       "holderOrPlace": "صاحب العهدة / المكان",
-      "lastCounted": "آخر جرد",
+      "lastCounted": "آخر جرد أو رصيد افتتاحي",
       "holder": "صاحب العهدة",
       "place": "المكان",
       "condition": "الحالة الفنية",
@@ -2081,7 +2153,14 @@
         "submit": "قُدّم المحضر للاعتماد",
         "cancel": "أُلغي المحضر",
         "receive": "تم الاستلام وتحركت الأرصدة"
-      }
+      },
+      "newOf": "محضر {{type}} جديد",
+      "statementHint": "وصف مختصر يظهر في قائمة المحاضر",
+      "unitPrice": "سعر الوحدة (₪)",
+      "barcodeAuto": "يولّده النظام إن تُرك",
+      "fromEmployee": "من عهدة موظف",
+      "fromUnit": "أو من عهدة دائرة",
+      "addAll": "إضافة الكل"
     },
     "req": {
       "title": "طلبات الصرف",
@@ -2142,7 +2221,8 @@
         "fulfil": "صُرف المتوفر وصدر محضر الصرف",
         "close": "أُغلق الطلب بما صُرف",
         "suspend": "عُلّق الطلب وأُرسل تنبيه النقص"
-      }
+      },
+      "issuedBy": "محاضر الصرف"
     },
     "custody": {
       "title": "العهدة",
@@ -2224,7 +2304,12 @@
       "hours": "ساعات العمل",
       "laborCost": "كلفة العمل ₪",
       "closedDone": "أُغلق أمر العمل",
-      "disposalHint": "لم يُصلح: يُحال الأصل للجنة الإتلاف بمحضر إتلاف وشطب"
+      "disposalHint": "لم يُصلح: يُحال الأصل للجنة الإتلاف بمحضر إتلاف وشطب",
+      "noStore": "لا يوجد مستودع صيانة مفعّل. يضيفه مدير اللوازم من إعدادات اللوازم.",
+      "cancel": "إلغاء البلاغ",
+      "cancelReason": "سبب الإلغاء (إلزامي)",
+      "cancelReasonRequired": "سبب الإلغاء مطلوب",
+      "cancelled": "أُلغي البلاغ"
     },
     "open": {
       "title": "استيراد الأرصدة الافتتاحية",

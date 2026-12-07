@@ -213,16 +213,18 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
         if (me is null) return Result<IReadOnlyList<AttendanceDayDto>>.Fail("حسابك غير مرتبط بسجل موظف");
         var (first, last) = ShiftService.MonthRange(year, month);
-        var today = HrCommon.TodayLocal();
-        if (last > today) last = today;
-        if (last < first) return Result<IReadOnlyList<AttendanceDayDto>>.Ok([]);
-        return Result<IReadOnlyList<AttendanceDayDto>>.Ok(await DaysAsync([me], first, last, ct));
+        // The days to come as planned; a roster still being drawn up is not yet the employee's plan.
+        var published = await db.ShiftRosters.AnyAsync(r => r.SiteId == me.SiteId && r.Year == year && r.Month == month && r.Status == RosterStatus.Published, ct);
+        return Result<IReadOnlyList<AttendanceDayDto>>.Ok(await DaysAsync([me], first, last, ct, hidePlan: !published));
     }
 
-    private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct)
+    private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct,
+        bool hidePlan = false)
     {
+        var today = HrCommon.TodayLocal();
         var ids = employees.Select(e => e.Id).ToList();
         var ctx = await ContextAsync(ids, from, to, ct);
+        if (hidePlan) foreach (var cell in ctx.Cells.Keys.Where(k => k.Item2 > today).ToList()) ctx.Cells.Remove(cell);
         var exceptions = (await db.AttendanceExceptions.AsNoTracking()
             .Where(x => ids.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct));
         var names = employees.ToDictionary(e => e.Id, e => e.FullName);
@@ -238,7 +240,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 .Where(p => p.Local >= dayStart && p.Local < dayEnd).OrderBy(p => p.Local).ToList();
             var mine = exceptions.Where(x => x.EmployeeId == e.Id && x.Date == d).Select(x => ExceptionDto(x, names)).ToList();
             var state = exp.State == "Shift"
-                ? mine.Any(x => x.Status == nameof(AttendanceExceptionStatus.Pending)) ? "Exception" : punches.Count > 0 ? "Present" : "Unprocessed"
+                ? d > today ? "Planned" : mine.Any(x => x.Status == nameof(AttendanceExceptionStatus.Pending)) ? "Exception" : punches.Count > 0 ? "Present" : "Unprocessed"
                 : exp.State;
             result.Add(new AttendanceDayDto(e.Id, e.EmployeeNumber, e.FullName, d, exp.Shift?.Name,
                 punches.Count > 0 ? punches[0].Local.ToString("HH:mm") : null,

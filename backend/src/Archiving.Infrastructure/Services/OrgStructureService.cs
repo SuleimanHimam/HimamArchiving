@@ -5,6 +5,7 @@ using Archiving.Domain.Core;
 using Archiving.Domain.Entities;
 using Archiving.Domain.Enums;
 using Archiving.Infrastructure.Persistence;
+using Archiving.Infrastructure.Services.Core;
 using Microsoft.EntityFrameworkCore;
 
 namespace Archiving.Infrastructure.Services;
@@ -24,6 +25,7 @@ public sealed class OrgStructureService(AppDbContext db, IAuditWriter audit) : I
         var seats = await db.Positions.AsNoTracking().Where(p => unitIds.Contains(p.OrgUnitId) && p.IsActive)
             .Select(p => new { p.Id, p.OrgUnitId, p.Title, p.CurrentOccupantUserId, Occupant = p.CurrentOccupant != null ? p.CurrentOccupant.FullName : null })
             .ToListAsync(ct);
+        var people = await SeatOccupancy.EmployeeNamesAsync(db, seats.Select(s => s.CurrentOccupantUserId), ct);
         var employees = await db.Employees.AsNoTracking()
             .Where(e => unitIds.Contains(e.OrgUnitId) && e.Status == EmployeeStatus.Active)
             .GroupBy(e => e.OrgUnitId).Select(g => new { UnitId = g.Key, Count = g.Count() })
@@ -37,7 +39,7 @@ public sealed class OrgStructureService(AppDbContext db, IAuditWriter audit) : I
             var mine = seatsByUnit[u.Id].ToList();
             var head = mine.FirstOrDefault(s => s.Id == u.ManagerPositionId);
             return new OrgTreeNodeDto(u.Id, u.ParentId, u.Name, u.NameEn, u.Code, u.Type.ToString(), u.SortOrder, u.IsActive,
-                u.ManagerPositionId, head?.Title, head?.Occupant,
+                u.ManagerPositionId, head?.Title, head?.CurrentOccupantUserId is { } o ? people.GetValueOrDefault(o, head.Occupant ?? string.Empty) : head?.Occupant,
                 mine.Count, mine.Count(s => s.CurrentOccupantUserId is null), employees.GetValueOrDefault(u.Id),
                 u.SiteId, u.SiteId is { } sid ? sites.GetValueOrDefault(sid) : null);
         }).ToList();

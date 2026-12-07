@@ -184,7 +184,9 @@ public sealed record IssueRequestDto(long Id, string? Number, long RequesterEmpl
     string? OrgUnitName, bool ForDepartment, long WarehouseId, string? WarehouseName, string Justification, string Status,
     long? ApprovalRequestId, DateTime? DecidedAt, DateTime? SuspendedAt, string? DecisionNote, DateTime CreatedAt,
     IReadOnlyList<IssueRequestLineDto> Lines, IReadOnlyList<long> DocumentIds, string RowVersion, long? RequesterUserId = null,
-    string? SuspendedByName = null);
+    string? SuspendedByName = null, IReadOnlyList<IssueRequestDocumentDto>? Documents = null);
+/// <summary>A document the request was issued by.</summary>
+public sealed record IssueRequestDocumentDto(long Id, string? Number, DateOnly DocDate, string Status);
 public sealed record SaveIssueRequestLine(long ItemId, decimal Quantity);
 public sealed record SaveIssueRequest(long? EmployeeId, bool ForDepartment, long WarehouseId, string Justification,
     IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion = null);
@@ -261,7 +263,10 @@ public sealed record WorkOrderQuery(string? Folder, string? Search, int Page = 1
 public sealed record WorkOrderDto(long Id, string Number, long? AssetId, string? AssetNumber, string? ItemName, string? Location,
     long? SiteId, string Description, long ReporterEmployeeId, string? ReporterName, long? AssigneeEmployeeId, string? AssigneeName,
     string Status, string? Assessment, decimal? LaborHours, decimal LaborCost, decimal PartsCost, DateTime CreatedAt,
-    DateTime? ClosedAt, string? Outcome, bool SuggestReplacement, IReadOnlyList<long> DocumentIds, string RowVersion);
+    DateTime? ClosedAt, string? Outcome, bool SuggestReplacement, IReadOnlyList<long> DocumentIds, string RowVersion, bool CanCancel = false);
+/// <summary>The piece a fault is about to be reported on.</summary>
+public sealed record FaultAssetDto(string AssetNumber, string ItemName, string? HolderName);
+public sealed record CancelWorkOrderRequest(string? Reason, string? RowVersion);
 public sealed record ReportFaultRequest(string? Barcode, string? Location, long? SiteId, string Description);
 public sealed record UpdateWorkOrderRequest(long? AssigneeEmployeeId, string Status, string? Assessment, string? RowVersion);
 public sealed record WorkOrderPartsRequest(long WarehouseId, IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion);
@@ -278,6 +283,10 @@ public interface IMaintenanceService
     /// <summary>Issues maintenance supplies on the work order (executed ISS document from a maintenance warehouse).</summary>
     Task<Result<WorkOrderDto>> IssuePartsAsync(long id, WorkOrderPartsRequest request, CancellationToken ct = default);
     Task<Result<WorkOrderDto>> CloseAsync(long id, CloseWorkOrderRequest request, CancellationToken ct = default);
+    /// <summary>A report made by mistake: by whoever made it while nobody has taken it up, or by maintenance.</summary>
+    Task<Result<WorkOrderDto>> CancelAsync(long id, CancelWorkOrderRequest request, CancellationToken ct = default);
+    /// <summary>The piece with this barcode, if a fault can be reported on it.</summary>
+    Task<Result<FaultAssetDto>> FaultAssetAsync(string code, CancellationToken ct = default);
 }
 
 // ---- Opening balances (الأرصدة الافتتاحية) ----
