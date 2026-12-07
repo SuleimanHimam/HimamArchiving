@@ -221,7 +221,7 @@ public sealed class LetterheadRenderer : ILetterheadRenderer
             ? value
             : fallback;
 
-    private static byte[]? DecodeLogo(string? dataUri)
+    internal static byte[]? DecodeLogo(string? dataUri)
     {
         if (string.IsNullOrWhiteSpace(dataUri)) return null;
         var comma = dataUri.IndexOf(',');

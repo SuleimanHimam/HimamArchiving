@@ -1,4 +1,5 @@
 using Archiving.Api.Authorization;
+using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Hr;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -107,12 +108,15 @@ public sealed class HrLeaveController(ILeaveService leave) : ControllerBase
     /// <summary>The printable form of one of the caller's own requests; records the print.</summary>
     [HttpPost("mine/{id:long}/print")]
     [HasPermission("SelfService.View")]
-    public async Task<IActionResult> PrintMine(long id, CancellationToken ct) => this.From(await leave.PrintAsync(id, mineOnly: true, ct));
+    public async Task<IActionResult> PrintMine(long id, CancellationToken ct) => Form(await leave.PrintAsync(id, mineOnly: true, ct));
 
     /// <summary>The printable form of a request in the caller's HR scope; records the print.</summary>
     [HttpPost("{id:long}/print")]
     [HasPermission("HrLeave.View")]
-    public async Task<IActionResult> Print(long id, CancellationToken ct) => this.From(await leave.PrintAsync(id, mineOnly: false, ct));
+    public async Task<IActionResult> Print(long id, CancellationToken ct) => Form(await leave.PrintAsync(id, mineOnly: false, ct));
+
+    private IActionResult Form(Result<LeaveFormFile> r) =>
+        r.Succeeded ? File(r.Value!.Content, "application/pdf", r.Value.FileName) : BadRequest(new { error = r.Error });
 
     [HttpGet("balances/mine")]
     [HasPermission("SelfService.View")]

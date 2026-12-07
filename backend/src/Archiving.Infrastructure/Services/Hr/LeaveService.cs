@@ -145,17 +145,50 @@ public sealed class LeaveService(
         return l is null ? Result<ApprovalProgressDto>.Fail(NotFound) : Result<ApprovalProgressDto>.Ok(await TrailAsync(l.ApprovalRequestId, ct));
     }
 
-    public async Task<Result<LeavePrintDto>> PrintAsync(long id, bool mineOnly, CancellationToken ct = default)
+    public async Task<Result<LeaveFormFile>> PrintAsync(long id, bool mineOnly, CancellationToken ct = default)
     {
         var l = await (await ReadableAsync(mineOnly, ct)).Include(r => r.LeaveType).FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (l is null) return Result<LeavePrintDto>.Fail(NotFound);
-        if (l.Status == LeaveRequestStatus.Draft) return Result<LeavePrintDto>.Fail("لا يُطبع الطلب قبل تقديمه");
-        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct);
-        var unit = await db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
-        var by = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
+        if (l is null) return Result<LeaveFormFile>.Fail(NotFound);
+        if (l.Status == LeaveRequestStatus.Draft) return Result<LeaveFormFile>.Fail("لا يُطبع الطلب قبل تقديمه");
+        var form = await FormAsync(l, ct);
+        var pdf = LeaveFormPdf.Render(form);
         await audit.WriteAsync("Printed", "LeaveRequest", l.Id, l.Number ?? l.LeaveType.Name, ct: ct);
-        return Result<LeavePrintDto>.Ok(new LeavePrintDto((await ToDtosAsync(db, [l], ct))[0], e.EmployeeNumber, e.JobTitle, unit,
-            await TrailAsync(l.ApprovalRequestId, ct), by, DateTime.UtcNow));
+        return Result<LeaveFormFile>.Ok(new LeaveFormFile(pdf, $"{form.Number}.pdf"));
+    }
+
+    /// <summary>What the paper form of <paramref name="l"/> (with its type loaded) shows.</summary>
+    private async Task<LeaveForm> FormAsync(LeaveRequest l, CancellationToken ct)
+    {
+        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct);
+        var inst = await db.Institutions.AsNoTracking().OrderBy(x => x.Id).Select(x => new { x.Name, x.NameEn, x.LogoBase64 }).FirstOrDefaultAsync(ct);
+        var unit = await db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+        var substitute = l.SubstituteEmployeeId is { } sub ? await db.Employees.Where(x => x.Id == sub).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
+        var request = l.ApprovalRequestId is { } rid
+            ? await db.ApprovalRequests.AsNoTracking().Where(a => a.Id == rid).Select(a => new { a.Number, a.CreatedAt }).FirstOrDefaultAsync(ct) : null;
+        var by = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
+
+        LeaveFormBalance? balance = null;
+        if (l.LeaveType.DeductsBalance)
+        {
+            var moves = await db.LeaveBalanceMovements.AsNoTracking()
+                .Where(m => m.EmployeeId == l.EmployeeId && m.LeaveTypeId == l.LeaveTypeId && m.Year == l.FromDate.Year).ToListAsync(ct);
+            var previous = moves.Where(m => m.Kind is LeaveMovementKind.CarryOver or LeaveMovementKind.Opening).Sum(m => m.Quantity);
+            var used = -moves.Where(m => m.Kind is LeaveMovementKind.Taken or LeaveMovementKind.Attendance or LeaveMovementKind.Reversal).Sum(m => m.Quantity);
+            var remaining = moves.Sum(m => m.Quantity);
+            balance = new LeaveFormBalance(l.FromDate.Year, remaining - previous + used, previous, used, remaining);
+        }
+
+        // Back on the first working day after the leave, on the calendar its days were counted by.
+        var settings = await HrCommon.SettingsAsync(db, ct);
+        var holidays = await HrCommon.HolidaysAsync(db, l.ToDate, l.ToDate.AddDays(60), ct);
+        var back = l.ToDate.AddDays(1);
+        for (var i = 0; i < 60 && !WorkCalendar.IsWorkingDay(back, settings.Weekend, holidays); i++) back = back.AddDays(1);
+
+        return new LeaveForm(inst?.Name ?? string.Empty, inst?.NameEn, LetterheadRenderer.DecodeLogo(inst?.LogoBase64), l.LeaveType.Kind, l.LeaveType.Name,
+            l.Number ?? request?.Number ?? $"#{l.Id}", l.Status, e.EmployeeNumber, e.FullName, e.JobTitle, unit, l.LeaveType.Unit, l.FromDate, l.ToDate,
+            l.FromTime, l.ToTime, l.Quantity, l.Reason, substitute,
+            request is null ? null : DateOnly.FromDateTime(HrCommon.ToLocal(request.CreatedAt)), back, balance,
+            (await TrailAsync(l.ApprovalRequestId, ct)).Steps, by, HrCommon.ToLocal(DateTime.UtcNow));
     }
 
     /// <summary>Self-service reads the caller's own requests only; everyone else goes through the HR scope.</summary>

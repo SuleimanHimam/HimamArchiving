@@ -328,10 +328,41 @@ public class HrPhase2Tests
         await svc.SubmitAsync(b.Value!.Id);
 
         var form = (await svc.PrintAsync(a.Value.Id, mineOnly: true)).Value!;
-        Assert.Equal("T-1", form.EmployeeNumber);
-        Assert.Equal("دائرة أ", form.OrgUnitName);
+        Assert.Equal("%PDF"u8.ToArray(), form.Content[..4]);
+        Assert.EndsWith(".pdf", form.FileName);
         Assert.False((await svc.PrintAsync(b.Value.Id, mineOnly: true)).Succeeded);   // a colleague's: not through self-service
         Assert.True((await svc.PrintAsync(b.Value.Id, mineOnly: false)).Succeeded);   // HR scope reaches it
+    }
+
+    [Fact]
+    public void A_form_names_the_direct_manager_first_and_the_authority_only_at_the_end()
+    {
+        ApprovalStepDto Step(string stage, string action, int hour) => new(stage, stage, action, new DateTime(2026, 12, 1, hour, 0, 0), null);
+        ApprovalStepDto[] steps = [Step("المدير", "Approved", 8), Step("الموارد", "Returned", 9), Step("الموارد", "Approved", 10)];
+
+        var pending = LeaveFormPdf.Decisions(LeaveRequestStatus.Submitted, steps);
+        Assert.Equal(("المدير", null), (pending.Direct!.StageName, pending.Final?.StageName));   // two of three: not the authority yet
+
+        var done = LeaveFormPdf.Decisions(LeaveRequestStatus.Approved, [.. steps, Step("المدير العام", "Approved", 11)]);
+        Assert.Equal(("المدير", "المدير العام"), (done.Direct!.StageName, done.Final!.StageName));
+
+        var single = LeaveFormPdf.Decisions(LeaveRequestStatus.Approved, steps[..1]);
+        Assert.Equal(("المدير", null), (single.Direct!.StageName, single.Final?.StageName));
+    }
+
+    [Theory]
+    [InlineData(LeaveKind.Leave)]
+    [InlineData(LeaveKind.Departure)]
+    [InlineData(LeaveKind.Mission)]
+    public void A_form_prints_whatever_it_is_given(LeaveKind kind)
+    {
+        var words = string.Join(' ', Enumerable.Repeat("كلام", 300));
+        var run = new string('ط', 200);
+        ApprovalStepDto[] steps = [new(run, run, "Approved", DateTime.UtcNow, null), new(words, words, "Rejected", DateTime.UtcNow, words)];
+        var form = new LeaveForm(words, run, "<svg/>"u8.ToArray(), kind, run, run, LeaveRequestStatus.Rejected, run, run, words, run,
+            LeaveUnit.Days, new(2026, 12, 1), new(2026, 12, 3), new(9, 0), new(11, 30), 3, words, run, new(2026, 11, 30), new(2026, 12, 4),
+            new LeaveFormBalance(2026, 30, 5, 2, 33), steps, run, DateTime.UtcNow);
+        Assert.Equal("%PDF"u8.ToArray(), LeaveFormPdf.Render(form)[..4]);
     }
 
     [Fact]
