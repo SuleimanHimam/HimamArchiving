@@ -28,8 +28,10 @@ public interface IApprovalEffect
     Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
+/// <param name="RequesterUserId">Whose request it is when the system raises it for somebody (a department's
+/// monthly quota): the path starts from them and they, not the caller, may not decide it. Null = the caller.</param>
 public sealed record SubmitApprovalRequest(
-    string RequestType, string SourceModule, long SourceId, string Title, long WorkflowDefinitionId);
+    string RequestType, string SourceModule, long SourceId, string Title, long WorkflowDefinitionId, long? RequesterUserId = null);
 
 public sealed record ApprovalRequestDto(
     long Id, string Number, string RequestType, string SourceModule, long SourceId, string Title,

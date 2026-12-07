@@ -45,13 +45,15 @@ public sealed class ApprovalService(
                 SourceModule = r.SourceModule,
                 SourceId = r.SourceId,
                 Title = r.Title.Length > 300 ? r.Title[..300] : r.Title,
-                RequesterUserId = currentUser.UserId,
+                RequesterUserId = r.RequesterUserId ?? currentUser.UserId,
             };
             db.ApprovalRequests.Add(request);
             await db.SaveChangesAsync(ct);
 
-            var started = await workflow.StartAsync(
-                new StartWorkflowRequest(r.WorkflowDefinitionId, IApprovalOutcomeHandler.EntityType, request.Id), ct);
+            var run = new StartWorkflowRequest(r.WorkflowDefinitionId, IApprovalOutcomeHandler.EntityType, request.Id);
+            var started = r.RequesterUserId is { } onBehalfOf
+                ? await workflow.StartForAsync(run, onBehalfOf, ct)
+                : await workflow.StartAsync(run, ct);
             if (!started.Succeeded) return Result<ApprovalRequestDto>.Fail(started.Error ?? "تعذّر بدء مسار الموافقة");
 
             request.WorkflowInstanceId = started.Value!.Id;

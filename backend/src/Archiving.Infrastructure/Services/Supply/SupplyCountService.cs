@@ -234,11 +234,21 @@ public sealed class SupplyCountService(
 
     public async Task<Result<CountCycleDto>> SettleAsync(long id, CancellationToken ct = default)
     {
+        // All or nothing (QA 65, 67): a refused submission used to leave its adjustment behind as a draft that
+        // could be submitted by hand and book the same difference again.
+        string? error;
+        try { error = await db.InTransactionAsync(() => SettleCoreAsync(id, ct), e => e is null, ct); }
+        catch (DbUpdateConcurrencyException) { error = CoreGuards.Stale; }   // a second click, or another user
+        return error is null ? await GetAsync(id, ct) : Result<CountCycleDto>.Fail(error);
+    }
+
+    private async Task<string?> SettleCoreAsync(long id, CancellationToken ct)
+    {
         var c = await db.CountCycles.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (c is null) return Result<CountCycleDto>.Fail(NotFound);
-        if (c.Status != CountStatus.Reconciled) return Result<CountCycleDto>.Fail("الاعتماد بعد المطابقة");
+        if (c is null) return NotFound;
+        if (c.Status != CountStatus.Reconciled) return "الاعتماد بعد المطابقة";
         var variances = await db.CountVariances.AsNoTracking().Where(v => v.CountCycleId == id).ToListAsync(ct);
-        if (variances.Any(v => string.IsNullOrWhiteSpace(v.Justification))) return Result<CountCycleDto>.Fail("برّر كل فرق قبل الاعتماد");
+        if (variances.Any(v => string.IsNullOrWhiteSpace(v.Justification))) return "برّر كل فرق قبل الاعتماد";
 
         // Only quantity differences, missing pieces and condition changes touch the records. A piece found in the
         // wrong place goes by a custody-transfer document; an unknown label is investigated, not booked.
@@ -265,7 +275,15 @@ public sealed class SupplyCountService(
             c.ClosedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("Closed", "CountCycle", c.Id, c.Name, newValues: "no adjustment", ct: ct);
-            return await GetAsync(id, ct);
+            return null;
+        }
+        if (await SupplyDocumentService.PathErrorAsync(db, DocumentType.ADJ, ct) is { } noPath) return noPath;
+
+        // Drafts an earlier failed attempt left for this count: one count has one adjustment.
+        foreach (var leftover in await db.SupplyDocuments.Where(d => d.CountCycleId == id && d.Status == DocumentStatus.Draft).ToListAsync(ct))
+        {
+            leftover.Status = DocumentStatus.Cancelled;
+            await audit.WriteAsync("Cancelled", "SupplyDocument", leftover.Id, leftover.Title, newValues: "superseded by the count's adjustment", ct: ct);
         }
 
         var doc = new SupplyDocument
@@ -276,18 +294,12 @@ public sealed class SupplyCountService(
         foreach (var l in lines) doc.Lines.Add(l);
         db.SupplyDocuments.Add(doc);
         await db.SaveChangesAsync(ct);
-        var error = await SupplyDocumentService.SubmitCoreAsync(db, approvals, numbering, audit, doc, ct);
-        if (error is not null)
-        {
-            db.SupplyDocuments.Remove(doc);
-            await db.SaveChangesAsync(ct);
-            return Result<CountCycleDto>.Fail(error);
-        }
+        if (await SupplyDocumentService.SubmitCoreAsync(db, approvals, numbering, audit, doc, ct) is { } error) return error;
         c.Status = CountStatus.Settling;
         c.AdjustmentDocumentId = doc.Id;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Settling", "CountCycle", c.Id, c.Name, newValues: doc.Number, ct: ct);
-        return await GetAsync(id, ct);
+        return null;
     }
 
     public async Task<Result<CountCycleDto>> CancelAsync(long id, CancellationToken ct = default)

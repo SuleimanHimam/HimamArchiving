@@ -34,6 +34,20 @@ internal static class SupplyCommon
         return (await db.Warehouses.AsNoTracking().Where(w => w.KeeperEmployeeId == me.Id).Select(w => w.Id).ToListAsync(ct)).ToHashSet();
     }
 
+    /// <summary>A document type as the screens name it.</summary>
+    public static string TypeName(DocumentType type) => type switch
+    {
+        DocumentType.RCV => "استلام من مورد",
+        DocumentType.ISS => "صرف",
+        DocumentType.TRF => "نقل عهدة",
+        DocumentType.MOV => "نقل بين مستودعات",
+        DocumentType.RET => "إرجاع",
+        DocumentType.DSP => "إتلاف وشطب",
+        DocumentType.ADJ => "تسوية جرد",
+        DocumentType.OPN => "رصيد افتتاحي",
+        _ => type.ToString(),
+    };
+
     public static async Task<Dictionary<string, string>> SettingsAsync(AppDbContext db, CancellationToken ct) =>
         await db.SupplySettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value, ct);
 

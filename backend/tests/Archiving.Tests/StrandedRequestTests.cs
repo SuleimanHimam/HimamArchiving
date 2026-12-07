@@ -178,6 +178,79 @@ public sealed class StrandedRequestTests
         Assert.Single(await r.AlertsAsync());
     }
 
+    // ---- a stage fixed to one seat or person (QA 43, 65, 70) ----
+
+    /// <summary>The path becomes one stage, fixed to a seat or to a person.</summary>
+    private static void Fixed(AppDbContext db, long? seat = null, long? person = null)
+    {
+        var stages = db.WorkflowStages.Where(s => s.WorkflowDefinitionId == 7).OrderBy(s => s.Order).ToList();
+        db.WorkflowStages.Remove(stages[1]);
+        stages[0].IsFinal = true;
+        stages[0].AssignmentType = DynamicAssignmentType.Static;
+        stages[0].AssigneeType = seat is null ? StageAssigneeType.User : StageAssigneeType.Position;
+        stages[0].AssigneePositionId = seat;
+        stages[0].AssigneeUserId = person;
+    }
+
+    [Fact]
+    public async Task A_fixed_seat_held_by_somebody_else_keeps_the_request()
+    {
+        var r = await StartAsync(db => Fixed(db, seat: SectionSeat));
+        Assert.Equal(SectionHead, (await r.OpenAsync()).AssignedToUserId);
+    }
+
+    [Fact]
+    public async Task A_fixed_seat_held_by_the_requester_passes_to_the_manager_above()
+    {
+        var r = await StartAsync(db => Fixed(db, seat: SectionSeat), requester: SectionHead);
+        var task = await r.OpenAsync();
+        Assert.Equal((Head, TopSeat), (task.AssignedToUserId, task.AssignedToPositionId));
+        Assert.Empty(await r.AlertsAsync());
+        Assert.Null(await r.ActAsync(Head));
+        Assert.Equal(WorkflowStatus.Completed, (await r.Db.WorkflowInstances.SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task A_vacant_fixed_seat_passes_to_the_manager_above()
+    {
+        var r = await StartAsync(db => { Fixed(db, seat: SectionSeat); Seat(db, SectionSeat, null); });
+        Assert.Equal(Head, (await r.OpenAsync()).AssignedToUserId);
+    }
+
+    [Fact]
+    public async Task A_fixed_person_who_is_the_requester_passes_to_their_manager()
+    {
+        var seated = await StartAsync(db => Fixed(db, person: SectionHead), requester: SectionHead);
+        Assert.Equal(Head, (await seated.OpenAsync()).AssignedToUserId);
+        var unseated = await StartAsync(db => Fixed(db, person: Clerk), requester: Clerk);   // no seat: by department
+        Assert.Equal(SectionHead, (await unseated.OpenAsync()).AssignedToUserId);
+    }
+
+    [Fact]
+    public async Task A_request_already_stuck_on_its_own_approver_is_freed_by_the_sweep()
+    {
+        var r = await StartAsync(db => { Fixed(db, seat: SectionSeat); Seat(db, TopSeat, null); }, requester: SectionHead);
+        Assert.Single(await r.AlertsAsync());            // the manager above is vacant: nobody can decide
+        Assert.Equal(SectionHead, (await r.OpenAsync()).AssignedToUserId);
+        Seat(r.Db, TopSeat, Head);
+        await r.Db.SaveChangesAsync();
+        Assert.Equal(1, await r.SweepAsync());
+        Assert.Equal(Head, (await r.OpenAsync()).AssignedToUserId);
+    }
+
+    [Fact]
+    public async Task A_run_started_for_somebody_is_theirs_and_the_starter_may_decide_it()
+    {
+        var r = await StartAsync();
+        r.Db.ApprovalRequests.Add(new ApprovalRequest { Id = 900, Number = "REQ-Q", RequestType = "test.leave", SourceModule = "Supply", SourceId = 2, Title = "حصة", RequesterUserId = Clerk });
+        await r.Db.SaveChangesAsync();
+        r.Me.UserId = SectionHead;   // presses the button, for the clerk
+        var started = await r.Engine.StartForAsync(new StartWorkflowRequest(7, IApprovalOutcomeHandler.EntityType, 900), Clerk);
+        var task = await r.Db.WorkflowTasks.SingleAsync(t => t.WorkflowInstanceId == started.Value!.Id);
+        Assert.Equal(SectionHead, task.AssignedToUserId);
+        Assert.Null((await r.Engine.ActOnTaskAsync(task.Id, new WorkflowActionRequest(WorkflowActionType.Approve, null, null))).Error);
+    }
+
     [Fact]
     public async Task An_account_without_a_department_is_routed_by_its_employee_record()
     {

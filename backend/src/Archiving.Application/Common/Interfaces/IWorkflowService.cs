@@ -17,6 +17,10 @@ public interface IWorkflowService
 
     // Instances
     Task<Result<WorkflowInstanceDto>> StartAsync(StartWorkflowRequest request, CancellationToken ct = default);
+    /// <summary>Starts a run in somebody else's name, for a module that raises requests by itself. Not part of
+    /// <see cref="StartWorkflowRequest"/>, which clients send: nobody names the initiator from outside.</summary>
+    Task<Result<WorkflowInstanceDto>> StartForAsync(StartWorkflowRequest request, long initiatorUserId, CancellationToken ct = default) =>
+        throw new NotSupportedException();
     Task<Result<WorkflowInstanceDto>> GetInstanceAsync(long id, CancellationToken ct = default);
 
     // Worklist (the caller's open tasks) + acting on a task
