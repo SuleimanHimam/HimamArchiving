@@ -104,7 +104,7 @@ export default function MailAttachmentsPanel({
           {attachments.map((a) => (
             <li key={a.id}>
               <Paperclip size={14} aria-hidden /> {a.fileName}{' '}
-              <span className="muted mono">{Math.round(a.sizeBytes / 1024)} KB · {a.ocrStatus}</span>
+              <span className="muted mono">{Math.round(a.sizeBytes / 1024)} KB{a.ocrStatus !== 'NotApplicable' && ` · ${a.ocrStatus}`}</span>
               {canEdit && onRemove && (
                 <button type="button" className="btn btn-ghost btn-sm" title="حذف المرفق"
                   disabled={busy} onClick={() => remove(a)}><Trash2 size={14} aria-hidden /></button>

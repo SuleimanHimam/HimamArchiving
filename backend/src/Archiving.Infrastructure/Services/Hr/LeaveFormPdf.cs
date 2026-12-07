@@ -53,7 +53,7 @@ internal static class LeaveFormPdf
             page.Footer().BorderTop(.75f).PaddingTop(3).Row(r =>
             {
                 r.RelativeItem().Text(f.Kind == LeaveKind.Leave ? "نموذج رقم (4) ديوان الموظفين العام (إجازة داخلية)" : string.Empty).FontSize(8);
-                r.RelativeItem().AlignLeft().Text($"{Ltr(f.Number)} · طُبع بواسطة {f.PrintedBy ?? "—"} · {Ltr(f.PrintedAt.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))}").FontSize(8);
+                r.RelativeItem().AlignLeft().Text($"{Ltr(f.Number)} · {(f.PrintedBy is { } by ? $"طُبع بواسطة {by}" : "أصدره النظام")} · {Ltr(f.PrintedAt.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))}").FontSize(8);
             });
         })).GeneratePdf();
     }

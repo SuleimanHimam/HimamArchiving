@@ -24,7 +24,7 @@ internal static class HrCommon
     public static DateOnly TodayLocal() => DateOnly.FromDateTime(ToLocal(DateTime.UtcNow));
 
     public sealed record Settings(IReadOnlySet<DayOfWeek> Weekend, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId,
-        ApproverAbsenceMode ApproverAbsence);
+        ApproverAbsenceMode ApproverAbsence, bool LeaveInMail);
 
     public static async Task<Settings> SettingsAsync(AppDbContext db, CancellationToken ct)
     {
@@ -35,7 +35,8 @@ internal static class HrCommon
             long.TryParse(rows.GetValueOrDefault(HrSettingKeys.AbsenceLeaveTypeId), out var l) ? l : null,
             // Unset or unreadable: the interim default.
             Enum.TryParse<ApproverAbsenceMode>(rows.GetValueOrDefault(HrSettingKeys.ApproverAbsence), out var m) && Enum.IsDefined(m)
-                ? m : ApproverAbsenceMode.SubstituteThenUp);
+                ? m : ApproverAbsenceMode.SubstituteThenUp,
+            rows.GetValueOrDefault(HrSettingKeys.LeaveInMail) != "false");
     }
 
     public static async Task<IReadOnlySet<DateOnly>> HolidaysAsync(AppDbContext db, DateOnly from, DateOnly to, CancellationToken ct) =>

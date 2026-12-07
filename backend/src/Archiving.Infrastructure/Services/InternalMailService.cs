@@ -46,10 +46,14 @@ public sealed class InternalMailService(
            `SenderOrgUnitId` snapshot: the snapshot records where the sender sat when they wrote,
            and a manager needs their department's mail as it stands today, including what someone
            sent before transferring in. */
+        // An approval request (a leave and its reason) is nobody's correspondence but those on its path: a
+        // manager reads the ones that reach them, not all their staff's.
+        const string approval = Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType;
         return q.Where(x => x.SenderUserId == me || x.Reads.Any(rd => rd.UserId == me)
-            || db.Users.Any(u => u.Id == x.SenderUserId && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))
-            || x.Reads.Any(rd => db.Users.Any(u => u.Id == rd.UserId
-                && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))));
+            || (!db.WorkflowInstances.Any(i => i.Id == x.WorkflowInstanceId && i.EntityType == approval)
+                && (db.Users.Any(u => u.Id == x.SenderUserId && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))
+                    || x.Reads.Any(rd => db.Users.Any(u => u.Id == rd.UserId
+                        && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))))));
     }
 
     // ── Create ────────────────────────────────────────────────────────────────

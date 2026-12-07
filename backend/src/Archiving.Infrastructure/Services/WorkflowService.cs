@@ -214,12 +214,14 @@ public sealed class WorkflowService(
     // ---- Instances ----
 
     public Task<Result<WorkflowInstanceDto>> StartAsync(StartWorkflowRequest r, CancellationToken ct = default) =>
-        StartCoreAsync(r, currentUser.UserId, ct);
+        StartCoreAsync(r, currentUser.UserId, null, ct);
 
-    public Task<Result<WorkflowInstanceDto>> StartForAsync(StartWorkflowRequest r, long initiatorUserId, CancellationToken ct = default) =>
-        StartCoreAsync(r, initiatorUserId, ct);
+    public Task<Result<WorkflowInstanceDto>> StartForAsync(StartWorkflowRequest r, long initiatorUserId,
+        long? rootInternalMailId = null, CancellationToken ct = default) =>
+        StartCoreAsync(r, initiatorUserId, rootInternalMailId, ct);
 
-    private async Task<Result<WorkflowInstanceDto>> StartCoreAsync(StartWorkflowRequest r, long? initiatorUserId, CancellationToken ct)
+    private async Task<Result<WorkflowInstanceDto>> StartCoreAsync(StartWorkflowRequest r, long? initiatorUserId,
+        long? rootInternalMailId, CancellationToken ct)
     {
         var def = await db.WorkflowDefinitions.Include(d => d.Stages)
             .FirstOrDefaultAsync(d => d.Id == r.WorkflowDefinitionId && d.IsActive, ct);
@@ -237,10 +239,15 @@ public sealed class WorkflowService(
             // A mail-driven run keeps the correspondence that raised it: every message the engine
             // generates threads under it, so the request and its whole approval chain stay one
             // conversation in المراسلات.
-            RootInternalMailId = r.EntityType == InternalMailEntityType ? r.EntityId : null,
+            RootInternalMailId = r.EntityType == InternalMailEntityType ? r.EntityId : rootInternalMailId,
         };
         db.WorkflowInstances.Add(instance);
         await db.SaveChangesAsync(ct);
+        if (rootInternalMailId is { } rootId && await db.InternalMails.FirstOrDefaultAsync(m => m.Id == rootId, ct) is { } root)
+        {
+            root.WorkflowInstanceId = instance.Id;
+            root.WorkflowRole = WorkflowMailRole.Origin;
+        }
 
         var ordered = def.Stages.OrderBy(s => s.Order).ToList();
         await OpenStageOrGroupAsync(instance, ordered, ordered[0], ct);
@@ -462,7 +469,8 @@ public sealed class WorkflowService(
             instance.CurrentStage?.Name, stepIndex < 1 ? ordered.Count : stepIndex, ordered.Count,
             mail.WorkflowRole?.ToString(),
             mine is not null, mine?.Id, mine?.Stage.AllowedActions.ToString(), mine?.DueAt,
-            instance.Status == WorkflowStatus.ChangesRequested && instance.InitiatedByUserId == me,
+            // An approval request goes back on its path from its own screen, where it is corrected.
+            instance.Status == WorkflowStatus.ChangesRequested && instance.InitiatedByUserId == me && !IsApprovalRequest(instance),
             await TimelineAsync(iid, ct));
     }
 
@@ -1115,6 +1123,7 @@ public sealed class WorkflowService(
                 instance.CurrentAssigneePositionId = seat;
                 await NotifyAssigneeAsync(instance, task.Stage, person ?? p, ct);
                 await db.SaveChangesAsync(ct);
+                await mailRouter.SendStepAsync(instance.Id, task.Id, ct);
                 await audit.WriteAsync("ApproverFound", instance.EntityType, instance.EntityId, task.Stage.Name, newValues: $"user {person}", ct: ct);
                 moved++;
                 continue;

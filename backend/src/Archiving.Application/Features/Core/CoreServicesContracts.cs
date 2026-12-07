@@ -30,8 +30,23 @@ public interface IApprovalEffect
 
 /// <param name="RequesterUserId">Whose request it is when the system raises it for somebody (a department's
 /// monthly quota): the path starts from them and they, not the caller, may not decide it. Null = the caller.</param>
+/// <param name="InCorrespondence">Also carry the request through المراسلات: one message when it is submitted, one
+/// to each approver and one with the result, all in one thread.</param>
 public sealed record SubmitApprovalRequest(
-    string RequestType, string SourceModule, long SourceId, string Title, long WorkflowDefinitionId, long? RequesterUserId = null);
+    string RequestType, string SourceModule, long SourceId, string Title, long WorkflowDefinitionId, long? RequesterUserId = null,
+    bool InCorrespondence = false);
+
+/// <summary>The paper form of a request. <paramref name="OwnerUserId"/> is whom the request is about, when somebody
+/// else may have submitted it for them.</summary>
+public sealed record RequestFormFile(byte[] Content, string FileName, long? OwnerUserId);
+
+/// <summary>Makes a request type's paper form, attached to the messages its approval sends.</summary>
+public interface IRequestForm
+{
+    string RequestType { get; }
+    /// <summary>The form as the request stands now; null while the source record is not linked to the request yet.</summary>
+    Task<RequestFormFile?> RenderAsync(long approvalRequestId, CancellationToken ct);
+}
 
 public sealed record ApprovalRequestDto(
     long Id, string Number, string RequestType, string SourceModule, long SourceId, string Title,

@@ -15,7 +15,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
     public async Task<HrSettingsDto> GetSettingsAsync(CancellationToken ct = default)
     {
         var s = await HrCommon.SettingsAsync(db, ct);
-        return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId, s.ApproverAbsence.ToString());
+        return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId,
+            s.ApproverAbsence.ToString(), s.LeaveInMail);
     }
 
     public async Task<Result<HrSettingsDto>> SaveSettingsAsync(SaveHrSettingsRequest r, CancellationToken ct = default)
@@ -42,6 +43,7 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         await SetAsync(HrSettingKeys.DefaultShiftTypeId, r.DefaultShiftTypeId?.ToString() ?? string.Empty, ct);
         await SetAsync(HrSettingKeys.AbsenceLeaveTypeId, r.AbsenceLeaveTypeId?.ToString() ?? string.Empty, ct);
         if (absence is { } mode) await SetAsync(HrSettingKeys.ApproverAbsence, mode.ToString(), ct);
+        if (r.LeaveInMail is { } inMail) await SetAsync(HrSettingKeys.LeaveInMail, inMail ? "true" : "false", ct);
         await db.SaveChangesAsync(ct);
         var after = await GetSettingsAsync(ct);
         await audit.WriteAsync("Updated", "HrSettings", 0, "إعدادات الدوام", CoreGuards.Json(before), CoreGuards.Json(after), ct);

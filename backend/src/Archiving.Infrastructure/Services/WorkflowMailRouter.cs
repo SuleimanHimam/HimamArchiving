@@ -1,5 +1,6 @@
 using System.Text;
 using Archiving.Application.Common.Interfaces;
+using Archiving.Application.Features.Core;
 using Archiving.Domain.Entities;
 using Archiving.Domain.Enums;
 using Archiving.Infrastructure.Persistence;
@@ -16,11 +17,105 @@ namespace Archiving.Infrastructure.Services;
 /// the request shows the whole approval chain as one conversation in the existing thread view. Nothing
 /// here duplicates a document: the step message carries no attachments of its own and points back at
 /// the root, whose attachments and permissions continue to apply.</para>
+///
+/// <para>An approval request whose type has a paper form (<see cref="IRequestForm"/>) is the exception: the root is
+/// the requester's, so an approver could not open it. Each message carries the form as it stood when it was sent.</para>
 /// </summary>
 public sealed class WorkflowMailRouter(
     AppDbContext db,
+    IFileStorage storage,
+    IEnumerable<IRequestForm> forms,
     ILogger<WorkflowMailRouter> log) : IWorkflowMailRouter
 {
+    private const string ApprovalEntity = IApprovalOutcomeHandler.EntityType;
+    private const int SubjectLength = 256;
+
+    public async Task<long?> OpenRequestAsync(long approvalRequestId, CancellationToken ct = default)
+    {
+        var request = await db.ApprovalRequests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
+        if (request?.RequesterUserId is not { } requester) return null;
+        if (await db.Institutions.OrderBy(i => i.Id).Select(i => (long?)i.Id).FirstOrDefaultAsync(ct) is not { } institutionId) return null;
+        var sender = await db.Users.Where(u => u.Id == requester).Select(u => new { u.FullName, u.OrgUnitId }).FirstOrDefaultAsync(ct);
+        var subject = $"طلب {request.Number}: {request.Title}";
+        var now = DateTime.UtcNow;
+
+        var mail = new InternalMail
+        {
+            InstitutionId = institutionId,
+            MailNumber = await InternalMailNumbering.NextAsync(db, institutionId, ct),
+            ReferenceNumber = request.Number,
+            SenderUserId = requester,
+            SenderName = sender?.FullName,
+            SenderOrgUnitId = sender?.OrgUnitId,
+            Subject = subject.Length > SubjectLength ? subject[..SubjectLength] : subject,
+            Body = $"<p>{Escape(request.Title)}</p><p>رقم الطلب: <strong>{Escape(request.Number)}</strong></p>"
+                + "<p>النموذج مرفق، ومسار الاعتماد ظاهر في المراسلة.</p>",
+            MailDate = now,
+            RegistrationDate = now,
+            Status = CorrespondenceStatus.Sent,
+            WorkflowRole = WorkflowMailRole.Origin,
+            CreatedBy = requester,
+        };
+        db.InternalMails.Add(mail);
+        await db.SaveChangesAsync(ct);
+        return mail.Id;
+    }
+
+    public async Task AttachFormsAsync(long approvalRequestId, CancellationToken ct = default)
+    {
+        var instance = await db.WorkflowInstances
+            .Where(i => i.EntityType == ApprovalEntity && i.EntityId == approvalRequestId && i.RootInternalMailId != null)
+            .OrderByDescending(i => i.Id).FirstOrDefaultAsync(ct);
+        if (instance is null) return;
+        var mails = await db.InternalMails.Include(m => m.Recipients).Include(m => m.Reads)
+            .Where(m => m.WorkflowInstanceId == instance.Id && !m.Attachments.Any()).ToListAsync(ct);
+        foreach (var mail in mails) await AttachFormAsync(instance, mail, ct);
+    }
+
+    /// <summary>Attaches the request's form to <paramref name="mail"/>, and copies in the person it is about when
+    /// somebody else submitted it. A form that cannot be made costs the message its attachment, never the decision.</summary>
+    private async Task AttachFormAsync(WorkflowInstance instance, InternalMail mail, CancellationToken ct)
+    {
+        if (instance.EntityType != ApprovalEntity) return;
+        var type = await db.ApprovalRequests.Where(a => a.Id == instance.EntityId).Select(a => a.RequestType).FirstOrDefaultAsync(ct);
+        if (forms.FirstOrDefault(f => f.RequestType == type) is not { } source) return;
+        try
+        {
+            if (await source.RenderAsync(instance.EntityId, ct) is not { } form) return;
+            using var content = new MemoryStream(form.Content);
+            var stored = await storage.SaveAsync($"internal-mail/{mail.Id}", form.FileName, content, ct);
+            mail.Attachments.Add(new InternalAttachment
+            {
+                StorageKey = stored.StorageKey, Checksum = stored.Checksum, FileName = form.FileName,
+                ContentType = "application/pdf", SizeBytes = stored.SizeBytes,
+                OcrStatus = CorrespondenceOcrStatus.NotApplicable, CreatedBy = mail.CreatedBy,
+            });
+            if (mail.WorkflowRole != WorkflowMailRole.Step && form.OwnerUserId is { } owner
+                && owner != mail.SenderUserId && mail.Reads.All(r => r.UserId != owner))
+                await AddressAsync(mail, owner, CorrespondenceAddressing.Cc, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not DbUpdateException)
+        {
+            log.LogError(ex, "No form attached to internal mail {MailId} of request {RequestId}", mail.Id, instance.EntityId);
+        }
+    }
+
+    /// <summary>Names a person among the addressees and puts the message in their inbox.</summary>
+    private async Task AddressAsync(InternalMail mail, long userId, CorrespondenceAddressing how, CancellationToken ct)
+    {
+        mail.Recipients.Add(new InternalRecipient
+        {
+            Addressing = how, TargetKind = RecipientKind.Employee, TargetId = userId, CreatedBy = mail.CreatedBy,
+            TargetName = await db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct),
+        });
+        if (!await db.InternalReads.AnyAsync(x => x.InternalMailId == mail.Id && x.UserId == userId, ct))
+            mail.Reads.Add(new InternalRead
+            {
+                UserId = userId, ReadStatus = CorrespondenceReadStatus.Delivered, DeliveredAt = DateTime.UtcNow, CreatedBy = mail.CreatedBy,
+            });
+    }
+
     public async Task<long?> SendStepAsync(long instanceId, long taskId, CancellationToken ct = default)
     {
         var task = await db.WorkflowTasks.Include(t => t.Stage)
@@ -43,6 +138,18 @@ public sealed class WorkflowMailRouter(
             return null;
         }
 
+        // A request addresses nobody when it is written: it goes to its first approver as it is, rather than
+        // beside a second message from the same sender saying the same thing.
+        if (instance.EntityType == ApprovalEntity
+            && !await db.InternalRecipients.AnyAsync(x => x.InternalMailId == root.Id && x.Addressing == CorrespondenceAddressing.To, ct))
+        {
+            await AddressAsync(root, to, CorrespondenceAddressing.To, ct);
+            root.WorkflowTaskId = task.Id;
+            task.InternalMailId = root.Id;
+            await db.SaveChangesAsync(ct);
+            return root.Id;
+        }
+
         var (stepNo, totalSteps) = await StepPositionAsync(instance, task, ct);
         var fromUserId = await LastActorAsync(instance, ct) ?? root.SenderUserId;
 
@@ -60,6 +167,7 @@ public sealed class WorkflowMailRouter(
 
         task.InternalMailId = mail.Id;
         await db.SaveChangesAsync(ct);
+        await AttachFormAsync(instance, mail, ct);
         return mail.Id;
     }
 
@@ -94,11 +202,14 @@ public sealed class WorkflowMailRouter(
         body.Append(await ChainHtmlAsync(instance.Id, ct));
 
         if (outcome == WorkflowOutcome.ChangesRequested)
-            body.Append("<p>بعد التعديل، أعد الإرسال من المراسلة الأصلية وسيتابع سير العمل من حيث توقّف.</p>");
+            body.Append(instance.EntityType == ApprovalEntity
+                ? "<p>عدّل الطلب وأعد تقديمه من شاشته.</p>"
+                : "<p>بعد التعديل، أعد الإرسال من المراسلة الأصلية وسيتابع سير العمل من حيث توقّف.</p>");
 
         var mail = await NewMailAsync(root, fromUserId, to, root.Subject, body.ToString(), instance.Id, null,
             WorkflowMailRole.Result, ct);
         await db.SaveChangesAsync(ct);
+        await AttachFormAsync(instance, mail, ct);
         return mail.Id;
     }
 
@@ -239,6 +350,8 @@ internal static class InternalMailNumbering
 {
     public static async Task<string> NextAsync(AppDbContext db, long institutionId, CancellationToken ct)
     {
+        // Inside a decision's transaction a repeated number would undo the decision.
+        await db.LockAsync("internal-mail-number", ct);
         var prefix = $"INT-{DateTime.UtcNow.Year}-";
         var last = await db.InternalMails.IgnoreQueryFilters()
             .Where(x => x.InstitutionId == institutionId && x.MailNumber.StartsWith(prefix))

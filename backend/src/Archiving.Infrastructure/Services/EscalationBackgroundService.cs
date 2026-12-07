@@ -91,6 +91,7 @@ public sealed class EscalationBackgroundService(
         }
 
         var escalatedCount = 0;
+        var handedOver = new List<WorkflowTask>();
         foreach (var task in overdue)
         {
             var defId = task.WorkflowInstance.WorkflowDefinitionId;
@@ -103,7 +104,13 @@ public sealed class EscalationBackgroundService(
             if (matching.Count == 0)
             {
                 // No rules configured → single-level fallback (preserves prior behavior).
-                if (!task.IsEscalated) { await FallbackEscalateAsync(db, audit, task, now, ct); escalatedCount++; }
+                if (!task.IsEscalated)
+                {
+                    var before = task.AssignedToUserId;
+                    await FallbackEscalateAsync(db, audit, task, now, ct);
+                    if (task.AssignedToUserId != before) handedOver.Add(task);
+                    escalatedCount++;
+                }
                 continue;
             }
 
@@ -123,6 +130,7 @@ public sealed class EscalationBackgroundService(
                     task.AssignedToPositionId = pos;
                     task.AssignedToUserId = await OccupantAsync(db, pos, ct);
                     task.WorkflowInstance.CurrentAssigneePositionId = pos;
+                    handedOver.Add(task);
                     task.IsEscalated = true;
                     task.EscalatedAt = now;
                 }
@@ -164,6 +172,11 @@ public sealed class EscalationBackgroundService(
 
         await db.SaveChangesAsync(ct);
         if (escalatedCount > 0) logger.LogInformation("Escalated {Count} overdue workflow task(s)", escalatedCount);
+
+        // A run carried by correspondence: whoever has the task now gets its message.
+        var router = scope.ServiceProvider.GetRequiredService<IWorkflowMailRouter>();
+        foreach (var task in handedOver.Where(t => t.WorkflowInstance.RootInternalMailId != null))
+            await router.SendStepAsync(task.WorkflowInstanceId, task.Id, ct);
     }
 
     /// <summary>Reminds the registrar when a correspondence flagged <c>RemindOnNoReply</c> passes its

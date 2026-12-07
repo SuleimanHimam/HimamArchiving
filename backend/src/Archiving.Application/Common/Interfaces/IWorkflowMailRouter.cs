@@ -22,6 +22,13 @@ public interface IWorkflowMailRouter
     /// <summary>Sends the closing message — approved, rejected, or returned for changes — to the
     /// employee who raised the request, on the same thread.</summary>
     Task<long?> SendResultAsync(long instanceId, WorkflowOutcome outcome, string? reason, CancellationToken ct = default);
+
+    /// <summary>Writes the message an approval request starts its thread with, from its requester. Null when the
+    /// request has no account behind it.</summary>
+    Task<long?> OpenRequestAsync(long approvalRequestId, CancellationToken ct = default) => Task.FromResult<long?>(null);
+
+    /// <summary>Attaches the request's paper form to the messages written before its module had linked its record.</summary>
+    Task AttachFormsAsync(long approvalRequestId, CancellationToken ct = default) => Task.CompletedTask;
 }
 
 /// <summary>How a run ended, from the requester's point of view.</summary>

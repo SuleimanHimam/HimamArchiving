@@ -21,7 +21,8 @@ public sealed class ApprovalService(
     INumberingService numbering,
     ICurrentUser currentUser,
     IAuditWriter audit,
-    IEnumerable<IApprovalEffect> effects) : IApprovalService
+    IEnumerable<IApprovalEffect> effects,
+    IWorkflowMailRouter? mail = null) : IApprovalService
 {
     public const string NumberingEntity = "ApprovalRequest";
 
@@ -51,8 +52,9 @@ public sealed class ApprovalService(
             await db.SaveChangesAsync(ct);
 
             var run = new StartWorkflowRequest(r.WorkflowDefinitionId, IApprovalOutcomeHandler.EntityType, request.Id);
-            var started = r.RequesterUserId is { } onBehalfOf
-                ? await workflow.StartForAsync(run, onBehalfOf, ct)
+            var mailId = r.InCorrespondence && mail is not null ? await mail.OpenRequestAsync(request.Id, ct) : null;
+            var started = request.RequesterUserId is { } requester && (r.RequesterUserId is not null || mailId is not null)
+                ? await workflow.StartForAsync(run, requester, mailId, ct)
                 : await workflow.StartAsync(run, ct);
             if (!started.Succeeded) return Result<ApprovalRequestDto>.Fail(started.Error ?? "تعذّر بدء مسار الموافقة");
 
@@ -119,7 +121,10 @@ public sealed class ApprovalService(
         }).ToList();
     }
 
-    public async Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default)
+    public Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default) =>
+        ProgressAsync(db, approvalRequestId, ct);
+
+    internal static async Task<ApprovalProgressDto?> ProgressAsync(AppDbContext db, long approvalRequestId, CancellationToken ct)
     {
         var request = await db.ApprovalRequests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
         if (request is null) return null;
