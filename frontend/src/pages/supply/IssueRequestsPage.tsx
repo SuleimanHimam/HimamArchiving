@@ -1,6 +1,6 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, CalendarClock, ClipboardCheck, PackageCheck, PauseCircle, Pencil, Plus, Send, Trash2, Undo2, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
@@ -175,6 +175,14 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
           </tbody>
         </table>
       </div>
+      {r.documents.length > 0 && (
+        <p style={{ margin: '.6rem 0 0' }}>{t('sup.req.issuedBy')}: {r.documents.map((d, i) => (
+          <span key={d.id}>{i > 0 && '، '}
+            {auth.hasPermission('SupplyDocuments.View') ? <Link to={`/app/supply-documents?open=${d.id}`} className="mono" dir="ltr">{d.number ?? t('sup.doc.draft')}</Link>
+              : <span className="mono" dir="ltr">{d.number ?? t('sup.doc.draft')}</span>} <span className="muted" dir="ltr">({day(d.docDate)})</span>
+          </span>
+        ))}</p>
+      )}
       <div className="row-actions" style={{ marginTop: '.6rem' }}>
         {editable && <button className="btn btn-ghost btn-sm" onClick={onEdit}><Pencil size={14} aria-hidden /> {t('hr.common.edit')}</button>}
         {editable && <button className="btn btn-primary btn-sm" onClick={() => act('submit')}><Send size={14} aria-hidden /> {t('sup.req.submit')}</button>}
@@ -241,7 +249,7 @@ function FulfilForm({ r, onDone, onCancel }: { r: IssueRequestDto; onDone: () =>
                 <td>
                   {isAssetKind(l.itemKind)
                     ? <span className="mono" dir="ltr">{(picked[l.id] ?? []).map((a) => a.assetNumber).join('، ') || t('sup.req.scanPieces')}</span>
-                    : <input className="input" type="number" min={0} step="any" dir="ltr" aria-label={t('sup.req.issueNow')} value={qty[l.id] ?? 0}
+                    : <input className="input" type="number" min={0} max={Math.max(0, Math.min(l.quantity - l.issuedQuantity, l.available))} step="any" dir="ltr" aria-label={t('sup.req.issueNow')} value={qty[l.id] ?? 0}
                         onChange={(e) => setQty((q) => ({ ...q, [l.id]: Number(e.target.value) }))} />}
                 </td>
               </tr>

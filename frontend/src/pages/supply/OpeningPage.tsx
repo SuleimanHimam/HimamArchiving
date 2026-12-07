@@ -5,9 +5,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Lock, Upload } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { day } from '../../lib/hrHooks'
+import { day, useUnitOptions } from '../../lib/hrHooks'
+import { useWarehouses } from '../../lib/supplyHooks'
 import { supply, type OpeningImportDto } from '../../lib/supply'
-import { LabeledInput } from '../../components/ui/labeled-input'
+import { LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
@@ -25,6 +26,9 @@ export default function OpeningPage() {
   const canEdit = auth.hasPermission('SupplyOpening.Edit')
   const { data } = useQuery({ queryKey: ['supply', 'opening'], queryFn: supply.opening })
   const [stage, setStage] = useState('')
+  // Chosen, not typed: it names the document, and the same place typed twice got two names.
+  const warehouses = useWarehouses().filter((w) => w.isActive)
+  const units = useUnitOptions()
   const [last, setLast] = useState<OpeningImportDto | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -82,7 +86,11 @@ export default function OpeningPage() {
             </div>
             {canEdit && (
               <div className="sup-toolbar">
-                <LabeledInput label={t('sup.open.stage')} required value={stage} onChange={(e) => setStage(e.target.value)} containerClassName="grow" />
+                <LabeledSelect label={t('sup.open.stage')} required value={stage} onChange={(e) => setStage(e.target.value)} containerClassName="grow">
+                  <option value="" />
+                  {warehouses.map((w) => <option key={`w${w.id}`} value={w.name}>{w.name}</option>)}
+                  {units.map((u) => <option key={`u${u.id}`} value={u.name}>{u.label}</option>)}
+                </LabeledSelect>
                 <label className={`btn btn-ghost${!stage || busy ? ' is-disabled' : ''}`} aria-disabled={!stage || busy}>
                   <Upload size={15} aria-hidden /> {t('sup.open.upload')}
                   <input type="file" accept=".csv,text/csv" hidden disabled={!stage || busy} onChange={upload} />

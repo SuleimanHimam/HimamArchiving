@@ -1,13 +1,14 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, PackageMinus, Wrench, X } from 'lucide-react'
+import { Ban, CheckCircle2, PackageMinus, Wrench, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day, useSites } from '../../lib/hrHooks'
 import { supply, money, type WorkOrderDto } from '../../lib/supply'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
+import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
 import { Check, EmployeeSelect } from '../hr/hrtShared'
 import { Folders, Pager, WorkOrderStatusPill } from './supplyShared'
@@ -77,6 +78,10 @@ function ReportForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCance
   const toast = useToast()
   const sites = useSites()
   const [f, setF] = useState({ barcode: '', location: '', siteId: null as number | null, description: '' })
+  // The piece is named before the report goes: a wrong barcode is seen here, not by the technician.
+  const [code, setCode] = useState('')
+  const asset = useQuery({ queryKey: ['supply', 'faultAsset', code], queryFn: () => supply.faultAsset(code), enabled: code !== '', retry: false, staleTime: 0 })
+  const known = code !== '' && asset.data ? `${asset.data.itemName} · ${asset.data.assetNumber}${asset.data.holderName ? ` — ${t('sup.asset.holder')}: ${asset.data.holderName}` : ''}` : undefined
   async function submit(e: FormEvent) {
     e.preventDefault()
     try {
@@ -88,11 +93,17 @@ function ReportForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCance
   return (
     <form className="doc-card form-grid" onSubmit={submit} style={{ marginBottom: '1rem' }}>
       <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{t('sup.wo.report')}</h4>
-      <LabeledInput label={t('sup.wo.scanAsset')} dir="ltr" data-scan value={f.barcode} onChange={(e) => setF({ ...f, barcode: e.target.value })} />
+      <LabeledInput label={t('sup.wo.scanAsset')} dir="ltr" data-scan value={f.barcode} hint={known}
+        error={code !== '' && asset.isError ? apiError(asset.error, t('sup.common.notFound')) : undefined}
+        onChange={(e) => { setF({ ...f, barcode: e.target.value }); setCode('') }} onBlur={() => setCode(f.barcode.trim())}
+        // A scanner ends with Enter: look the piece up instead of sending a half-filled report.
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setCode(f.barcode.trim()) } }} />
       <LabeledInput label={t('sup.wo.orPlace')} value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
-      <LabeledSelect label={t('sup.count.site')} value={f.siteId ?? ''} onChange={(e) => setF({ ...f, siteId: Number(e.target.value) || null })}>
-        <option value="" />{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </LabeledSelect>
+      {sites.length > 0 && (
+        <LabeledSelect label={t('sup.count.site')} value={f.siteId ?? ''} onChange={(e) => setF({ ...f, siteId: Number(e.target.value) || null })}>
+          <option value="" />{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </LabeledSelect>
+      )}
       <LabeledTextarea label={t('sup.wo.fault')} required value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} containerClassName="field--wide" />
       <div className="form-actions">
         <button className="btn btn-primary">{t('sup.wo.send')}</button>
@@ -105,21 +116,30 @@ function ReportForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCance
 function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => Promise<unknown> }) {
   const { t } = useTranslation()
   const toast = useToast()
+  const { prompt } = useConfirmDialog()
   const canManage = auth.hasPermission('SupplyMaintenance.Edit')
   const open = w.status === 'New' || w.status === 'InProgress' || w.status === 'AwaitingParts'
   const employees = useSupplyEmployees()
   const parts = useItems(true).filter((i) => i.kind !== 'FixedAsset')
-  const stores = useWarehouses().filter((x) => x.kind === 'Maintenance' && x.isActive)
+  const warehouses = useWarehouses()
+  const stores = warehouses.filter((x) => x.kind === 'Maintenance' && x.isActive)
   const [m, setM] = useState({ assignee: w.assigneeEmployeeId, status: w.status as string, assessment: w.assessment ?? '' })
-  const [part, setPart] = useState({ warehouseId: stores[0]?.id ?? 0, itemId: 0, quantity: 1 })
+  const [part, setPart] = useState({ warehouseId: 0, itemId: 0, quantity: 1 })
+  const storeId = part.warehouseId || stores[0]?.id || 0   // the list may arrive after the form
   const [close, setClose] = useState({ repaired: true, laborHours: '', laborCost: '0', outcome: '' })
 
   async function run(fn: () => Promise<unknown>, done: string) {
     try { await fn(); toast.success(t(done)); await onChanged() } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
+  async function cancel() {
+    const reason = await prompt({ title: `${t('sup.wo.cancel')}: ${w.number}`, label: t('sup.wo.cancelReason'), required: t('sup.wo.cancelReasonRequired') })
+    if (reason !== null) await run(() => supply.cancelWorkOrder(w.id, { reason, rowVersion: w.rowVersion }), 'sup.wo.cancelled')
+  }
+
   return (
     <div className="sup-card" style={{ margin: '.25rem 0 .75rem' }}>
+      {w.canCancel && <div className="row-actions" style={{ justifyContent: 'flex-end' }}><button className="btn btn-ghost btn-sm" onClick={cancel}><Ban size={14} aria-hidden /> {t('sup.wo.cancel')}</button></div>}
       {w.suggestReplacement && <p className="status-pill s-overdue" style={{ display: 'inline-block' }}>{t('sup.asset.suggestReplacement')}</p>}
       <dl className="sup-facts">
         {w.itemName && <><dt>{t('sup.item.item')}</dt><dd>{w.itemName}</dd></>}
@@ -138,16 +158,17 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
             <LabeledInput label={t('sup.wo.assessment')} value={m.assessment} onChange={(e) => setM({ ...m, assessment: e.target.value })} containerClassName="field--wide" />
             <div className="form-actions"><button className="btn btn-ghost btn-sm">{t('hr.common.save')}</button></div>
           </form>
-          <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.issueParts(w.id, { warehouseId: part.warehouseId, lines: [{ itemId: part.itemId, quantity: part.quantity }], rowVersion: w.rowVersion }), 'sup.wo.partsIssued') }}>
+          <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.issueParts(w.id, { warehouseId: storeId, lines: [{ itemId: part.itemId, quantity: part.quantity }], rowVersion: w.rowVersion }), 'sup.wo.partsIssued') }}>
             <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><PackageMinus size={15} aria-hidden /> {t('sup.wo.issueParts')}</h4>
-            <LabeledSelect label={t('sup.req.warehouse')} value={part.warehouseId || ''} onChange={(e) => setPart({ ...part, warehouseId: Number(e.target.value) })}>
+            {warehouses.length > 0 && stores.length === 0 && <p className="muted field--wide" style={{ margin: 0 }}>{t('sup.wo.noStore')}</p>}
+            <LabeledSelect label={t('sup.req.warehouse')} value={storeId || ''} onChange={(e) => setPart({ ...part, warehouseId: Number(e.target.value) })}>
               {stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </LabeledSelect>
             <LabeledSelect label={t('sup.item.item')} required value={part.itemId || ''} onChange={(e) => setPart({ ...part, itemId: Number(e.target.value) })}>
               <option value="" />{parts.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </LabeledSelect>
             <LabeledInput label={t('sup.doc.qty')} type="number" min={0} step="any" dir="ltr" value={part.quantity} onChange={(e) => setPart({ ...part, quantity: Number(e.target.value) })} />
-            <div className="form-actions"><button className="btn btn-ghost btn-sm" disabled={!part.itemId || !part.warehouseId}>{t('sup.wo.issue')}</button></div>
+            <div className="form-actions"><button className="btn btn-ghost btn-sm" disabled={!part.itemId || !storeId}>{t('sup.wo.issue')}</button></div>
           </form>
           <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.closeWorkOrder(w.id, { repaired: close.repaired, laborHours: close.laborHours === '' ? null : Number(close.laborHours), laborCost: Number(close.laborCost), outcome: close.outcome, rowVersion: w.rowVersion }), 'sup.wo.closedDone') }}>
             <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><CheckCircle2 size={15} aria-hidden /> {t('sup.wo.close')}</h4>

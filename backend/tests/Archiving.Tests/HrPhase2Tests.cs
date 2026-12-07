@@ -74,6 +74,41 @@ public class HrPhase2Tests
         return e;
     }
 
+    [Fact]
+    public async Task My_month_shows_the_days_to_come_as_planned_but_not_a_draft_roster()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1", userId: 5);
+        db.Sites.Add(new Site { Id = 40, Code = "S-1", Name = "معبر تجريبي" });
+        e.SiteId = 40;
+        var normal = new ShiftType { Code = "DAY", Name = "دوام", StartTime = new(8, 0), EndTime = new(15, 0) };
+        var night = new ShiftType { Code = "NIGHT", Name = "ليلي", StartTime = new(22, 0), EndTime = new(6, 0) };
+        var annual = new LeaveType { Code = "ANNUAL", Name = "سنوية", Kind = LeaveKind.Leave, Unit = LeaveUnit.Days };
+        db.AddRange(normal, night, annual);
+        db.SaveChanges();
+        db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.DefaultShiftTypeId, Value = normal.Id.ToString() });
+        var next = HrCommon.TodayLocal().AddMonths(1);
+        var first = new DateOnly(next.Year, next.Month, 1);
+        var workdays = Enumerable.Range(0, 10).Select(first.AddDays).Where(d => !FriSat.Contains(d.DayOfWeek)).ToList();
+        var (rostered, off) = (workdays[0], workdays[1]);
+        db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = e.Id, Date = rostered, Kind = RosterCellKind.Shift, ShiftTypeId = night.Id, SiteId = 40 });
+        var roster = new ShiftRoster { SiteId = 40, Year = first.Year, Month = first.Month };
+        db.ShiftRosters.Add(roster);
+        db.LeaveRequests.Add(new LeaveRequest { EmployeeId = e.Id, LeaveTypeId = annual.Id, FromDate = off, ToDate = off, Quantity = 1, Reason = "سبب", Status = LeaveRequestStatus.Approved });
+        db.SaveChanges();
+        var svc = new AttendanceService(db, new Scope(), new TestCurrentUser(), new NoopAuditWriter());
+
+        var days = (await svc.MineAsync(first.Year, first.Month)).Value!;
+        Assert.Equal(DateTime.DaysInMonth(first.Year, first.Month), days.Count);
+        Assert.Equal(("Planned", "دوام"), days.Where(d => d.Date == rostered).Select(d => (d.State, d.ShiftName!)).Single());
+        Assert.Equal("Leave", days.Single(d => d.Date == off).State);
+        Assert.All(days.Where(d => FriSat.Contains(d.Date.DayOfWeek)), d => Assert.Equal("Rest", d.State));
+
+        roster.Status = RosterStatus.Published;
+        db.SaveChanges();
+        Assert.Equal("ليلي", (await svc.MineAsync(first.Year, first.Month)).Value!.Single(d => d.Date == rostered).ShiftName);
+    }
+
     // ================= pure rules =================
 
     [Fact]

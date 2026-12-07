@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { focusParam, notificationRoute } from "../src/lib/notificationRoutes.ts";
+import { activityRoute, focusParam, notificationRoute } from "../src/lib/notificationRoutes.ts";
 
 const employee = () => false;
 const hrClerk = (p: string) => p === "HrLeave.View" || p === "HrShifts.View";
@@ -53,4 +53,12 @@ test("focusParam reads only a positive whole number", () => {
   assert.equal(focusParam(new URLSearchParams("leave=abc"), "leave"), null);
   assert.equal(focusParam(new URLSearchParams("leave=-3"), "leave"), null);
   assert.equal(focusParam(new URLSearchParams(""), "leave"), null);
+});
+
+test("an activity entry opens its record, unless it was deleted or has no screen", () => {
+  assert.equal(activityRoute({ action: "Create", entityType: "SupplyDocument", entityId: 3 }, employee), "/app/supply-documents?open=3");
+  assert.equal(activityRoute({ action: "Delete", entityType: "Document", entityId: 3 }, employee), null);
+  // Says which module, not which of its two kinds of letter.
+  assert.equal(activityRoute({ action: "Create", entityType: "Correspondence", entityId: 3 }, employee), null);
+  assert.equal(activityRoute({ action: "Create", entityType: "IssueRequest", entityId: 0 }, employee), null);
 });

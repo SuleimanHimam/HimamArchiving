@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
@@ -7,11 +7,14 @@ import { hrTime, money, type LeaveRequestDto } from '../../lib/hrTime'
 import CustodyTable from '../supply/CustodyTable'
 import MyEmailsCard from '../../components/MyEmailsCard'
 import { PageHead } from './hrShared'
-import { MonthPicker } from './hrtShared'
+import MyMonth from './MyMonth'
 import { thisMonth } from '../../lib/hrtUtils'
 import { BalanceTable, LeaveForm, LeaveTable } from './LeavePage'
 import { PayslipView } from './PayrollPage'
 import { day } from '../../lib/hrHooks'
+import { auth } from '../../lib/auth'
+import { supply } from '../../lib/supply'
+import { RequestStatusPill } from '../supply/supplyShared'
 import { focusParam } from '../../lib/notificationRoutes'
 
 /** الخدمة الذاتية (image 03): my balances, my requests, my attendance, my payslips and entitlement balance. */
@@ -31,6 +34,8 @@ export default function SelfServicePage() {
   const attendance = useQuery({ queryKey: ['hr', 'me', 'attendance', month], queryFn: () => hrTime.myAttendance(month.year, month.month), retry: false, enabled: linked })
   const slips = useQuery({ queryKey: ['hr', 'me', 'payslips'], queryFn: hrTime.myPayslips, enabled: linked })
   const ent = useQuery({ queryKey: ['hr', 'me', 'entitlements'], queryFn: hrTime.myEntitlements, retry: false, enabled: linked })
+  const supplies = useQuery({ queryKey: ['supply', 'requests', 'me'], queryFn: () => supply.requests({ mine: true, page: 1, pageSize: 10 }),
+    enabled: linked && auth.hasPermission('SupplyRequests.Create') })
   const refresh = () => qc.invalidateQueries({ queryKey: ['hr', 'me'] })
 
   if (balances.isLoading) return <div><PageHead title={t('hrt.self.title')} /><p className="muted">{t('hr.common.loading')}</p></div>
@@ -58,25 +63,31 @@ export default function SelfServicePage() {
         <LeaveTable rows={leaves.data} loading={leaves.isLoading} failed={leaves.isError} mine focusId={focusId} onEdit={(r) => setForm(r)} onChanged={refresh} />
       </section>
 
+      {supplies.data && supplies.data.items.length > 0 && (
+        <section className="doc-card">
+          <h3 className="detail-h3">{t('hrt.self.supplies')}</h3>
+          <div className="table-scroll">
+            <table className="reg-table">
+              <thead><tr><th>{t('sup.req.number')}</th><th>{t('sup.req.items')}</th><th>{t('sup.doc.date')}</th><th>{t('hr.common.status')}</th></tr></thead>
+              <tbody>
+                {supplies.data.items.map((r) => (
+                  <tr key={r.id} className="reg-row">
+                    <td><Link to={`/app/supply-requests?open=${r.id}`} className="mono" dir="ltr">{r.number ?? t('sup.doc.draft')}</Link></td>
+                    <td>{r.lines.map((l) => l.itemName).join('، ')}</td><td dir="ltr">{day(r.createdAt)}</td><td><RequestStatusPill status={r.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {supplies.data.totalCount > supplies.data.items.length && <Link to="/app/supply-requests">{t('hrt.self.allSupplies')}</Link>}
+        </section>
+      )}
+
       <MyEmailsCard />
 
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.self.attendance')}</h3>
-        <div className="form-grid"><MonthPicker year={month.year} month={month.month} onChange={(y, m) => setMonth({ year: y, month: m })} /></div>
-        <div className="table-scroll">
-          <table className="reg-table">
-            <thead><tr><th>{t('hrt.att.date')}</th><th>{t('hrt.att.shift')}</th><th>{t('hrt.att.in')}</th><th>{t('hrt.att.out')}</th><th>{t('hr.common.status')}</th></tr></thead>
-            <tbody>
-              {attendance.data?.length === 0 && <tr><td colSpan={5} className="reg-empty">{t('hr.common.empty')}</td></tr>}
-              {attendance.data?.map((d) => (
-                <tr key={d.date} className={d.state === 'Exception' ? 'reg-row is-overdue' : 'reg-row'}>
-                  <td dir="ltr">{day(d.date)}</td><td>{d.shiftName ?? '—'}</td><td dir="ltr">{d.firstIn ?? '—'}</td><td dir="ltr">{d.lastOut ?? '—'}</td>
-                  <td>{t(`hrt.dayState.${d.state}`)}{d.exceptions.map((x) => ` · ${t(`hrt.exKind.${x.kind}`)}`).join('')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MyMonth month={month} onMonth={setMonth} days={attendance.data} leaves={leaves.data} />
       </section>
 
       <section className="doc-card">

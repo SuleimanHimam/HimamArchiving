@@ -822,7 +822,13 @@
       "Deactivated": "deactivated",
       "PermissionsReset": "permissions reset",
       "Login": "signed in",
-      "PasswordReset": "password reset"
+      "PasswordReset": "password reset",
+      "Edited": "edited",
+      "Updated": "edited",
+      "Print": "printed",
+      "Download": "downloaded",
+      "DownloadAttachment": "downloaded an attachment",
+      "Act": "acted on"
     },
     "entity": {
       "Document": "document",
@@ -831,7 +837,52 @@
       "User": "user",
       "Role": "role",
       "Workflow": "workflow",
-      "Archive": "archive"
+      "Archive": "archive",
+      "SupplyDocument": "Supply document",
+      "IssueRequest": "Issue request",
+      "WorkOrder": "Work order",
+      "CountCycle": "Count cycle",
+      "LeaveRequest": "Request",
+      "Employee": "Employee",
+      "Employees": "Employee",
+      "OrgUnit": "Org unit",
+      "Organization": "Structure",
+      "Position": "Seat",
+      "Site": "Crossing",
+      "Sites": "Crossing",
+      "Users": "User",
+      "Correspondence": "Correspondence",
+      "WorkflowDefinition": "Approval path",
+      "SupplyItems": "Supplies",
+      "SupplyStock": "Stock",
+      "SupplyOpening": "Opening balance",
+      "PersonnelAction": "HR action",
+      "HrActions": "HR action",
+      "LeaveType": "Leave type",
+      "Letterhead": "Letterhead",
+      "Settings": "Settings",
+      "Lookups": "Reference list",
+      "Lookup": "Reference list",
+      "PublicHoliday": "Holiday",
+      "ShiftType": "Shift",
+      "DocumentType": "Document type",
+      "DocumentCategory": "Category",
+      "Box": "Box",
+      "Shelf": "Shelf",
+      "Cabinet": "Cabinet",
+      "Room": "Room",
+      "Building": "Building",
+      "MonthlyQuota": "Monthly quota",
+      "Warehouse": "Warehouse",
+      "Item": "Item",
+      "ItemCategory": "Item category",
+      "Institution": "Institution",
+      "ExternalContact": "Contact",
+      "ExternalOrganization": "External body",
+      "PayElement": "Pay element",
+      "HrPayroll": "Payroll",
+      "HrShifts": "Shifts",
+      "HrAttendance": "Attendance"
     },
     "hero": "{{greeting}}, {{name}}"
   },
@@ -1578,9 +1629,11 @@
       "title": "Self-service",
       "notLinked": "Your account is not linked to an employee record. Contact HR.",
       "balances": "My {{year}} balances",
-      "requests": "My requests",
+      "requests": "Leave and departure requests",
       "attendance": "My attendance",
-      "payslips": "My payslips"
+      "payslips": "My payslips",
+      "supplies": "Supply requests",
+      "allSupplies": "All issue requests"
     },
     "att": {
       "title": "Attendance",
@@ -1627,7 +1680,8 @@
       "Leave": "Leave",
       "Mission": "Mission",
       "Holiday": "Public holiday",
-      "NoShift": "No set hours"
+      "NoShift": "No set hours",
+      "Planned": "Scheduled"
     },
     "exKind": {
       "Late": "Late",
@@ -1842,6 +1896,24 @@
       "noManager": "No manager set",
       "directManager": "Direct manager",
       "noManagerFound": "Not set in the structure"
+    },
+    "month": {
+      "calendar": "Calendar view",
+      "list": "List view",
+      "worked": "Days worked: {{n}}",
+      "leave": "Leave days: {{n}}",
+      "absent": "Absences: {{n}}",
+      "late": "Late minutes: {{n}}",
+      "departure": "Departure hours: {{n}}",
+      "legend": {
+        "present": "Present",
+        "plan": "Scheduled",
+        "leave": "Approved leave",
+        "pending": "Awaiting approval",
+        "mission": "Mission",
+        "holiday": "Rest or holiday",
+        "exception": "Exception"
+      }
     }
   },
   "sup": {
@@ -2023,7 +2095,7 @@
       "number": "Asset no.",
       "serial": "Serial no.",
       "holderOrPlace": "Holder / place",
-      "lastCounted": "Last counted",
+      "lastCounted": "Last count or opening",
       "holder": "Holder",
       "place": "Place",
       "condition": "Condition",
@@ -2082,7 +2154,14 @@
         "submit": "Submitted for approval",
         "cancel": "Document cancelled",
         "receive": "Received; stock moved"
-      }
+      },
+      "newOf": "New {{type}} document",
+      "statementHint": "A short description, shown in the documents list",
+      "unitPrice": "Unit price (₪)",
+      "barcodeAuto": "Generated if left empty",
+      "fromEmployee": "From an employee's custody",
+      "fromUnit": "or from a unit's custody",
+      "addAll": "Add all"
     },
     "req": {
       "title": "Issue requests",
@@ -2143,7 +2222,8 @@
         "fulfil": "Available stock issued",
         "close": "Request closed with what was issued",
         "suspend": "Suspended; shortage alert sent"
-      }
+      },
+      "issuedBy": "Issue documents"
     },
     "custody": {
       "title": "Custody",
@@ -2225,7 +2305,12 @@
       "hours": "Labour hours",
       "laborCost": "Labour cost ₪",
       "closedDone": "Work order closed",
-      "disposalHint": "Not repaired: the asset goes to the disposal committee by a disposal document"
+      "disposalHint": "Not repaired: the asset goes to the disposal committee by a disposal document",
+      "noStore": "No active maintenance warehouse. The supply manager adds one in the supply settings.",
+      "cancel": "Cancel report",
+      "cancelReason": "Reason (required)",
+      "cancelReasonRequired": "A reason is required",
+      "cancelled": "Report cancelled"
     },
     "open": {
       "title": "Opening balance import",

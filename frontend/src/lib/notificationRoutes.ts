@@ -57,6 +57,13 @@ export function notificationRoute(n: NotificationTarget, can: (perm: string) => 
   return ROUTES[n.entityType]?.(n.entityId, can) ?? null
 }
 
+/** The records an entry of «نشاطي الأخير» opens. The rest have no screen of their own, or are named only by their module. */
+const ACTIVITY = ['Document', 'LeaveRequest', 'IssueRequest', 'SupplyDocument', 'CountCycle', 'WorkOrder']
+
+export function activityRoute(a: NotificationTarget & { action: string }, can: (perm: string) => boolean): string | null {
+  return a.action === 'Delete' || !ACTIVITY.includes(a.entityType ?? '') ? null : notificationRoute(a, can)
+}
+
 /** The positive integer in `?<name>=`, or null. */
 export function focusParam(search: URLSearchParams, name: string): number | null {
   const v = Number(search.get(name))

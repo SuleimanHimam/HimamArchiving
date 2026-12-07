@@ -8,7 +8,10 @@ public sealed record AuditItem(
     string   EntityType,
     string   EntityTitle,
     DateTime CreatedAt,
-    string?  UserName);
+    string?  UserName,
+    long     EntityId = 0,
+    /// <summary>The type of a supply document (RCV, ISS …).</summary>
+    string?  Kind = null);
 
 /// <summary>Aggregate counts for the dashboard, gated by the caller's clearance where relevant.</summary>
 public sealed record DashboardSummary(

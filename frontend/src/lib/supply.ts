@@ -112,6 +112,7 @@ export interface IssueRequestDto {
   /** Whose account submitted it for approval. */
   requesterUserId: number | null
   suspendedByName: string | null
+  documents: { id: number; number: string | null; docDate: string; status: DocStatus }[]
 }
 export interface SaveIssueRequest {
   employeeId: number | null; forDepartment: boolean; warehouseId: number; justification: string
@@ -146,7 +147,7 @@ export interface WorkOrderDto {
   siteId: number | null; description: string; reporterEmployeeId: number; reporterName: string | null; assigneeEmployeeId: number | null
   assigneeName: string | null; status: WorkOrderStatus; assessment: string | null; laborHours: number | null; laborCost: number
   partsCost: number; createdAt: string; closedAt: string | null; outcome: string | null; suggestReplacement: boolean
-  documentIds: number[]; rowVersion: string
+  documentIds: number[]; rowVersion: string; canCancel: boolean
 }
 
 // ---- opening ----
@@ -269,6 +270,8 @@ export const supply = {
     d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/parts`, b)),
   closeWorkOrder: (id: number, b: { repaired: boolean; laborHours: number | null; laborCost: number; outcome: string; rowVersion: string }) =>
     d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/close`, b)),
+  cancelWorkOrder: (id: number, b: { reason: string; rowVersion: string }) => d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/cancel`, b)),
+  faultAsset: (code: string) => d(api.get<{ assetNumber: string; itemName: string; holderName: string | null }>(`${base}/maintenance/asset`, { params: { code } })),
 
   // opening
   opening: () => d(api.get<OpeningStatusDto>(`${base}/opening`)),

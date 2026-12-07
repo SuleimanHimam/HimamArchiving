@@ -9,6 +9,8 @@ export interface AuditItem {
   entityTitle: string
   createdAt: string
   userName: string | null
+  entityId: number
+  kind: string | null
 }
 
 export interface DashboardSummary {

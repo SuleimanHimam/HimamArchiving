@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Eye, PackageCheck, Pencil, Plus, Printer, Send, Trash2, Undo2, X } from 'lucide-react'
+import { Ban, ChevronDown, Eye, PackageCheck, Pencil, Plus, Printer, Send, Trash2, Undo2, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day, useUnitOptions } from '../../lib/hrHooks'
@@ -12,6 +12,7 @@ import {
   type AssetDto, type DocType, type DocumentDto, type SaveDocLine, type SaveDocument,
 } from '../../lib/supply'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../components/ui/dropdown-menu'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { canWithdraw } from '../../lib/withdraw'
@@ -58,10 +59,14 @@ export default function DocumentsPage() {
     <div>
       <PageHead title={t('sup.doc.title')}>
         {canCreate && !form && (
-          <LabeledSelect label={t('sup.doc.new')} value="" onChange={(e) => e.target.value && setForm(e.target.value as DocType)}>
-            <option value="" />
-            {MANUAL_DOC_TYPES.map((d) => <option key={d} value={d}>{t(`sup.docType.${d}`)}</option>)}
-          </LabeledSelect>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="btn btn-primary"><Plus size={15} aria-hidden /> {t('sup.doc.new')} <ChevronDown size={14} aria-hidden /></button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              {MANUAL_DOC_TYPES.map((d) => <DropdownMenuItem key={d} onSelect={() => setForm(d)}>{t(`sup.docType.${d}`)}</DropdownMenuItem>)}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </PageHead>
       <p className="muted" style={{ marginTop: '-.5rem' }}>{t('sup.doc.subtitle')}</p>
@@ -92,7 +97,14 @@ export default function DocumentsPage() {
             <tbody>
               {isLoading && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loading')}</td></tr>}
               {isError && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
-              {data?.items.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('hr.common.empty')}</td></tr>}
+              {data?.items.length === 0 && <tr><td colSpan={7} className="reg-empty">
+                <p style={{ margin: 0 }}>{t('hr.common.empty')}</p>
+                {canCreate && !form && !search && folder !== 'all' && MANUAL_DOC_TYPES.includes(folder) && (
+                  <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: '.6rem' }} onClick={() => setForm(folder)}>
+                    <Plus size={14} aria-hidden /> {t('sup.doc.newOf', { type: t(`sup.docType.${folder}`) })}
+                  </button>
+                )}
+              </td></tr>}
               {data?.items.map((d) => (
                 <Fragment key={d.id}>
                   <tr className="reg-row" onClick={() => setOpen(open === d.id ? null : d.id)}>
@@ -212,6 +224,42 @@ const blankLine = (key: number, itemId = 0): LineDraft => ({
   warehouseId: null, holderEmployeeId: null, holderOrgUnitId: null, note: null,
 })
 
+/** What an employee or a unit holds, so that pieces coming out of custody need not be scanned. */
+function CustodyPicker({ employees, units, taken, onPick }: {
+  employees: ReturnType<typeof useSupplyEmployees>; units: ReturnType<typeof useUnitOptions>; taken: (number | null)[]; onPick: (a: AssetDto[]) => void
+}) {
+  const { t } = useTranslation()
+  const [from, setFrom] = useState<{ employeeId?: number; orgUnitId?: number }>({})
+  const { data, error } = useQuery({
+    queryKey: ['supply', 'custody', 'pick', from], queryFn: () => supply.custody({ ...from, includeStaff: false }), enabled: !!(from.employeeId || from.orgUnitId), retry: false,
+  })
+  const held = data?.assets.filter((a) => a.status === 'InCustody')
+  const left = held?.filter((a) => !taken.includes(a.id)) ?? []
+  return (
+    <div style={{ marginBottom: '.75rem' }}>
+      <div className="form-grid">
+        <EmployeeSelect options={employees} label={t('sup.doc.fromEmployee')} value={from.employeeId ?? null} onChange={(v) => setFrom(v ? { employeeId: v } : {})} />
+        <LabeledSelect label={t('sup.doc.fromUnit')} value={from.orgUnitId ?? ''} onChange={(e) => setFrom(e.target.value ? { orgUnitId: Number(e.target.value) } : {})}>
+          <option value="" />
+          {units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+        </LabeledSelect>
+      </div>
+      {error && <p className="muted">{apiError(error, t('hr.common.loadFailed'))}</p>}
+      {held?.length === 0 && <p className="muted">{t('sup.custody.none')}</p>}
+      {left.length > 0 && (
+        <div className="row-actions" style={{ flexWrap: 'wrap', justifyContent: 'flex-start', marginTop: '.5rem' }}>
+          {left.map((a) => (
+            <button key={a.id} type="button" className="btn btn-ghost btn-sm" onClick={() => onPick([a])}>
+              <Plus size={14} aria-hidden /> {a.itemName} <span className="mono" dir="ltr">{a.assetNumber}</span>
+            </button>
+          ))}
+          {left.length > 1 && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onPick(left)}><Plus size={14} aria-hidden /> {t('sup.doc.addAll')}</button>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** The form pattern: fixed bar (exit, add in green), then fields, then the lines. */
 function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
   existing: DocumentDto | null; type: DocType; presetAssetId: number | null; onDone: (id: number) => Promise<void>; onCancel: () => void
@@ -239,17 +287,19 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
   // Disposal straight from an asset card: the piece is preloaded.
   useEffect(() => {
     if (!presetAssetId || existing) return
-    supply.assetCard(presetAssetId).then((c) => addAsset(c.asset)).catch(() => undefined)
+    supply.assetCard(presetAssetId).then((c) => addAssets([c.asset])).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetAssetId])
 
-  function addAsset(a: AssetDto) {
-    if (lines.some((l) => l.assetId === a.id)) return
-    const from = a.holderName ? ` — ${t('sup.doc.from')}: ${a.holderName}` : ''
+  function addAssets(all: AssetDto[]) {
+    const fresh = all.filter((a) => !lines.some((l) => l.assetId === a.id))
+    if (fresh.length === 0) return
     // A row added and left empty gives way to the scanned piece.
-    setLines((ls) => [...ls.filter((l) => l.itemId || l.assetId),
-      { ...blankLine(seq, a.itemId), assetId: a.id, condition: type === 'RET' ? 'Good' : null, label: `${a.assetNumber} · ${a.itemName}${from}` }])
-    setSeq((s) => s + 1)
+    setLines((ls) => [...ls.filter((l) => l.itemId || l.assetId), ...fresh.map((a, i) => ({
+      ...blankLine(seq + i, a.itemId), assetId: a.id, condition: type === 'RET' ? 'Good' : null,
+      label: `${a.assetNumber} · ${a.itemName}${a.holderName ? ` — ${t('sup.doc.from')}: ${a.holderName}` : ''}`,
+    }))])
+    setSeq((s) => s + fresh.length)
   }
   const patch = (key: number, p: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)))
   const kindOf = (itemId: number) => items.find((i) => i.id === itemId)?.kind
@@ -289,7 +339,7 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
         </div>
       </div>
       <div className="form-grid">
-        <LabeledInput label={t('sup.doc.statement')} required value={f.title} onChange={(e) => set({ title: e.target.value })} containerClassName="field--wide" />
+        <LabeledInput label={t('sup.doc.statement')} required hint={t('sup.doc.statementHint')} value={f.title} onChange={(e) => set({ title: e.target.value })} containerClassName="field--wide" />
         <LabeledInput label={t('sup.doc.date')} type="date" dir="ltr" required value={f.docDate} onChange={(e) => set({ docDate: e.target.value })} />
         {needsWarehouse && (
           <LabeledSelect label={type === 'RCV' || type === 'RET' ? t('sup.doc.toWarehouse') : t('sup.doc.fromWarehouse')} required value={f.warehouseId ?? ''}
@@ -327,19 +377,20 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
       </div>
 
       <h4 className="detail-h3">{t('sup.doc.lines')}</h4>
-      {piece && <BarcodeInput onAsset={addAsset} />}
+      {(type === 'RET' || type === 'TRF') && <CustodyPicker employees={employees} units={units} taken={lines.map((l) => l.assetId)} onPick={addAssets} />}
+      {piece && <BarcodeInput onAsset={(a) => addAssets([a])} />}
       <div className="table-scroll sup-lines" style={{ marginTop: '.5rem' }}>
         <table className="reg-table">
           <thead>
             <tr>
               <th>{t('sup.item.item')}</th><th className="num">{t('sup.doc.qty')}</th>
-              {type === 'RCV' && <><th>{t('sup.asset.serial')}</th><th>{t('sup.asset.value')}</th></>}
+              {type === 'RCV' && <><th>{t('sup.asset.serial')}</th><th>{t('sup.common.barcode')}</th><th>{t('sup.asset.condition')}</th><th>{t('sup.doc.unitPrice')}</th></>}
               {type === 'RET' && <th>{t('sup.asset.condition')}</th>}
               <th aria-label={t('hr.common.actions')} />
             </tr>
           </thead>
           <tbody>
-            {lines.length === 0 && <tr><td colSpan={5} className="reg-empty">{piece ? t('sup.doc.scanOrAdd') : t('sup.doc.addLines')}</td></tr>}
+            {lines.length === 0 && <tr><td colSpan={7} className="reg-empty">{piece ? t('sup.doc.scanOrAdd') : t('sup.doc.addLines')}</td></tr>}
             {lines.map((l) => {
               const asset = isAssetKind(kindOf(l.itemId))
               return (
@@ -364,7 +415,12 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
                   {type === 'RCV' && (
                     <>
                       <td>{asset ? <input className="input" dir="ltr" aria-label={t('sup.asset.serial')} value={l.serialNumber ?? ''} onChange={(e) => patch(l.key, { serialNumber: e.target.value || null })} /> : '—'}</td>
-                      <td><input className="input" type="number" min={0} step="0.01" dir="ltr" aria-label={t('sup.asset.value')} value={l.unitValue ?? ''}
+                      <td>{asset ? <input className="input" dir="ltr" maxLength={64} aria-label={t('sup.common.barcode')} placeholder={t('sup.doc.barcodeAuto')} value={l.barcode ?? ''} onChange={(e) => patch(l.key, { barcode: e.target.value || null })} /> : '—'}</td>
+                      <td>{asset ? (
+                        <select className="input" aria-label={t('sup.asset.condition')} value={l.condition ?? 'Good'} onChange={(e) => patch(l.key, { condition: e.target.value })}>
+                          {CONDITIONS.map((c) => <option key={c} value={c}>{t(`sup.condition.${c}`)}</option>)}
+                        </select>) : '—'}</td>
+                      <td><input className="input" type="number" min={0} step="0.01" dir="ltr" aria-label={t('sup.doc.unitPrice')} value={l.unitValue ?? ''}
                         onChange={(e) => patch(l.key, { unitValue: e.target.value === '' ? null : Number(e.target.value) })} /></td>
                     </>
                   )}
@@ -377,7 +433,7 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
                   <td className="row-actions">
                     {type === 'RCV' && asset && (
                       <button type="button" className="btn btn-ghost btn-sm" title={t('sup.doc.duplicatePiece')} aria-label={t('sup.doc.duplicatePiece')}
-                        onClick={() => { setLines((ls) => [...ls, { ...l, key: seq, serialNumber: null }]); setSeq((s) => s + 1) }}><Plus size={14} aria-hidden /></button>
+                        onClick={() => { setLines((ls) => [...ls, { ...l, key: seq, serialNumber: null, barcode: null }]); setSeq((s) => s + 1) }}><Plus size={14} aria-hidden /></button>
                     )}
                     <button type="button" className="btn btn-ghost btn-sm" title={t('sup.common.remove')} aria-label={t('sup.common.remove')}
                       onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 size={14} aria-hidden /></button>
