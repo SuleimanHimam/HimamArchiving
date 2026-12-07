@@ -257,6 +257,10 @@ public sealed class SupplyRequestsController(IIssueRequestService requests) : Co
     [HasPermission("SupplyRequests.Edit")]
     public async Task<IActionResult> Fulfil(long id, [FromBody] FulfilIssueRequest r, CancellationToken ct) => this.From(await requests.FulfilAsync(id, r, ct));
 
+    [HttpPost("{id:long}/close")]
+    [HasPermission("SupplyRequests.Edit")]
+    public async Task<IActionResult> Close(long id, [FromBody] ReasonBody r, CancellationToken ct) => this.From(await requests.CloseAsync(id, r.Reason, ct));
+
     [HttpPost("{id:long}/suspend")]
     [HasPermission("SupplyRequests.Edit")]
     public async Task<IActionResult> Suspend(long id, [FromBody] ReasonBody r, CancellationToken ct) => this.From(await requests.SuspendAsync(id, r.Reason, ct));

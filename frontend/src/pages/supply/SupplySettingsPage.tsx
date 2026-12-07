@@ -5,7 +5,6 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { useUnitOptions, useSites } from '../../lib/hrHooks'
-import { workflow } from '../../lib/workflow'
 import { supply, num, DOC_TYPES, WAREHOUSE_KINDS, type SaveQuota, type SaveSupplySettings, type SaveWarehouse, type WarehouseDto } from '../../lib/supply'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
@@ -105,7 +104,7 @@ function Paths() {
   const toast = useToast()
   const canEdit = auth.hasPermission('SupplyItems.Edit')
   const settings = useQuery({ queryKey: ['supply', 'settings'], queryFn: supply.settings })
-  const workflows = useQuery({ queryKey: ['workflow', 'definitions'], queryFn: workflow.definitions, enabled: canEdit }).data ?? []
+  const paths = settings.data?.paths ?? []
   const [f, setF] = useState<SaveSupplySettings | null>(null)
   const v: SaveSupplySettings | null = f ?? (settings.data ? { ...settings.data } : null)
   if (!v) return <p className="muted">{t('hr.common.loading')}</p>
@@ -129,7 +128,7 @@ function Paths() {
         <LabeledSelect key={k} label={k === 'REQ' ? t('sup.set.reqPath') : t(`sup.docType.${k}`)} disabled={!canEdit} value={v.workflows[k] ?? ''}
           onChange={(e) => set({ workflows: { ...v.workflows, [k]: e.target.value ? Number(e.target.value) : null } })}>
           <option value="">{t('sup.set.noPath')}</option>
-          {workflows.filter((w) => w.isActive && w.triggerModule === 'ApprovalRequest').map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          {paths.filter((p) => p.isActive || p.id === v.workflows[k]).map((p) => <option key={p.id} value={p.id}>{p.isActive ? p.name : `${p.name} (${t('sup.set.pathOff')})`}</option>)}
         </LabeledSelect>
       ))}
       <h4 className="detail-h3" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>{t('sup.set.thresholds')}</h4>
@@ -143,6 +142,8 @@ function Paths() {
   )
 }
 
+const EMPTY_QUOTA: SaveQuota = { orgUnitId: 0, itemId: 0, warehouseId: 0, quantity: 1, isActive: true }
+
 function Quotas() {
   const { t } = useTranslation()
   const toast = useToast()
@@ -152,13 +153,14 @@ function Quotas() {
   const items = useItems(true).filter((i) => i.kind === 'Consumable')
   const warehouses = useWarehouses().filter((w) => w.isActive && w.kind !== 'Maintenance')
   const { data, refetch } = useQuery({ queryKey: ['supply', 'quotas'], queryFn: supply.quotas })
-  const [f, setF] = useState<SaveQuota>({ orgUnitId: 0, itemId: 0, warehouseId: 0, quantity: 1, isActive: true })
+  const [f, setF] = useState<SaveQuota>(EMPTY_QUOTA)
 
   async function add(e: FormEvent) {
     e.preventDefault()
     try {
       await supply.saveQuota(null, { ...f, warehouseId: f.warehouseId || warehouses[0]?.id || 0 })
       toast.success(t('hr.common.saved'))
+      setF(EMPTY_QUOTA)
       await refetch()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }

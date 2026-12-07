@@ -7,7 +7,10 @@ namespace Archiving.Application.Features.Supply;
 // ---- Settings, catalogue, warehouses, quotas ----
 
 public sealed record SupplySettingsDto(IReadOnlyDictionary<string, long?> Workflows, decimal? ReplacementCostPercent,
-    int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays, DateOnly? OpeningLockedOn);
+    int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays, DateOnly? OpeningLockedOn,
+    IReadOnlyList<ApprovalPathDto> Paths);
+/// <summary>An approval path a supply document may take. Not active: still linked, but nothing can be submitted on it.</summary>
+public sealed record ApprovalPathDto(long Id, string Name, bool IsActive);
 public sealed record SaveSupplySettingsRequest(IReadOnlyDictionary<string, long?> Workflows, decimal? ReplacementCostPercent,
     int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays);
 
@@ -180,7 +183,8 @@ public sealed record IssueRequestLineDto(long Id, long ItemId, string ItemName, 
 public sealed record IssueRequestDto(long Id, string? Number, long RequesterEmployeeId, string? RequesterName, long OrgUnitId,
     string? OrgUnitName, bool ForDepartment, long WarehouseId, string? WarehouseName, string Justification, string Status,
     long? ApprovalRequestId, DateTime? DecidedAt, DateTime? SuspendedAt, string? DecisionNote, DateTime CreatedAt,
-    IReadOnlyList<IssueRequestLineDto> Lines, IReadOnlyList<long> DocumentIds, string RowVersion, long? RequesterUserId = null);
+    IReadOnlyList<IssueRequestLineDto> Lines, IReadOnlyList<long> DocumentIds, string RowVersion, long? RequesterUserId = null,
+    string? SuspendedByName = null);
 public sealed record SaveIssueRequestLine(long ItemId, decimal Quantity);
 public sealed record SaveIssueRequest(long? EmployeeId, bool ForDepartment, long WarehouseId, string Justification,
     IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion = null);
@@ -197,6 +201,9 @@ public interface IIssueRequestService
     Task<Result<IssueRequestDto>> UpdateAsync(long id, SaveIssueRequest request, CancellationToken ct = default);
     Task<Result<IssueRequestDto>> SubmitAsync(long id, CancellationToken ct = default);
     Task<Result<IssueRequestDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Keeper: nothing more will be issued. What was issued stays and the request ends as issued; with nothing
+    /// issued it is cancelled. The reason is required, and the requester is told.</summary>
+    Task<Result<IssueRequestDto>> CloseAsync(long id, string reason, CancellationToken ct = default);
     /// <summary>Takes back a request still with its approvers: for whoever submitted it, or the system administrator.</summary>
     Task<Result<IssueRequestDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default);
     /// <summary>Who holds the request now and who decided each level.</summary>

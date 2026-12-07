@@ -25,6 +25,8 @@ export type WorkOrderStatus = 'New' | 'InProgress' | 'AwaitingParts' | 'Closed' 
 export interface SupplySettingsDto {
   workflows: Record<string, number | null>; replacementCostPercent: number | null; warrantyAlertDays: number | null
   suspendedRequestDays: number | null; stagnantDays: number | null; countOverdueDays: number | null; openingLockedOn: string | null
+  /** The approval paths to choose from, and any linked one even when it was switched off. */
+  paths: { id: number; name: string; isActive: boolean }[]
 }
 export type SaveSupplySettings = Omit<SupplySettingsDto, 'openingLockedOn'>
 export interface CategoryDto { id: number; parentId: number | null; code: string; name: string; kind: ItemKind; isActive: boolean; itemCount: number; rowVersion: string }
@@ -109,6 +111,7 @@ export interface IssueRequestDto {
   documentIds: number[]; rowVersion: string
   /** Whose account submitted it for approval. */
   requesterUserId: number | null
+  suspendedByName: string | null
 }
 export interface SaveIssueRequest {
   employeeId: number | null; forDepartment: boolean; warehouseId: number; justification: string
@@ -227,6 +230,7 @@ export const supply = {
   saveRequest: (id: number | null, b: SaveIssueRequest) =>
     d(id ? api.put<IssueRequestDto>(`${base}/requests/${id}`, b) : api.post<IssueRequestDto>(`${base}/requests`, b)),
   submitRequest: (id: number) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/submit`)),
+  closeRequest: (id: number, reason: string) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/close`, { reason })),
   withdrawRequest: (id: number, reason: string) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/withdraw`, { reason })),
   requestProgress: (id: number) => d(api.get<ApprovalProgress>(`${base}/requests/${id}/progress`)),
   cancelRequest: (id: number) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/cancel`)),

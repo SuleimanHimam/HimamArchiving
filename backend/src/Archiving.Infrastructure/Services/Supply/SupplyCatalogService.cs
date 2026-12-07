@@ -1,6 +1,7 @@
 using System.Globalization;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Application.Common.Models;
+using Archiving.Application.Features.Core;
 using Archiving.Application.Features.Supply;
 using Archiving.Domain.Supply;
 using Archiving.Infrastructure.Persistence;
@@ -20,12 +21,18 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
     public async Task<SupplySettingsDto> GetSettingsAsync(CancellationToken ct = default)
     {
         var s = await SupplyCommon.SettingsAsync(db, ct);
-        return new SupplySettingsDto(
-            WorkflowKeys.ToDictionary(k => k, k => SupplyCommon.Long(s, SupplySettingKeys.Workflow(k))),
+        var linked = WorkflowKeys.ToDictionary(k => k, k => SupplyCommon.Long(s, SupplySettingKeys.Workflow(k)));
+        var ids = linked.Values.Where(v => v is not null).Select(v => v!.Value).ToList();
+        // With the settings, not from the path designer: whoever sets the supply paths need not be able to open it (QA 50).
+        // A linked path that was switched off stays in the list, so the screen never shows "no path" in its place.
+        var paths = await db.WorkflowDefinitions.AsNoTracking().IgnoreQueryFilters()
+            .Where(w => ids.Contains(w.Id) || (w.IsActive && !w.IsDeleted && w.TriggerModule == IApprovalOutcomeHandler.EntityType))
+            .OrderBy(w => w.Name).Select(w => new ApprovalPathDto(w.Id, w.Name, w.IsActive && !w.IsDeleted)).ToListAsync(ct);
+        return new SupplySettingsDto(linked,
             SupplyCommon.Dec(s, SupplySettingKeys.ReplacementCostPercent), SupplyCommon.Int(s, SupplySettingKeys.WarrantyAlertDays),
             SupplyCommon.Int(s, SupplySettingKeys.SuspendedRequestDays), SupplyCommon.Int(s, SupplySettingKeys.StagnantDays),
             SupplyCommon.Int(s, SupplySettingKeys.CountOverdueDays),
-            DateOnly.TryParse(s.GetValueOrDefault(SupplySettingKeys.OpeningLockedOn), CultureInfo.InvariantCulture, out var d) ? d : null);
+            DateOnly.TryParse(s.GetValueOrDefault(SupplySettingKeys.OpeningLockedOn), CultureInfo.InvariantCulture, out var d) ? d : null, paths);
     }
 
     public async Task<Result<SupplySettingsDto>> SaveSettingsAsync(SaveSupplySettingsRequest r, CancellationToken ct = default)
