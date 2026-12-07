@@ -1427,6 +1427,25 @@
     "saved": "Route saved. Link it to a request type in the module's settings."
   },
   "hrt": {
+    "print": {
+      "action": "Print form",
+      "failed": "Could not print",
+      "title": {
+        "Leave": "Leave request form",
+        "Departure": "Departure request form",
+        "Mission": "Official mission form"
+      },
+      "employeeNumber": "Employee no.",
+      "jobTitle": "Job title",
+      "unit": "Unit",
+      "stage": "Stage",
+      "approver": "Approver",
+      "decision": "Decision",
+      "signature": "Signature",
+      "notApproved": "This request is not approved and is not a leave permit",
+      "footer": "Printed by {{name}} on {{date}}",
+      "interim": "Interim form until the authority's own is approved"
+    },
     "common": {
       "pickEmployee": "Pick an employee",
       "employee": "Employee",
@@ -2441,5 +2460,63 @@
       "Warehouse": "Warehouse",
       "Other": "Other"
     }
+  },
+  "email": {
+    "title": "E-mail",
+    "server": "Server",
+    "from": "Sender",
+    "test": "Send a test message to my address",
+    "testSent": "Test message sent to {{to}}",
+    "notReady": "The host or sender is missing from the server's settings file. Messages wait until it is complete.",
+    "noLinks": "Messages carry no link: the system address (App:PublicBaseUrl) is not set in the server's settings file.",
+    "mode": {
+      "Off": "Off",
+      "Test": "Test mode",
+      "Smtp": "Live"
+    },
+    "modeHint": {
+      "Off": "No messages are sent.",
+      "Test": "Messages are logged and not actually sent until a mail server is set up.",
+      "Smtp": "Each notification reaches its own recipient's mailbox."
+    },
+    "topics": "What is sent by e-mail?",
+    "topicsHint": "Interim setting until the authority approves the list. Correspondence and documents are never e-mailed because they are confidential. The in-app notification always arrives.",
+    "topic": {
+      "approvals": "Approver: a request waiting on them, or escalated to them",
+      "requests": "Requester: their request submitted, approved, rejected or returned",
+      "hr": "HR: a leave approved for an employee in their scope",
+      "services": "Employee: shifts, supply requests and maintenance"
+    },
+    "addresses": "Each person's address",
+    "addressesHint": "The official address a person's notifications go to. Left empty, the login e-mail is used. One address cannot belong to two people.",
+    "person": "Person",
+    "login": "Login e-mail",
+    "official": "Official e-mail",
+    "muted": "Stop e-mail",
+    "log": "Message log",
+    "allStates": "All states",
+    "refresh": "Refresh",
+    "at": "Time",
+    "to": "To",
+    "subject": "Subject",
+    "empty": "No messages yet",
+    "state": {
+      "Pending": "Sending",
+      "Sent": "Sent",
+      "Test": "Test (not sent)",
+      "Skipped": "Not sent",
+      "Failed": "Failed"
+    },
+    "skip": {
+      "topic-muted": "This kind is switched off",
+      "user-muted": "E-mail is stopped for this person",
+      "no-address": "No valid address for this person"
+    },
+    "retry": "Send again",
+    "retried": "It will be sent again",
+    "mine": "My e-mails",
+    "mineTo": "Your notifications go to:",
+    "mineNoAddress": "No address is registered for you. Ask the system administrator.",
+    "mineMuted": "E-mail notifications are stopped for your account."
   }
 }

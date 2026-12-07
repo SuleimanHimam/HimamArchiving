@@ -2987,6 +2987,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("EmailMutedTopics")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
                     b.Property<string>("HiddenNavKeys")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -3579,6 +3583,13 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Address")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
                     b.Property<int>("Channel")
                         .HasColumnType("int");
 
@@ -3592,11 +3603,17 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<DateTime?>("NextAttemptAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<long>("NotificationId")
                         .HasColumnType("bigint");
 
                     b.Property<DateTime?>("SentAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
 
                     b.Property<bool>("Succeeded")
                         .HasColumnType("bit");
@@ -3609,7 +3626,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("NotificationId");
+                    b.HasIndex("Channel", "State");
+
+                    b.HasIndex("NotificationId", "Channel")
+                        .IsUnique();
 
                     b.ToTable("NotificationDeliveries");
                 });
@@ -4721,6 +4741,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<bool>("EmailMuted")
+                        .HasColumnType("bit");
+
                     b.Property<string>("FamilyName")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -4766,6 +4789,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(512)");
 
                     b.Property<string>("NationalId")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("NotificationEmail")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 

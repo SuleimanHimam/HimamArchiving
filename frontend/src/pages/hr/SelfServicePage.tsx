@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { hrTime, money, type LeaveRequestDto } from '../../lib/hrTime'
 import CustodyTable from '../supply/CustodyTable'
+import MyEmailsCard from '../../components/MyEmailsCard'
 import { PageHead } from './hrShared'
 import { MonthPicker } from './hrtShared'
 import { thisMonth } from '../../lib/hrtUtils'
@@ -56,6 +57,8 @@ export default function SelfServicePage() {
         <h3 className="detail-h3">{t('hrt.self.requests')}</h3>
         <LeaveTable rows={leaves.data} loading={leaves.isLoading} failed={leaves.isError} mine focusId={focusId} onEdit={(r) => setForm(r)} onChanged={refresh} />
       </section>
+
+      <MyEmailsCard />
 
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.self.attendance')}</h3>

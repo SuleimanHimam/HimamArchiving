@@ -31,6 +31,7 @@ public class Institution : BaseEntity
     public string? Email { get; set; }
     public bool IsActive { get; set; } = true;
     public string? HiddenNavKeys { get; set; }        // CSV of navbar section keys hidden for all users
+    public string? EmailMutedTopics { get; set; }     // CSV of notification topics not sent by e-mail
 
     public ICollection<OrgUnit> OrgUnits { get; set; } = new List<OrgUnit>();
 }

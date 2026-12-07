@@ -55,10 +55,30 @@ public sealed class ApprovalService(
             if (!started.Succeeded) return Result<ApprovalRequestDto>.Fail(started.Error ?? "تعذّر بدء مسار الموافقة");
 
             request.WorkflowInstanceId = started.Value!.Id;
+            await AcknowledgeAsync(request, ct);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("Submitted", "ApprovalRequest", request.Id, request.Number, ct: ct);
             return Result<ApprovalRequestDto>.Ok(ToDto(request));
         }, result => result.Succeeded, ct);
+    }
+
+    /// <summary>Tells the requester the request was received and where it went, with a link back to it.</summary>
+    private async Task AcknowledgeAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        // Nothing to announce when the path ended at once: the result has its own notification.
+        if (request.RequesterUserId is not { } requester || request.Status != ApprovalRequestStatus.Pending) return;
+        var stages = await db.WorkflowTasks.Where(t => t.WorkflowInstanceId == request.WorkflowInstanceId && t.CompletedAt == null)
+            .Select(t => t.Stage.Name).Distinct().ToListAsync(ct);
+        db.Notifications.Add(new Archiving.Domain.Entities.Notification
+        {
+            RecipientUserId = requester,
+            Title = $"قُدّم طلبك {request.Number}",
+            Body = stages.Count == 0 ? $"{request.Title}." : $"{request.Title}. بانتظار: {string.Join("، ", stages)}.",
+            Type = NotificationType.Info,
+            Channels = NotificationChannel.InApp,
+            EntityType = ApprovalOutcomeHandler.NotificationEntityPrefix + request.RequestType,
+            EntityId = request.SourceId,
+        });
     }
 
     public async Task<IReadOnlyList<ApprovalRequestDto>> ListMineAsync(CancellationToken ct = default)

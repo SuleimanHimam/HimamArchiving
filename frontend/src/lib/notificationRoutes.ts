@@ -30,6 +30,8 @@ const ROUTES: Record<string, Route> = {
   // An approval task waiting on the reader: the inbox, with that request picked out.
   ApprovalRequest: (id) => `/app/approvals?request=${id}`,
   LeaveRequest: leave,
+  // HR staff, told of somebody else's approved leave.
+  LeaveRequestNotice: leave,
   ShiftRoster: (_id, can) => (can('HrShifts.View') ? '/app/hr-shifts' : '/app/me'),
   IssueRequest: () => '/app/supply-requests',
   WorkOrder: () => '/app/supply-maintenance',

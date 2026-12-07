@@ -112,6 +112,25 @@ public sealed class ApprovalFeedbackTests
     }
 
     [Fact]
+    public async Task Requester_is_told_the_request_was_received_and_where_it_went()
+    {
+        var r = await SetUpAsync();
+        r.Db.NumberingTemplates.Add(new NumberingTemplate { EntityType = ApprovalService.NumberingEntity, Pattern = "REQ-{YYYY}-{SEQ:5}" });
+        await r.Db.SaveChangesAsync();
+        var approvals = new ApprovalService(r.Db, r.Engine, new NumberingService(r.Db, new NoopAuditWriter()), r.Me, new NoopAuditWriter(), [new RecordingEffect()]);
+
+        var submitted = await approvals.SubmitAsync(new SubmitApprovalRequest("test.request", "HR", 77, "إجازة تجريبية",
+            await r.Db.WorkflowDefinitions.Select(d => d.Id).SingleAsync()));
+
+        Assert.True(submitted.Succeeded, submitted.Error);
+        var n = await r.Db.Notifications.SingleAsync(x => x.RecipientUserId == Requester);
+        Assert.Equal($"قُدّم طلبك {submitted.Value!.Number}", n.Title);
+        Assert.Contains("مدير التقنية", n.Body);
+        Assert.Equal("approval:test.request", n.EntityType);
+        Assert.Equal(77, n.EntityId);
+    }
+
+    [Fact]
     public async Task Requester_is_told_when_the_last_level_approves()
     {
         var r = await SetUpAsync();
@@ -129,6 +148,8 @@ public sealed class ApprovalFeedbackTests
         var r = await SetUpAsync();
         var waiting = await r.Db.Notifications.SingleAsync(x => x.RecipientUserId == ItManager);
         Assert.False(waiting.IsRead);
+        Assert.Contains("REQ-2026-00002", waiting.Title);   // says which request, not just "a new task"
+        Assert.Contains("تعيين تجريبي", waiting.Body);
 
         await ActAsync(r, ItManager, WorkflowActionType.Approve);
 

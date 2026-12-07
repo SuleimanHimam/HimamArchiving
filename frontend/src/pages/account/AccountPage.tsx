@@ -13,6 +13,7 @@ import { LabeledPassword } from '../../components/ui/labeled-input'
 import PasswordStrengthMeter from '../../components/PasswordStrengthMeter'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { useToast } from '../../components/toast'
+import MyEmailsCard from '../../components/MyEmailsCard'
 import '../../styles/forms.css'
 import './account.css'
 
@@ -196,6 +197,8 @@ export default function AccountPage() {
           {t('account.page.adminNote')}
         </p>
       </motion.section>
+
+      <MyEmailsCard />
 
       {/* ── Signature & stamp ── */}
       <motion.section className="doc-card" initial={{ opacity: 0, y: 12 }}

@@ -141,19 +141,34 @@ public sealed class LeaveService(
 
     public async Task<Result<ApprovalProgressDto>> ProgressAsync(long id, bool mineOnly, CancellationToken ct = default)
     {
-        IQueryable<LeaveRequest> query;
-        if (mineOnly)
-        {
-            var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id ?? 0;
-            query = db.LeaveRequests.AsNoTracking().Where(r => r.EmployeeId == me);
-        }
-        else query = await ScopedAsync(ct);
-        var l = await query.Where(r => r.Id == id).Select(r => new { r.ApprovalRequestId }).FirstOrDefaultAsync(ct);
-        if (l is null) return Result<ApprovalProgressDto>.Fail(NotFound);
-        if (l.ApprovalRequestId is { } rid && await approvals.ProgressAsync(rid, ct) is { } progress)
-            return Result<ApprovalProgressDto>.Ok(progress);
-        return Result<ApprovalProgressDto>.Ok(new ApprovalProgressDto("NotSubmitted", null, null, null, []));
+        var l = await (await ReadableAsync(mineOnly, ct)).Where(r => r.Id == id).Select(r => new { r.ApprovalRequestId }).FirstOrDefaultAsync(ct);
+        return l is null ? Result<ApprovalProgressDto>.Fail(NotFound) : Result<ApprovalProgressDto>.Ok(await TrailAsync(l.ApprovalRequestId, ct));
     }
+
+    public async Task<Result<LeavePrintDto>> PrintAsync(long id, bool mineOnly, CancellationToken ct = default)
+    {
+        var l = await (await ReadableAsync(mineOnly, ct)).Include(r => r.LeaveType).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (l is null) return Result<LeavePrintDto>.Fail(NotFound);
+        if (l.Status == LeaveRequestStatus.Draft) return Result<LeavePrintDto>.Fail("لا يُطبع الطلب قبل تقديمه");
+        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct);
+        var unit = await db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+        var by = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
+        await audit.WriteAsync("Printed", "LeaveRequest", l.Id, l.Number ?? l.LeaveType.Name, ct: ct);
+        return Result<LeavePrintDto>.Ok(new LeavePrintDto((await ToDtosAsync(db, [l], ct))[0], e.EmployeeNumber, e.JobTitle, unit,
+            await TrailAsync(l.ApprovalRequestId, ct), by, DateTime.UtcNow));
+    }
+
+    /// <summary>Self-service reads the caller's own requests only; everyone else goes through the HR scope.</summary>
+    private async Task<IQueryable<LeaveRequest>> ReadableAsync(bool mineOnly, CancellationToken ct)
+    {
+        if (!mineOnly) return await ScopedAsync(ct);
+        var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id ?? 0;
+        return db.LeaveRequests.AsNoTracking().Where(r => r.EmployeeId == me);
+    }
+
+    private async Task<ApprovalProgressDto> TrailAsync(long? approvalRequestId, CancellationToken ct) =>
+        (approvalRequestId is { } rid ? await approvals.ProgressAsync(rid, ct) : null)
+        ?? new ApprovalProgressDto("NotSubmitted", null, null, null, []);
 
     // ---- balances ----
 
@@ -468,6 +483,11 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
         // The requester is told by the approval engine; the employee only when someone else filed it.
         if (employee.UserId is { } uid && uid != request.RequesterUserId)
             HrCommon.Notify(db, uid, "اعتُمد طلبك", $"{l.LeaveType.Name} {l.Number}", "LeaveRequest", l.Id);
+        // HR is not a stage of the path, so this is how it learns of the leave.
+        foreach (var hr in await HrWatchersAsync(employee.OrgUnitId, ct))
+            if (hr != employee.UserId && hr != request.RequesterUserId)
+                HrCommon.Notify(db, hr, $"إجازة معتمدة {l.Number}", $"{employee.FullName}: {l.LeaveType.Name}، {l.FromDate:yyyy-MM-dd} إلى {l.ToDate:yyyy-MM-dd}.",
+                    Email.EmailTopics.LeaveNotice, l.Id);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Approved", "LeaveRequest", l.Id, l.Number, newValues: $"{l.Quantity}", ct: ct);
     }
@@ -492,6 +512,20 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
             HrCommon.Notify(db, u, title, $"{l.LeaveType.Name}: {reason}", "LeaveRequest", l.Id);
         await audit.WriteAsync(status.ToString(), "LeaveRequest", l.Id, l.LeaveType.Name, newValues: reason, ct: ct);
     }
+
+    /// <summary>
+    /// HR staff for a unit: whoever manages leave (HrLeave.Edit, by role or personal grant) and has that unit in
+    /// their row scope — the same employees they can open. System administrators hold every permission but are
+    /// not HR, so they are left out.
+    /// </summary>
+    private async Task<List<long>> HrWatchersAsync(long unitId, CancellationToken ct) =>
+        await db.Users.AsNoTracking()
+            .Where(u => u.IsActive
+                && (u.OrgUnitId == unitId || db.UserOrgUnitAccess.Any(g => g.UserId == u.Id && g.OrgUnitId == unitId))
+                && !db.UserRoles.Any(ur => ur.UserId == u.Id && ur.Role.Name == "System Administrator")
+                && (db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission.Code == "HrLeave.Edit"))
+                    || db.UserPermissionGrants.Any(g => g.UserId == u.Id && db.Permissions.Any(x => x.Id == g.PermissionId && x.Code == "HrLeave.Edit"))))
+            .Select(u => u.Id).ToListAsync(ct);
 
     private async Task<LeaveRequest> LoadAsync(ApprovalRequest request, CancellationToken ct) =>
         await db.LeaveRequests.Include(x => x.LeaveType).FirstOrDefaultAsync(x => x.Id == request.SourceId, ct)

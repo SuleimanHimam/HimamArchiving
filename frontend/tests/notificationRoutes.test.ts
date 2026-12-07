@@ -11,6 +11,7 @@ test("a leave result sends an employee to self-service with the request picked o
 });
 
 test("HR staff open a leave result on the leave screen", () => {
+  assert.equal(notificationRoute({ entityType: "LeaveRequestNotice", entityId: 42 }, hrClerk), "/app/hr-leave?leave=42");
   assert.equal(notificationRoute({ entityType: "approval:hr.leave", entityId: 42 }, hrClerk), "/app/hr-leave?leave=42");
 });
 

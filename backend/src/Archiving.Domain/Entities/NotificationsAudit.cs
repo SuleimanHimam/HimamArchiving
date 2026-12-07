@@ -20,13 +20,20 @@ public class Notification : BaseEntity
     public User Recipient { get; set; } = null!;
 }
 
-/// <summary>Per-channel delivery attempt for a notification (email/SMS/push), for retry &amp; reporting.</summary>
+/// <summary>Delivery of one notification over one channel beyond the app (email/SMS/push): the outbox
+/// row, its attempts and its result. One row per notification and channel.</summary>
 public class NotificationDelivery : BaseEntity
 {
     public long NotificationId { get; set; }
     public NotificationChannel Channel { get; set; }
+    public NotificationDeliveryState State { get; set; }
+    /// <summary>Where it went (or will go), as resolved when it was queued.</summary>
+    public string? Address { get; set; }
+    public int Attempts { get; set; }
+    public DateTime? NextAttemptAt { get; set; }
     public bool Succeeded { get; set; }
     public DateTime? SentAt { get; set; }
+    /// <summary>Why it was skipped (a code) or what the last attempt failed with.</summary>
     public string? Error { get; set; }
 
     public Notification Notification { get; set; } = null!;

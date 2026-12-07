@@ -283,6 +283,58 @@ public class HrPhase2Tests
     }
 
     [Fact]
+    public async Task Approved_leave_is_announced_to_HR_staff_of_that_unit_and_not_to_the_administrator()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1", userId: 5);
+        db.OrgUnits.Add(new OrgUnit { Id = 11, InstitutionId = 1, Name = "دائرة ب" });
+        db.Permissions.Add(new Permission { Id = 1, Resource = "HrLeave", Action = PermissionAction.Edit, Code = "HrLeave.Edit" });
+        db.Roles.AddRange(new Role { Id = 1, Name = "System Administrator" }, new Role { Id = 2, Name = "HR" });
+        db.RolePermissions.AddRange(new RolePermission { RoleId = 1, PermissionId = 1 }, new RolePermission { RoleId = 2, PermissionId = 1 });
+        db.Users.AddRange(
+            new User { Id = 20, FullName = "موارد أ", Email = "h1@test.invalid", OrgUnitId = Unit },
+            new User { Id = 21, FullName = "موارد ب", Email = "h2@test.invalid", OrgUnitId = 11 },          // another unit
+            new User { Id = 22, FullName = "موارد ج", Email = "h3@test.invalid", OrgUnitId = 11 },          // another unit, granted this one
+            new User { Id = 23, FullName = "مدير النظام", Email = "h4@test.invalid", OrgUnitId = Unit },
+            new User { Id = 24, FullName = "زميل", Email = "h5@test.invalid", OrgUnitId = Unit });           // same unit, not HR
+        foreach (var (user, role) in new[] { (20L, 2L), (21L, 2L), (22L, 2L), (23L, 1L) }) db.UserRoles.Add(new UserRole { UserId = user, RoleId = role });
+        db.UserOrgUnitAccess.Add(new UserOrgUnitAccess { UserId = 22, OrgUnitId = Unit });
+        await db.SaveChangesAsync();
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        var created = await svc.CreateAsync(new SaveLeaveRequest(e.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+        await svc.SubmitAsync(created.Value!.Id);
+
+        await ApproveAsync(db, created.Value.Id, requester: 5);
+
+        var notices = await db.Notifications.Where(n => n.EntityType == "LeaveRequestNotice").ToListAsync();
+        Assert.Equal([20, 22], notices.Select(n => n.RecipientUserId).Order());
+        Assert.All(notices, n => Assert.Contains(e.FullName, n.Body));
+    }
+
+    [Fact]
+    public async Task A_leave_is_printed_by_its_owner_once_submitted()
+    {
+        var db = NewDb();
+        var mine = AddEmployee(db, "T-1", userId: 5);        // TestCurrentUser is user 5
+        var other = AddEmployee(db, "T-2", userId: 6);
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        var a = await svc.CreateAsync(new SaveLeaveRequest(mine.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+        var b = await svc.CreateAsync(new SaveLeaveRequest(other.Id, type.Id, new(2026, 12, 1), new(2026, 12, 1), null, null, null, "سبب"));
+
+        Assert.Equal("لا يُطبع الطلب قبل تقديمه", (await svc.PrintAsync(a.Value!.Id, mineOnly: true)).Error);
+        await svc.SubmitAsync(a.Value.Id);
+        await svc.SubmitAsync(b.Value!.Id);
+
+        var form = (await svc.PrintAsync(a.Value.Id, mineOnly: true)).Value!;
+        Assert.Equal("T-1", form.EmployeeNumber);
+        Assert.Equal("دائرة أ", form.OrgUnitName);
+        Assert.False((await svc.PrintAsync(b.Value.Id, mineOnly: true)).Succeeded);   // a colleague's: not through self-service
+        Assert.True((await svc.PrintAsync(b.Value.Id, mineOnly: false)).Succeeded);   // HR scope reaches it
+    }
+
+    [Fact]
     public async Task Rejection_keeps_the_balance_and_records_the_reason()
     {
         var db = NewDb();
@@ -595,8 +647,8 @@ public class HrPhase2Tests
             var code = attr!.Policy![HasPermissionAttribute.PolicyPrefix.Length..];
             Assert.Contains(code, PermissionCatalog.AllCodes);
             var verb = action.GetCustomAttributes<HttpMethodAttribute>().FirstOrDefault()?.HttpMethods.Single();
-            // Simulate is a read that takes a body; it changes nothing.
-            if (verb is null or "GET" || action.Name == "Simulate") continue;
+            // Simulate is a read that takes a body; it changes nothing. A print is a read that leaves an audit entry.
+            if (verb is null or "GET" || action.Name is "Simulate" or "Print" or "PrintMine") continue;
             Assert.False(code.EndsWith(".View"), $"{controller.Name}.{action.Name} ({verb}) is guarded only by a View permission");
         }
     }
