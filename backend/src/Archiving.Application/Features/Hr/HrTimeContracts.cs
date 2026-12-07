@@ -42,9 +42,8 @@ public sealed record LeaveRequestDto(long Id, string? Number, long EmployeeId, s
     long? ApprovalRequestId, DateTime? DecidedAt, string? DecisionNote, DateTime CreatedAt, string RowVersion,
     string? RequestNumber = null);
 
-/// <summary>Everything the printed leave form shows.</summary>
-public sealed record LeavePrintDto(LeaveRequestDto Request, string EmployeeNumber, string JobTitle, string? OrgUnitName,
-    ApprovalProgressDto Trail, string? PrintedBy, DateTime PrintedAt);
+/// <summary>The paper form of a leave request, as a PDF.</summary>
+public sealed record LeaveFormFile(byte[] Content, string FileName);
 
 /// <summary>EmployeeId null = the caller's own employee record (self-service).</summary>
 public sealed record SaveLeaveRequest(long? EmployeeId, long LeaveTypeId, DateOnly FromDate, DateOnly ToDate,
@@ -85,8 +84,8 @@ public interface ILeaveService
     /// <summary>Who holds the request now and who decided each level. <paramref name="mineOnly"/> limits
     /// it to the caller's own requests (self-service); otherwise the HR scope applies.</summary>
     Task<Result<ApprovalProgressDto>> ProgressAsync(long id, bool mineOnly, CancellationToken ct = default);
-    /// <summary>The printed form's content. Printing is audited, so this is not a plain read.</summary>
-    Task<Result<LeavePrintDto>> PrintAsync(long id, bool mineOnly, CancellationToken ct = default);
+    /// <summary>The paper form. Printing is audited, so this is not a plain read.</summary>
+    Task<Result<LeaveFormFile>> PrintAsync(long id, bool mineOnly, CancellationToken ct = default);
 
     /// <summary>EmployeeId null = the caller's own balances.</summary>
     Task<Result<IReadOnlyList<LeaveBalanceDto>>> BalancesAsync(long? employeeId, int year, CancellationToken ct = default);

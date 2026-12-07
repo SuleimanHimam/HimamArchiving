@@ -1429,22 +1429,7 @@
   "hrt": {
     "print": {
       "action": "Print form",
-      "failed": "Could not print",
-      "title": {
-        "Leave": "Leave request form",
-        "Departure": "Departure request form",
-        "Mission": "Official mission form"
-      },
-      "employeeNumber": "Employee no.",
-      "jobTitle": "Job title",
-      "unit": "Unit",
-      "stage": "Stage",
-      "approver": "Approver",
-      "decision": "Decision",
-      "signature": "Signature",
-      "notApproved": "This request is not approved and is not a leave permit",
-      "footer": "Printed by {{name}} on {{date}}",
-      "interim": "Interim form until the authority's own is approved"
+      "failed": "Could not print"
     },
     "common": {
       "pickEmployee": "Pick an employee",

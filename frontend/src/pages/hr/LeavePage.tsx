@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Ban, Pencil, Plus, Printer, Send } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { hrTime, type LeaveCheckDto, type LeavePrintDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
+import { hrTime, type LeaveCheckDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField } from '../../components/ui/expandable-row'
@@ -13,11 +13,11 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ApprovalTrail, PageHead } from './hrShared'
 import { EmployeeSelect } from './hrtShared'
-import LeavePrintSheet from './LeavePrintSheet'
 import { todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
 import RangeCalendar, { type CalendarMark } from '../../components/RangeCalendar'
 import { focusParam } from '../../lib/notificationRoutes'
+import { blobError, printPdf } from '../../lib/printPdf'
 
 const PILL: Record<LeaveStatus, string> = {
   Draft: 's-new', Submitted: 's-inprogress', Approved: 's-closed', Rejected: 's-overdue', Returned: 's-onhold', Cancelled: 's-archived',
@@ -105,12 +105,10 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
   const { confirm } = useConfirmDialog()
   const { toggle, isExpanded } = useExpandedRow<number>()
   const cols = showEmployee ? 8 : 7
-  const [printing, setPrinting] = useState<LeavePrintDto | null>(null)
-  const printed = useCallback(() => setPrinting(null), [])
 
   async function print(r: LeaveRequestDto) {
-    try { setPrinting(await hrTime.printLeave(r.id, !!mine)) }
-    catch (err) { toast.error(apiError(err, t('hrt.print.failed'))) }
+    try { printPdf(await hrTime.printLeave(r.id, !!mine)) }
+    catch (err) { toast.error(await blobError(err, t('hrt.print.failed'))) }
   }
 
   async function act(r: LeaveRequestDto, kind: 'submit' | 'cancel') {
@@ -187,7 +185,6 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
           })}
         </tbody>
       </table>
-      {printing && <LeavePrintSheet form={printing} onDone={printed} />}
     </div>
   )
 }
