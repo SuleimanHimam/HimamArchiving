@@ -2003,6 +2003,8 @@
       "lines": "Items",
       "qty": "Quantity",
       "addItem": "Add item",
+      "from": "Held by",
+      "inStock": "In stock: {{qty}}",
       "addLines": "Add items",
       "scanOrAdd": "Scan pieces or add items by quantity",
       "duplicatePiece": "Another piece of this item",

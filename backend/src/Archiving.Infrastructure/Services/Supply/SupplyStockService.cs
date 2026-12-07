@@ -16,6 +16,17 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     private static readonly IssueRequestStatus[] Waiting = [IssueRequestStatus.Approved, IssueRequestStatus.PartiallyIssued, IssueRequestStatus.Suspended];
     private static readonly WorkOrderStatus[] OpenOrders = [WorkOrderStatus.New, WorkOrderStatus.InProgress, WorkOrderStatus.AwaitingParts];
 
+    public async Task<IReadOnlyList<SupplyEmployeeDto>> EmployeesAsync(CancellationToken ct = default)
+    {
+        var q = await KeepsStockAsync(ct) ? db.Employees.AsNoTracking() : await EmployeeService.ScopedQueryAsync(db, scope, ct);
+        return await q.Where(e => e.Status == EmployeeStatus.Active).OrderBy(e => e.FullName)
+            .Select(e => new SupplyEmployeeDto(e.Id, e.EmployeeNumber, e.FullName)).ToListAsync(ct);
+    }
+
+    /// <summary>The supply manager, or the keeper of a warehouse: custody passes through their hands whatever the unit.</summary>
+    private async Task<bool> KeepsStockAsync(CancellationToken ct) =>
+        await SupplyCommon.SeesAllAsync(scope, ct) || (await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Count > 0;
+
     public async Task<IReadOnlyList<ItemStockDto>> CatalogueStockAsync(CancellationToken ct = default)
     {
         var items = await db.Items.AsNoTracking().Include(i => i.Category).OrderBy(i => i.Code).ToListAsync(ct);
@@ -92,8 +103,8 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     public async Task<Result<CustodySheetDto>> CustodyAsync(CustodyQuery q, CancellationToken ct = default)
     {
         if (q.EmployeeId is null && q.OrgUnitId is null) return Result<CustodySheetDto>.Fail("اختر موظفاً أو دائرة");
-        // A manager sees the custody of the units in their scope; the supply manager sees everything.
-        if (!await SupplyCommon.SeesAllAsync(scope, ct))
+        // A manager sees the custody of the units in their scope; whoever keeps stock sees everything.
+        if (!await KeepsStockAsync(ct))
         {
             var units = (await scope.OrgUnitIdsAsync(ct)).Concat(await scope.ManagedOrgUnitIdsAsync(ct)).ToHashSet();
             var unit = q.OrgUnitId ?? await db.Employees.Where(e => e.Id == q.EmployeeId).Select(e => (long?)e.OrgUnitId).FirstOrDefaultAsync(ct);

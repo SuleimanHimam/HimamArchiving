@@ -87,8 +87,13 @@ public sealed record ConsumptionRowDto(long OrgUnitId, string OrgUnitName, long 
 public sealed record MaintenanceCostRowDto(long? AssetId, string? AssetNumber, string? ItemName, int Orders, decimal Cost);
 public sealed record StagnantItemDto(long ItemId, string ItemName, string Unit, decimal Balance, DateOnly? LastMovement);
 
+/// <summary>An employee as the supply screens pick one: a name and a number, nothing from the employee file.</summary>
+public sealed record SupplyEmployeeDto(long Id, string EmployeeNumber, string FullName);
+
 public interface ISupplyStockService
 {
+    /// <summary>Active employees custody may be given to: all of them for whoever keeps a warehouse, else the caller's units.</summary>
+    Task<IReadOnlyList<SupplyEmployeeDto>> EmployeesAsync(CancellationToken ct = default);
     Task<IReadOnlyList<ItemStockDto>> CatalogueStockAsync(CancellationToken ct = default);
     Task<IReadOnlyDictionary<long, decimal>> AvailableAsync(long warehouseId, CancellationToken ct = default);
     Task<PagedResult<AssetDto>> AssetsAsync(AssetQuery query, CancellationToken ct = default);
@@ -113,7 +118,8 @@ public sealed record DocumentQuery(string? Type, string? Status, string? Search,
 
 public sealed record DocumentLineDto(long Id, long ItemId, string ItemName, string ItemKind, string Unit, decimal Quantity,
     long? AssetId, string? AssetNumber, string? SerialNumber, string? Barcode, string? Condition, decimal? UnitValue,
-    DateOnly? PurchaseDate, long? WarehouseId, long? HolderEmployeeId, long? HolderOrgUnitId, string? Note);
+    DateOnly? PurchaseDate, long? WarehouseId, long? HolderEmployeeId, long? HolderOrgUnitId, string? Note,
+    string? FromName = null);
 
 public sealed record SupplyDocumentDto(long Id, string? Number, string Type, string Status, DateOnly DocDate, string Title, string? Notes,
     long? WarehouseId, string? WarehouseName, long? TargetWarehouseId, string? TargetWarehouseName,

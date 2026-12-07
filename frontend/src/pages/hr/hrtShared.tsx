@@ -5,11 +5,14 @@ import { LabeledSelect } from '../../components/ui/labeled-input'
 
 /* Small pieces shared by the leave, shifts, attendance and payroll screens. */
 
-export function EmployeeSelect({ label, value, onChange, required, allowEmpty = true, exclude }: {
+export function EmployeeSelect({ label, value, onChange, required, allowEmpty = true, exclude, options }: {
   label: string; value: number | null; onChange: (v: number | null) => void; required?: boolean; allowEmpty?: boolean; exclude?: number | null
+  /** The employees to choose from; left out, those in the caller's HR scope. */
+  options?: { id: number; employeeNumber: string; fullName: string }[]
 }) {
   const { t } = useTranslation()
-  const employees = useEmployeeOptions()
+  const inScope = useEmployeeOptions(!options)
+  const employees = options ?? inScope
   return (
     <LabeledSelect label={label} required={required} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
       {allowEmpty && <option value="">{t('hrt.common.pickEmployee')}</option>}

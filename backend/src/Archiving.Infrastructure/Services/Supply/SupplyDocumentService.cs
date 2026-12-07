@@ -100,6 +100,7 @@ public sealed class SupplyDocumentService(
         if (d.Status is not (DocumentStatus.Draft or DocumentStatus.Returned)) return "المحضر مقدّم مسبقاً أو مغلق";
         if (d.Lines.Count == 0) return "المحضر بلا أسطر";
         if (await PathErrorAsync(db, d.Type, ct) is { } noPath) return noPath;
+        if (await ObstacleAsync(db, d.Type, d.WarehouseId, d.Lines, ct) is { } obstacle) return obstacle;
         var settings = await SupplyCommon.SettingsAsync(db, ct);
         var workflowId = SupplyCommon.Long(settings, SupplySettingKeys.Workflow(d.Type.ToString()))!.Value;
         if (d.Type == DocumentType.OPN && settings.ContainsKey(SupplySettingKeys.OpeningLockedOn)
@@ -164,6 +165,49 @@ public sealed class SupplyDocumentService(
 
     // ---- validation ----
 
+    /// <summary>
+    /// What would stop the document being carried out as things stand: said to whoever writes it, not first to its
+    /// approver (QA 59, 63). The engine checks again when it runs. Null when nothing does.
+    /// </summary>
+    internal static async Task<string?> ObstacleAsync(AppDbContext db, DocumentType type, long? warehouseId,
+        ICollection<SupplyDocumentLine> lines, CancellationToken ct)
+    {
+        if (type is DocumentType.ADJ or DocumentType.OPN) return null;
+        if (type == DocumentType.RCV)
+        {
+            var serials = lines.Where(l => l.SerialNumber != null).Select(l => l.SerialNumber!).Distinct().ToList();
+            if (serials.Count == 0) return null;
+            var known = await db.Assets.AsNoTracking().Where(a => a.SerialNumber != null && serials.Contains(a.SerialNumber)).ToListAsync(ct);
+            foreach (var l in lines)
+                if (known.FirstOrDefault(a => a.ItemId == l.ItemId && string.Equals(a.SerialNumber, l.SerialNumber, StringComparison.OrdinalIgnoreCase)) is { } taken)
+                    return $"الرقم التسلسلي {l.SerialNumber} مسجّل للأصل {taken.AssetNumber}";
+            return null;
+        }
+
+        var assetIds = lines.Where(l => l.AssetId != null).Select(l => l.AssetId!.Value).ToList();
+        foreach (var a in await db.Assets.AsNoTracking().Where(a => assetIds.Contains(a.Id)).ToListAsync(ct))
+        {
+            var wrong = type switch
+            {
+                DocumentType.ISS when a.Status != AssetStatus.InStock || a.WarehouseId != warehouseId => "ليس في هذا المستودع",
+                DocumentType.MOV when a.WarehouseId != warehouseId || a.Status is AssetStatus.InCustody or AssetStatus.Disposed => "ليس في المستودع المرسل",
+                DocumentType.TRF or DocumentType.RET when a.Status != AssetStatus.InCustody => "ليس في عهدة",
+                DocumentType.DSP when a.Status == AssetStatus.Disposed => "مشطوب مسبقاً",
+                _ => null,
+            };
+            if (wrong is not null) return $"الأصل {a.AssetNumber} {wrong}";
+        }
+
+        if (type is not (DocumentType.ISS or DocumentType.MOV or DocumentType.DSP) || warehouseId is not { } wh) return null;
+        var wanted = lines.Where(l => l.AssetId == null).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+        if (wanted.Count == 0) return null;
+        var have = await SupplyCommon.BalancesAsync(db, wh, ct);
+        foreach (var (item, qty) in wanted)
+            if (have.GetValueOrDefault(item) is var left && left < qty)
+                return $"الرصيد لا يكفي: {await db.Items.Where(i => i.Id == item).Select(i => i.Name).FirstAsync(ct)} — المتوفر {left:0.###}، المطلوب {qty:0.###}";
+        return null;
+    }
+
     private async Task<string?> ApplyAsync(SupplyDocument d, SaveDocumentRequest r, CancellationToken ct)
     {
         var title = CoreGuards.Clean(r.Title);
@@ -226,11 +270,14 @@ public sealed class SupplyDocumentService(
             if (serial?.Length > 100) return $"السطر {i}: الرقم التسلسلي طويل";
             var note = CoreGuards.CleanOrNull(l.Note);
             if (note?.Length > 500) return $"السطر {i}: الملاحظة طويلة";
+            // An existing piece is described on the document as it is now; a return defaults to "good", as it is carried out.
+            var piece = isAsset && d.Type != DocumentType.RCV ? assets[l.AssetId!.Value] : null;
             lines.Add(new SupplyDocumentLine
             {
-                ItemId = item.Id, Quantity = qty, AssetId = isAsset && d.Type != DocumentType.RCV ? l.AssetId : null,
-                SerialNumber = d.Type == DocumentType.RCV ? serial : null, Condition = condition,
-                UnitValue = l.UnitValue is { } v ? decimal.Round(v, 2, MidpointRounding.AwayFromZero) : null,
+                ItemId = item.Id, Quantity = qty, AssetId = piece?.Id,
+                SerialNumber = piece is not null ? piece.SerialNumber : d.Type == DocumentType.RCV ? serial : null,
+                Condition = condition ?? (piece is null ? null : d.Type == DocumentType.RET ? AssetCondition.Good : piece.Condition),
+                UnitValue = l.UnitValue is { } v ? decimal.Round(v, 2, MidpointRounding.AwayFromZero) : piece?.Value,
                 PurchaseDate = l.PurchaseDate, Note = note,
             });
         }
@@ -239,6 +286,7 @@ public sealed class SupplyDocumentService(
             var serials = lines.Where(l => l.SerialNumber != null).Select(l => (l.ItemId, l.SerialNumber)).ToList();
             if (serials.Count != serials.Distinct().Count()) return "رقم تسلسلي مكرر في المحضر";
         }
+        if (await ObstacleAsync(db, d.Type, r.WarehouseId, lines, ct) is { } obstacle) return obstacle;
 
         d.DocDate = r.DocDate;
         d.Title = title;
@@ -286,9 +334,18 @@ public sealed class SupplyDocumentService(
         var itemIds = lines.Select(l => l.ItemId).Distinct().ToList();
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
         var assetIds = lines.Where(l => l.AssetId != null).Select(l => l.AssetId!.Value).Distinct().ToList();
-        var assets = await db.Assets.AsNoTracking().Where(a => assetIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.AssetNumber, ct);
-        var employees = await HrCommon.NamesAsync(db, rows.Where(d => d.RecipientEmployeeId != null).Select(d => d.RecipientEmployeeId!.Value), ct);
-        var units = await SupplyCommon.UnitNamesAsync(db, rows.Where(d => d.RecipientOrgUnitId != null).Select(d => d.RecipientOrgUnitId!.Value), ct);
+        var assets = await db.Assets.AsNoTracking().Where(a => assetIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
+        // Whom a piece was taken from: the custody this document ended, or the open one while it has not run yet.
+        var docIds = rows.Select(d => d.Id).ToList();
+        var held = await db.Custodies.AsNoTracking().Where(c => assetIds.Contains(c.AssetId)
+            && (c.ToDate == null || (c.ClosedByDocumentId != null && docIds.Contains(c.ClosedByDocumentId.Value)))).ToListAsync(ct);
+        Custody? TakenFrom(SupplyDocument d, long? assetId) => d.Type is not (DocumentType.RET or DocumentType.TRF or DocumentType.DSP) ? null
+            : d.ExecutedAt != null ? held.FirstOrDefault(c => c.AssetId == assetId && c.ClosedByDocumentId == d.Id)
+            : held.FirstOrDefault(c => c.AssetId == assetId && c.ToDate == null);
+        var employees = await HrCommon.NamesAsync(db, rows.Where(d => d.RecipientEmployeeId != null).Select(d => d.RecipientEmployeeId!.Value)
+            .Concat(held.Where(c => c.EmployeeId != null).Select(c => c.EmployeeId!.Value)), ct);
+        var units = await SupplyCommon.UnitNamesAsync(db, rows.Where(d => d.RecipientOrgUnitId != null).Select(d => d.RecipientOrgUnitId!.Value)
+            .Concat(held.Where(c => c.OrgUnitId != null).Select(c => c.OrgUnitId!.Value)), ct);
         var userIds = rows.Where(d => d.CreatedBy != null).Select(d => d.CreatedBy!.Value).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         return rows.Select(d => new SupplyDocumentDto(d.Id, d.Number, d.Type.ToString(), d.Status.ToString(), d.DocDate, d.Title, d.Notes,
@@ -301,9 +358,13 @@ public sealed class SupplyDocumentService(
             d.Lines.OrderBy(l => l.Id).Select(l =>
             {
                 var item = items.GetValueOrDefault(l.ItemId);
+                var piece = l.AssetId is { } a ? assets.GetValueOrDefault(a) : null;
+                var from = TakenFrom(d, l.AssetId);
+                // Documents written before lines described their piece fall back to the piece itself.
                 return new DocumentLineDto(l.Id, l.ItemId, item?.Name ?? string.Empty, item?.Kind.ToString() ?? string.Empty, item?.Unit ?? string.Empty,
-                    l.Quantity, l.AssetId, l.AssetId is { } a ? assets.GetValueOrDefault(a) : null, l.SerialNumber, l.Barcode,
-                    l.Condition?.ToString(), l.UnitValue, l.PurchaseDate, l.WarehouseId, l.HolderEmployeeId, l.HolderOrgUnitId, l.Note);
+                    l.Quantity, l.AssetId, piece?.AssetNumber, l.SerialNumber ?? piece?.SerialNumber, l.Barcode,
+                    l.Condition?.ToString(), l.UnitValue ?? piece?.Value, l.PurchaseDate, l.WarehouseId, l.HolderEmployeeId, l.HolderOrgUnitId, l.Note,
+                    from?.EmployeeId is { } fe ? employees.GetValueOrDefault(fe) : from?.OrgUnitId is { } fu ? units.GetValueOrDefault(fu) : null);
             }).ToList(),
             HrCommon.B64(d.RowVersion))).ToList();
     }
@@ -337,7 +398,7 @@ public sealed class SupplyDocumentEffectHandler(AppDbContext db, INumberingServi
             cycle.ClosedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
         }
-        await NotifyCreatorAsync(d, "اعتُمد المحضر", d.Number ?? d.Title, ct);
+        await NotifyCreatorAsync(request, d, "اعتُمد المحضر", d.Number ?? d.Title, ct);
         await audit.WriteAsync("Approved", "SupplyDocument", d.Id, d.Number, ct: ct);
     }
 
@@ -360,14 +421,15 @@ public sealed class SupplyDocumentEffectHandler(AppDbContext db, INumberingServi
             cycle.AdjustmentDocumentId = null;
             if (status == DocumentStatus.Returned) d.Status = DocumentStatus.Cancelled;
         }
-        await NotifyCreatorAsync(d, title, $"{d.Number}: {reason}", ct);
+        await NotifyCreatorAsync(request, d, title, $"{d.Number}: {reason}", ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(status.ToString(), "SupplyDocument", d.Id, d.Number, newValues: reason, ct: ct);
     }
 
-    private async Task NotifyCreatorAsync(SupplyDocument d, string title, string body, CancellationToken ct)
+    /// <summary>The requester is told by the approval engine; whoever wrote the document only when it was somebody else.</summary>
+    private async Task NotifyCreatorAsync(ApprovalRequest request, SupplyDocument d, string title, string body, CancellationToken ct)
     {
-        if (d.CreatedBy is { } uid) HrCommon.Notify(db, uid, title, body, "SupplyDocument", d.Id);
+        if (d.CreatedBy is { } uid && uid != request.RequesterUserId) HrCommon.Notify(db, uid, title, body, "SupplyDocument", d.Id);
         await db.SaveChangesAsync(ct);
     }
 

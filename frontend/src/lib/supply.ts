@@ -72,6 +72,8 @@ export interface DocLineDto {
   id: number; itemId: number; itemName: string; itemKind: ItemKind; unit: string; quantity: number; assetId: number | null; assetNumber: string | null
   serialNumber: string | null; barcode: string | null; condition: Condition | null; unitValue: number | null; purchaseDate: string | null
   warehouseId: number | null; holderEmployeeId: number | null; holderOrgUnitId: number | null; note: string | null
+  /** On a return, transfer or disposal: who held the piece. */
+  fromName: string | null
 }
 export interface DocumentDto {
   id: number; number: string | null; type: DocType; status: DocStatus; docDate: string; title: string; notes: string | null
@@ -90,6 +92,9 @@ export interface SaveDocument {
   recipientEmployeeId: number | null; recipientOrgUnitId: number | null; supplier: string | null; invoiceNumber: string | null
   receivedByName: string | null; lines: SaveDocLine[]; rowVersion?: string | null
 }
+
+/** An employee as the supply lists pick one. */
+export interface SupplyEmployeeDto { id: number; employeeNumber: string; fullName: string }
 
 // ---- requests ----
 export interface IssueRequestDto {
@@ -173,6 +178,7 @@ export const supply = {
   deleteQuota: (id: number) => api.delete(`${base}/catalog/quotas/${id}`),
 
   // stock
+  employees: () => d(api.get<SupplyEmployeeDto[]>(`${base}/stock/employees`)),
   dashboard: () => d(api.get<DashboardDto>(`${base}/stock/dashboard`)),
   catalogue: () => d(api.get<ItemStockDto[]>(`${base}/stock/catalogue`)),
   available: (warehouseId: number) => d(api.get<Record<string, number>>(`${base}/stock/available/${warehouseId}`)),

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { useOrgUnits, useSites } from '../../lib/hrHooks'
+import { useUnitOptions, useSites } from '../../lib/hrHooks'
 import { workflow } from '../../lib/workflow'
 import { supply, num, DOC_TYPES, WAREHOUSE_KINDS, type SaveQuota, type SaveSupplySettings, type SaveWarehouse, type WarehouseDto } from '../../lib/supply'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
@@ -13,7 +13,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
 import { Check, EmployeeSelect } from '../hr/hrtShared'
-import { useItems, useWarehouses } from '../../lib/supplyHooks'
+import { useItems, useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
 
 /** إعدادات اللوازم: warehouses and keepers, monthly quotas, approval paths and alert thresholds — all data, nothing in code. */
 export default function SupplySettingsPage() {
@@ -36,6 +36,7 @@ export default function SupplySettingsPage() {
 }
 
 function Warehouses() {
+  const employees = useSupplyEmployees()
   const { t } = useTranslation()
   const toast = useToast()
   const qc = useQueryClient()
@@ -71,7 +72,7 @@ function Warehouses() {
           <LabeledSelect label={t('sup.count.site')} value={f.siteId ?? ''} onChange={(e) => setF({ ...f, siteId: Number(e.target.value) || null })}>
             <option value="" />{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </LabeledSelect>
-          <EmployeeSelect label={t('sup.set.keeper')} value={f.keeperEmployeeId} onChange={(v) => setF({ ...f, keeperEmployeeId: v })} />
+          <EmployeeSelect options={employees} label={t('sup.set.keeper')} value={f.keeperEmployeeId} onChange={(v) => setF({ ...f, keeperEmployeeId: v })} />
           <Check label={t('hr.common.active')} checked={f.isActive} onChange={(v) => setF({ ...f, isActive: v })} />
           <div className="form-actions">
             <button className="btn btn-primary">{t('hr.common.save')}</button>
@@ -147,7 +148,7 @@ function Quotas() {
   const toast = useToast()
   const { confirm } = useConfirmDialog()
   const canEdit = auth.hasPermission('SupplyItems.Edit')
-  const units = useOrgUnits()
+  const units = useUnitOptions()
   const items = useItems(true).filter((i) => i.kind === 'Consumable')
   const warehouses = useWarehouses().filter((w) => w.isActive && w.kind !== 'Maintenance')
   const { data, refetch } = useQuery({ queryKey: ['supply', 'quotas'], queryFn: supply.quotas })
@@ -172,7 +173,7 @@ function Quotas() {
       {canEdit && (
         <form className="form-grid" onSubmit={add} style={{ marginBottom: '1rem' }}>
           <LabeledSelect label={t('sup.req.unit')} required value={f.orgUnitId || ''} onChange={(e) => setF({ ...f, orgUnitId: Number(e.target.value) })}>
-            <option value="" />{units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            <option value="" />{units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
           </LabeledSelect>
           <LabeledSelect label={t('sup.item.item')} required value={f.itemId || ''} onChange={(e) => setF({ ...f, itemId: Number(e.target.value) })}>
             <option value="" />{items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}

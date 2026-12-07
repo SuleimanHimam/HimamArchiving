@@ -65,8 +65,18 @@ public partial class SupplyTests
         await ReceiveAsync(f);
         var laptop = await f.Db.Assets.FirstAsync();
         var docs = Documents(f.Db);
-        var trf = (await docs.CreateAsync(Doc(DocumentType.TRF, [L(f.Laptop.Id, 1, laptop.Id)], wh: null, employee: f.Staff.Id))).Value!;
+        var refused = await docs.CreateAsync(Doc(DocumentType.TRF, [L(f.Laptop.Id, 1, laptop.Id)], wh: null, employee: f.Staff.Id));
+        Assert.Contains("ليس في عهدة", refused.Error);
+
+        // In custody when it was submitted, back in the store by the time it is approved.
+        var iss = (await docs.CreateAsync(Doc(DocumentType.ISS, [L(f.Laptop.Id, 1, laptop.Id)], employee: f.Staff.Id))).Value!;
+        await docs.SubmitAsync(iss.Id);
+        await ApproveAsync(f.Db, iss.Id);
+        var trf = (await docs.CreateAsync(Doc(DocumentType.TRF, [L(f.Laptop.Id, 1, laptop.Id)], wh: null, employee: f.Keeper.Id))).Value!;
+        var ret = (await docs.CreateAsync(Doc(DocumentType.RET, [L(f.Laptop.Id, 1, laptop.Id)]))).Value!;
         await docs.SubmitAsync(trf.Id);
+        await docs.SubmitAsync(ret.Id);
+        await ApproveAsync(f.Db, ret.Id);
         Assert.Contains("ليس في عهدة", (await Assert.ThrowsAsync<DomainException>(() => ApproveAsync(f.Db, trf.Id))).Message);
     }
 

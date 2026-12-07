@@ -15,6 +15,9 @@ export const APPROVAL_RESULT_PREFIX = 'approval:'
 /** A leave request: HR staff see it on the leave screen (they may have filed it for someone); everyone else in self-service. */
 const leave: Route = (id, can) => (can('HrLeave.View') ? `/app/hr-leave?leave=${id}` : `/app/me?leave=${id}`)
 
+const issueRequest: Route = (id) => `/app/supply-requests?open=${id}`
+const supplyDocument: Route = (id) => `/app/supply-documents?open=${id}`
+
 const ROUTES: Record<string, Route> = {
   Document: (id) => `/app/documents/${id}`,
   DiwanMail: (id) => `/app/diwan/${id}`,
@@ -35,12 +38,16 @@ const ROUTES: Record<string, Route> = {
   // HR staff, told of somebody else's approved leave.
   LeaveRequestNotice: leave,
   ShiftRoster: (_id, can) => (can('HrShifts.View') ? '/app/hr-shifts' : '/app/me'),
-  IssueRequest: () => '/app/supply-requests',
+  IssueRequest: issueRequest,
+  SupplyDocument: supplyDocument,
+  CountCycle: (id) => `/app/supply-counts/${id}`,
+  // A piece that entered or left the reader's custody.
+  Custody: () => '/app/me',
   WorkOrder: () => '/app/supply-maintenance',
   [`${APPROVAL_RESULT_PREFIX}hr.leave`]: leave,
   [`${APPROVAL_RESULT_PREFIX}hr.action`]: () => '/app/hr-actions',
-  [`${APPROVAL_RESULT_PREFIX}supply.issue`]: () => '/app/supply-requests',
-  [`${APPROVAL_RESULT_PREFIX}supply.document`]: () => '/app/supply-documents',
+  [`${APPROVAL_RESULT_PREFIX}supply.issue`]: issueRequest,
+  [`${APPROVAL_RESULT_PREFIX}supply.document`]: supplyDocument,
 }
 
 /** The screen for a notification, or null when it points nowhere (it is then only marked read). */

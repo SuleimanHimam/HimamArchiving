@@ -15,6 +15,7 @@ import { PageHead } from '../hr/hrShared'
 import { Check, EmployeeSelect } from '../hr/hrtShared'
 import { BarcodeInput, Folders, KindPill, Pager, RequestStatusPill } from './supplyShared'
 import { useItems, useWarehouses } from '../../lib/supplyHooks'
+import { focusParam } from '../../lib/notificationRoutes'
 
 type Folder = 'mine' | 'Pending' | 'Submitted' | 'all'
 
@@ -26,9 +27,14 @@ export default function IssueRequestsPage() {
   const [params] = useSearchParams()
   const seesOthers = auth.hasPermission('SupplyRequests.View')
   const isKeeper = auth.hasPermission('SupplyRequests.Edit')
-  const [folder, setFolder] = useState<Folder>(isKeeper ? 'Pending' : 'mine')
+  const focus = focusParam(params, 'open')
+  const everything: Folder = seesOthers ? 'all' : 'mine'
+  const [folder, setFolder] = useState<Folder>(focus ? everything : isKeeper ? 'Pending' : 'mine')
   const [page, setPage] = useState(1)
-  const [open, setOpen] = useState<number | null>(Number(params.get('open')) || null)
+  const [open, setOpen] = useState<number | null>(focus)
+  // A notification clicked while this screen is already open.
+  const [focused, setFocused] = useState(focus)
+  if (focus !== focused) { setFocused(focus); if (focus) { setOpen(focus); setFolder(everything); setPage(1) } }
   const [form, setForm] = useState<IssueRequestDto | 'new' | null>(params.get('new') ? 'new' : null)
   const { data, isLoading, isError } = useQuery({
     queryKey: ['supply', 'requests', folder, page],

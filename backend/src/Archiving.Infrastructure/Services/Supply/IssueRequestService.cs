@@ -128,6 +128,8 @@ public sealed class IssueRequestService(
             return Result<IssueRequestDto>.Fail("التجهيز لأمين المستودع المختص");
 
         var items = await db.Items.AsNoTracking().Where(i => req.Lines.Select(l => l.ItemId).Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
+        var pickedIds = f.Lines.SelectMany(l => l.AssetIds ?? []).ToList();
+        var pieces = await db.Assets.AsNoTracking().Where(a => pickedIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
         var doc = new SupplyDocument
         {
             Type = DocumentType.ISS, DocDate = SupplyCommon.Today(), WarehouseId = req.WarehouseId, IssueRequestId = req.Id,
@@ -145,7 +147,15 @@ public sealed class IssueRequestService(
                 var picked = fl.AssetIds ?? [];
                 if (fl.Quantity != Math.Floor(fl.Quantity) || picked.Count != (int)fl.Quantity)
                     return Result<IssueRequestDto>.Fail($"{item.Name}: امسح باركود كل قطعة تُصرف");
-                foreach (var a in picked) doc.Lines.Add(new SupplyDocumentLine { ItemId = item.Id, Quantity = 1, AssetId = a });
+                foreach (var a in picked)
+                {
+                    var piece = pieces.GetValueOrDefault(a);
+                    doc.Lines.Add(new SupplyDocumentLine
+                    {
+                        ItemId = item.Id, Quantity = 1, AssetId = a,
+                        SerialNumber = piece?.SerialNumber, Condition = piece?.Condition, UnitValue = piece?.Value,
+                    });
+                }
             }
             else doc.Lines.Add(new SupplyDocumentLine { ItemId = item.Id, Quantity = fl.Quantity });
             line.IssuedQuantity += fl.Quantity;
@@ -162,9 +172,12 @@ public sealed class IssueRequestService(
                 await db.SaveChangesAsync(ct);
                 await new SupplyDocumentEngine(db, numbering).ExecuteAsync(doc, ct);
                 req.Status = req.Lines.All(l => l.IssuedQuantity >= l.Quantity) ? IssueRequestStatus.Issued : IssueRequestStatus.PartiallyIssued;
+                if (req.SuspendedAt is not null) req.DecisionNote = null;   // the shortage it was suspended for is over
                 req.SuspendedAt = null;
-                await SupplyCommon.NotifyEmployeeAsync(db, req.RequesterEmployeeId, "صُرف طلبك",
-                    $"{req.Number} — {doc.Number}", "IssueRequest", req.Id, ct);
+                var outstanding = req.Lines.Where(l => l.IssuedQuantity < l.Quantity)
+                    .Select(l => $"{items[l.ItemId].Name} {l.IssuedQuantity:0.###} من {l.Quantity:0.###}").ToList();
+                await SupplyCommon.NotifyEmployeeAsync(db, req.RequesterEmployeeId, outstanding.Count == 0 ? "صُرف طلبك" : "صُرف جزء من طلبك",
+                    outstanding.Count == 0 ? $"{req.Number} — {doc.Number}" : $"{req.Number} — {doc.Number}. لم يكتمل: {string.Join("، ", outstanding)}", "IssueRequest", req.Id, ct);
                 await db.SaveChangesAsync(ct);
                 await audit.WriteAsync("Issued", "IssueRequest", req.Id, req.Number, newValues: doc.Number, ct: ct);
                 return true;
@@ -188,7 +201,8 @@ public sealed class IssueRequestService(
         req.SuspendedAt = DateTime.UtcNow;
         req.DecisionNote = why;
         await SupplyCommon.NotifyEmployeeAsync(db, req.RequesterEmployeeId, "عُلّق طلبك لنقص المخزون", $"{req.Number}: {why}", "IssueRequest", req.Id, ct);
-        await SupplyCommon.NotifyKeeperAsync(db, req.WarehouseId, "تنبيه نقص", $"{req.Number}: {why}", "IssueRequest", req.Id, ct);
+        // To whoever decides what to buy; the keeper who suspended it knows.
+        await SupplyCommon.NotifyManagersAsync(db, user.UserId, "تنبيه نقص", $"{req.Number}: {why}", "IssueRequest", req.Id, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Suspended", "IssueRequest", req.Id, req.Number, newValues: why, ct: ct);
         return await GetAsync(req.Id, ct);
@@ -333,7 +347,7 @@ public sealed class IssueRequestEffectHandler(AppDbContext db, IAuditWriter audi
         r.Status = IssueRequestStatus.Approved;
         r.DecidedAt = DateTime.UtcNow;
         await SupplyCommon.NotifyKeeperAsync(db, r.WarehouseId, "طلب صرف بانتظار التجهيز", r.Number ?? string.Empty, "IssueRequest", r.Id, ct);
-        await SupplyCommon.NotifyEmployeeAsync(db, r.RequesterEmployeeId, "اعتُمد طلب الصرف", r.Number ?? string.Empty, "IssueRequest", r.Id, ct);
+        await TellEmployeeAsync(request, r, "اعتُمد طلب الصرف", r.Number ?? string.Empty, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Approved", "IssueRequest", r.Id, r.Number, ct: ct);
     }
@@ -350,9 +364,16 @@ public sealed class IssueRequestEffectHandler(AppDbContext db, IAuditWriter audi
         r.Status = status;
         r.DecisionNote = reason;
         r.DecidedAt = DateTime.UtcNow;
-        await SupplyCommon.NotifyEmployeeAsync(db, r.RequesterEmployeeId, title, $"{r.Number}: {reason}", "IssueRequest", r.Id, ct);
+        await TellEmployeeAsync(request, r, title, $"{r.Number}: {reason}", ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(status.ToString(), "IssueRequest", r.Id, r.Number, newValues: reason, ct: ct);
+    }
+
+    /// <summary>The requester is told by the approval engine; the employee only when someone else filed it.</summary>
+    private async Task TellEmployeeAsync(ApprovalRequest request, IssueRequest r, string title, string body, CancellationToken ct)
+    {
+        var uid = await db.Employees.Where(e => e.Id == r.RequesterEmployeeId).Select(e => e.UserId).FirstOrDefaultAsync(ct);
+        if (uid is { } u && u != request.RequesterUserId) HrCommon.Notify(db, u, title, body, "IssueRequest", r.Id);
     }
 
     private async Task<IssueRequest> LoadAsync(ApprovalRequest request, CancellationToken ct) =>

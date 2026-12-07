@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Ban, Eye, PackageCheck, Pencil, Plus, Printer, Send, Trash2, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { day, useOrgUnits } from '../../lib/hrHooks'
+import { day, useUnitOptions } from '../../lib/hrHooks'
 import { todayHebron } from '../../lib/hrtUtils'
 import {
   supply, num, money, isAssetKind, CONDITIONS, DOC_TYPES, MANUAL_DOC_TYPES,
@@ -17,7 +17,8 @@ import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
 import { EmployeeSelect } from '../hr/hrtShared'
 import { BarcodeInput, DocStatusPill, Folders, KindPill, Pager } from './supplyShared'
-import { useItems, useWarehouses } from '../../lib/supplyHooks'
+import { useItems, useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
+import { focusParam } from '../../lib/notificationRoutes'
 
 type Folder = 'all' | DocType
 
@@ -29,7 +30,11 @@ export default function DocumentsPage() {
   const [folder, setFolder] = useState<Folder>('all')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const [open, setOpen] = useState<number | null>(Number(params.get('open')) || null)
+  const focus = focusParam(params, 'open')
+  const [open, setOpen] = useState<number | null>(focus)
+  // A notification clicked while this screen is already open.
+  const [focused, setFocused] = useState(focus)
+  if (focus !== focused) { setFocused(focus); if (focus) { setOpen(focus); setFolder('all'); setPage(1) } }
   const newType = params.get('new') as DocType | null
   const [form, setForm] = useState<DocumentDto | DocType | null>(newType && MANUAL_DOC_TYPES.includes(newType) ? newType : null)
   const canCreate = auth.hasPermission('SupplyDocuments.Create')
@@ -119,6 +124,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
   const warehouses = useWarehouses()
   if (!d) return <p className="muted">{t('hr.common.loading')}</p>
   const editable = (d.status === 'Draft' || d.status === 'Returned') && auth.hasPermission('SupplyDocuments.Create')
+  const takes = d.type === 'RET' || d.type === 'TRF' || d.type === 'DSP'   // takes a piece from whoever holds it
   const canReceive = d.status === 'AwaitingReceipt' && auth.hasPermission('SupplyDocuments.Edit')
     && warehouses.some((w) => w.id === d.targetWarehouseId && w.isMine)
 
@@ -162,7 +168,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
       </dl>
       <div className="table-scroll" style={{ marginTop: '.75rem' }}>
         <table className="reg-table">
-          <thead><tr><th>{t('sup.item.item')}</th><th>{t('sup.item.kind')}</th><th className="num">{t('sup.doc.qty')}</th><th>{t('sup.asset.number')}</th><th>{t('sup.asset.serial')}</th><th>{t('sup.asset.condition')}</th><th className="num">{t('sup.asset.value')}</th></tr></thead>
+          <thead><tr><th>{t('sup.item.item')}</th><th>{t('sup.item.kind')}</th><th className="num">{t('sup.doc.qty')}</th><th>{t('sup.asset.number')}</th><th>{t('sup.asset.serial')}</th><th>{t('sup.asset.condition')}</th><th className="num">{t('sup.asset.value')}</th>{takes && <th>{t('sup.doc.from')}</th>}</tr></thead>
           <tbody>
             {d.lines.map((l) => (
               <tr key={l.id}>
@@ -170,6 +176,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
                 <td className="num" style={{ color: l.quantity < 0 ? 'var(--seal)' : undefined }}>{num(l.quantity)} {l.unit}</td>
                 <td dir="ltr" className="mono">{l.assetNumber ?? '—'}</td><td dir="ltr">{l.serialNumber ?? '—'}</td>
                 <td>{l.condition ? t(`sup.condition.${l.condition}`) : '—'}</td><td className="num">{money(l.unitValue)}</td>
+                {takes && <td>{l.fromName ?? '—'}</td>}
               </tr>
             ))}
           </tbody>
@@ -197,7 +204,8 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
   const toast = useToast()
   const items = useItems(type !== 'DSP' && type !== 'RET')
   const warehouses = useWarehouses().filter((w) => w.isActive)
-  const units = useOrgUnits()
+  const units = useUnitOptions()
+  const employees = useSupplyEmployees()
   const [f, setF] = useState<Omit<SaveDocument, 'lines'>>(existing
     ? { type, docDate: existing.docDate, title: existing.title, notes: existing.notes, warehouseId: existing.warehouseId, targetWarehouseId: existing.targetWarehouseId,
         recipientEmployeeId: existing.recipientEmployeeId, recipientOrgUnitId: existing.recipientOrgUnitId, supplier: existing.supplier,
@@ -205,7 +213,7 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
     : { type, docDate: todayHebron(), title: '', notes: null, warehouseId: warehouses.find((w) => w.isMine)?.id ?? null, targetWarehouseId: null,
         recipientEmployeeId: null, recipientOrgUnitId: null, supplier: null, invoiceNumber: null, receivedByName: null })
   const [lines, setLines] = useState<LineDraft[]>(existing
-    ? existing.lines.map((l, i) => ({ ...l, key: i, label: l.assetNumber ?? undefined }))
+    ? existing.lines.map((l, i) => ({ ...l, key: i, label: l.assetNumber ? `${l.assetNumber} · ${l.itemName}${l.fromName ? ` — ${t('sup.doc.from')}: ${l.fromName}` : ''}` : undefined }))
     : [])
   const [seq, setSeq] = useState(1000)
   const [busy, setBusy] = useState(false)
@@ -221,7 +229,10 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
 
   function addAsset(a: AssetDto) {
     if (lines.some((l) => l.assetId === a.id)) return
-    setLines((ls) => [...ls, { ...blankLine(seq, a.itemId), assetId: a.id, label: `${a.assetNumber} · ${a.itemName}` }])
+    const from = a.holderName ? ` — ${t('sup.doc.from')}: ${a.holderName}` : ''
+    // A row added and left empty gives way to the scanned piece.
+    setLines((ls) => [...ls.filter((l) => l.itemId || l.assetId),
+      { ...blankLine(seq, a.itemId), assetId: a.id, condition: type === 'RET' ? 'Good' : null, label: `${a.assetNumber} · ${a.itemName}${from}` }])
     setSeq((s) => s + 1)
   }
   const patch = (key: number, p: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)))
@@ -244,6 +255,11 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
     finally { setBusy(false) }
   }
 
+  // What the warehouse holds, beside each quantity taken out of it.
+  const takesStock = type === 'ISS' || type === 'MOV' || type === 'DSP'
+  const { data: available } = useQuery({
+    queryKey: ['supply', 'available', f.warehouseId], queryFn: () => supply.available(f.warehouseId!), enabled: takesStock && !!f.warehouseId,
+  })
   const needsWarehouse = type !== 'TRF'
   const needsRecipient = type === 'ISS' || type === 'TRF'
 
@@ -280,11 +296,11 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
         )}
         {needsRecipient && (
           <>
-            <EmployeeSelect label={t('sup.doc.recipientEmployee')} value={f.recipientEmployeeId} onChange={(v) => set({ recipientEmployeeId: v, recipientOrgUnitId: type === 'TRF' && v ? null : f.recipientOrgUnitId })} />
+            <EmployeeSelect options={employees} label={t('sup.doc.recipientEmployee')} value={f.recipientEmployeeId} onChange={(v) => set({ recipientEmployeeId: v, recipientOrgUnitId: type === 'TRF' && v ? null : f.recipientOrgUnitId })} />
             <LabeledSelect label={t('sup.doc.recipientUnit')} value={f.recipientOrgUnitId ?? ''}
               onChange={(e) => set({ recipientOrgUnitId: e.target.value ? Number(e.target.value) : null, recipientEmployeeId: type === 'TRF' && e.target.value ? null : f.recipientEmployeeId })}>
               <option value="" />
-              {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              {units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
             </LabeledSelect>
           </>
         )}
@@ -323,6 +339,11 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
                   <td className="num">
                     {asset ? '1' : <input className="input" type="number" min={0} step="any" dir="ltr" aria-label={t('sup.doc.qty')} value={l.quantity}
                       onChange={(e) => patch(l.key, { quantity: Number(e.target.value) })} />}
+                    {!asset && takesStock && available && l.itemId > 0 && (
+                      <small style={{ display: 'block', color: l.quantity > (available[l.itemId] ?? 0) ? 'var(--seal)' : 'var(--muted)' }}>
+                        {t('sup.doc.inStock', { qty: num(available[l.itemId] ?? 0) })}
+                      </small>
+                    )}
                   </td>
                   {type === 'RCV' && (
                     <>
