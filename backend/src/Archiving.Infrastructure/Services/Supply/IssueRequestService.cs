@@ -106,14 +106,34 @@ public sealed class IssueRequestService(
     {
         var req = await FindTrackedAsync(id, ct);
         if (req is null) return Result<IssueRequestDto>.Fail(NotFound);
-        var keeper = (await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Contains(req.WarehouseId);
-        // The requester withdraws a draft; the keeper closes what is left of an approved request (the rest will not come).
-        var allowed = req.Status is IssueRequestStatus.Draft or IssueRequestStatus.Returned
-            || (keeper && req.Status is IssueRequestStatus.Approved or IssueRequestStatus.PartiallyIssued or IssueRequestStatus.Suspended);
-        if (!allowed) return Result<IssueRequestDto>.Fail("لا يمكن إلغاء الطلب في حالته الحالية");
-        req.Status = req.Lines.Any(l => l.IssuedQuantity > 0) ? IssueRequestStatus.Issued : IssueRequestStatus.Cancelled;
+        if (req.Status is not (IssueRequestStatus.Draft or IssueRequestStatus.Returned)) return Result<IssueRequestDto>.Fail("لا يمكن إلغاء الطلب في حالته الحالية");
+        req.Status = IssueRequestStatus.Cancelled;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Cancelled", "IssueRequest", req.Id, req.Number, ct: ct);
+        return await GetAsync(req.Id, ct);
+    }
+
+    public async Task<Result<IssueRequestDto>> CloseAsync(long id, string reason, CancellationToken ct = default)
+    {
+        var req = await FindTrackedAsync(id, ct);
+        if (req is null) return Result<IssueRequestDto>.Fail(NotFound);
+        if (req.Status is not (IssueRequestStatus.Approved or IssueRequestStatus.PartiallyIssued or IssueRequestStatus.Suspended))
+            return Result<IssueRequestDto>.Fail("الطلب ليس بانتظار التجهيز");
+        if (!(await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Contains(req.WarehouseId))
+            return Result<IssueRequestDto>.Fail("الإغلاق لأمين المستودع المختص");
+        var why = CoreGuards.Clean(reason);
+        if (why.Length is 0 or > 900) return Result<IssueRequestDto>.Fail("سبب الإغلاق مطلوب ولا يتجاوز 900 حرف");
+
+        var issued = req.Lines.Any(l => l.IssuedQuantity > 0);
+        req.Status = issued ? IssueRequestStatus.Issued : IssueRequestStatus.Cancelled;
+        req.SuspendedAt = null;
+        req.DecisionNote = issued ? $"أُغلق بما صُرف: {why}" : why;
+        var names = await db.Items.AsNoTracking().Where(i => req.Lines.Select(l => l.ItemId).Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.Name, ct);
+        var outstanding = string.Join("، ", req.Lines.Where(l => l.IssuedQuantity < l.Quantity).Select(l => $"{names[l.ItemId]} {l.IssuedQuantity:0.###} من {l.Quantity:0.###}"));
+        await SupplyCommon.NotifyEmployeeAsync(db, req.RequesterEmployeeId, issued ? "أُغلق طلبك بما صُرف منه" : "أُلغي طلب الصرف",
+            issued ? $"{req.Number}. صُرف: {outstanding}. السبب: {why}" : $"{req.Number}. السبب: {why}", "IssueRequest", req.Id, ct);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Closed", "IssueRequest", req.Id, req.Number, newValues: $"{req.Status}: {why}", ct: ct);
         return await GetAsync(req.Id, ct);
     }
 
@@ -345,6 +365,9 @@ public sealed class IssueRequestService(
         var reqIds = rows.Select(r => r.Id).ToList();
         var docs = await db.SupplyDocuments.AsNoTracking().Where(d => d.IssueRequestId != null && reqIds.Contains(d.IssueRequestId.Value))
             .Select(d => new { d.Id, R = d.IssueRequestId!.Value }).ToListAsync(ct);
+        // Nothing touches a suspended request but ending the suspension, so its last editor suspended it.
+        var suspenders = rows.Where(r => r.Status == IssueRequestStatus.Suspended && r.UpdatedBy != null).Select(r => r.UpdatedBy!.Value).Distinct().ToList();
+        var suspenderNames = suspenders.Count == 0 ? [] : await db.Users.AsNoTracking().Where(u => suspenders.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         var requesters = await SupplyCommon.RequestersAsync(db, rows.Select(r => r.ApprovalRequestId), ct);
         var balances = new Dictionary<long, Dictionary<long, decimal>>();
         foreach (var wh in rows.Select(r => r.WarehouseId).Distinct()) balances[wh] = await SupplyCommon.BalancesAsync(db, wh, ct);
@@ -358,7 +381,8 @@ public sealed class IssueRequestService(
                     item?.Unit ?? string.Empty, l.Quantity, l.IssuedQuantity, balances[r.WarehouseId].GetValueOrDefault(l.ItemId));
             }).ToList(),
             docs.Where(d => d.R == r.Id).Select(d => d.Id).ToList(), HrCommon.B64(r.RowVersion),
-            r.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null)).ToList();
+            r.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null,
+            r.Status == IssueRequestStatus.Suspended && r.UpdatedBy is { } by ? suspenderNames.GetValueOrDefault(by) : null)).ToList();
     }
 }
 

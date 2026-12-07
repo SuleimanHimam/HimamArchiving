@@ -360,6 +360,51 @@ public partial class SupplyTests
     }
 
     [Fact]
+    public async Task A_request_closes_with_what_was_issued_and_is_cancelled_when_nothing_was()
+    {
+        var f = NewDb();
+        await ReceiveAsync(f);
+        var svc = new IssueRequestService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
+        async Task<IssueRequestDto> ApprovedAsync()
+        {
+            var r = (await svc.CreateAsync(new SaveIssueRequest(f.Staff.Id, false, W1, "مبرر", [new SaveIssueRequestLine(f.Paper.Id, 30)]))).Value!;
+            Assert.False((await svc.CloseAsync(r.Id, "سبب")).Succeeded);            // not approved yet
+            await svc.SubmitAsync(r.Id);
+            await new IssueRequestEffectHandler(f.Db, new NoopAuditWriter()).OnApprovedAsync(new ApprovalRequest { SourceId = r.Id, RequestType = IssueRequestService.RequestType }, default);
+            return (await svc.GetAsync(r.Id)).Value!;
+        }
+
+        var part = await ApprovedAsync();
+        await svc.FulfilAsync(part.Id, new FulfilIssueRequest([new FulfilLine(part.Lines[0].Id, 20, null)], "مستلم", part.RowVersion));
+        Assert.Equal("أمين تجريبي", (await svc.SuspendAsync(part.Id, "نقص")).Value!.SuspendedByName);
+        Assert.False((await svc.CancelAsync(part.Id)).Succeeded);                    // cancelling would hide what was issued
+        Assert.False((await svc.CloseAsync(part.Id, "  ")).Succeeded);               // a reason is required
+        var closed = (await svc.CloseAsync(part.Id, "تكفي")).Value!;
+        Assert.Equal(("Issued", "أُغلق بما صُرف: تكفي", 20m), (closed.Status, closed.DecisionNote, closed.Lines[0].IssuedQuantity));
+        Assert.Null(closed.SuspendedAt);
+        Assert.Contains("20 من 30", (await f.Db.Notifications.SingleAsync(n => n.RecipientUserId == 6 && n.Title == "أُغلق طلبك بما صُرف منه")).Body);
+        Assert.False((await svc.CloseAsync(part.Id, "ثانية")).Succeeded);
+
+        var none = await ApprovedAsync();
+        Assert.Equal(("Cancelled", "لا حاجة"), ((await svc.CloseAsync(none.Id, "لا حاجة")).Value!.Status, (await svc.GetAsync(none.Id)).Value!.DecisionNote));
+        Assert.Equal(0, await Balance(f.Db, f.Paper.Id, W1));                        // closing moves nothing
+    }
+
+    [Fact]
+    public async Task The_settings_name_the_paths_to_whoever_sets_them()
+    {
+        var f = NewDb();
+        f.Db.WorkflowDefinitions.AddRange(
+            new WorkflowDefinition { Id = 901, Name = "مسار اللوازم", IsActive = true, TriggerModule = "ApprovalRequest" },
+            new WorkflowDefinition { Id = 902, Name = "معطّل", IsActive = false, TriggerModule = "ApprovalRequest" },
+            new WorkflowDefinition { Id = 903, Name = "بريد", IsActive = true, TriggerModule = "InternalMail" });
+        (await f.Db.WorkflowDefinitions.FindAsync(Workflow))!.IsActive = false;      // linked, then switched off
+        await f.Db.SaveChangesAsync();
+        var s = await new SupplyCatalogService(f.Db, new Scope(false, "SupplyItems.View"), new TestCurrentUser(), new NoopAuditWriter()).GetSettingsAsync();
+        Assert.Equal([(901L, true), (Workflow, false)], s.Paths.Select(p => (p.Id, p.IsActive)).OrderByDescending(p => p.IsActive));
+    }
+
+    [Fact]
     public async Task Keeper_acts_only_on_his_own_warehouse()
     {
         var f = NewDb();

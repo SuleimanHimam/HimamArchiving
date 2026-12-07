@@ -25,6 +25,7 @@ export default function IssueRequestsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const toast = useToast()
+  const { confirm } = useConfirmDialog()
   const [params] = useSearchParams()
   const seesOthers = auth.hasPermission('SupplyRequests.View')
   const isKeeper = auth.hasPermission('SupplyRequests.Edit')
@@ -46,9 +47,11 @@ export default function IssueRequestsPage() {
 
   async function runQuotas() {
     const { year, month } = thisMonth()
+    if (!await confirm({ message: t('sup.req.quotasConfirm', { month: `${month}/${year}` }) })) return
     try {
       const r = await supply.runQuotas(year, month)
-      toast.success(t('sup.req.quotasDone', r))
+      if (r.created > 0) toast.success(t('sup.req.quotasDone', r))
+      else toast.toast(t(r.skipped > 0 ? 'sup.req.quotasNoneNew' : 'sup.req.quotasNone'))
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
@@ -130,6 +133,19 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
+  // The rest will not come: the request ends with what was issued, or is cancelled when nothing was.
+  const partly = r.lines.some((l) => l.issuedQuantity > 0)
+  async function close() {
+    const why = await prompt({ title: t(partly ? 'sup.req.close' : 'sup.req.cancelWhole'), message: t(partly ? 'sup.req.closeHint' : 'sup.req.cancelHint'),
+      label: t('sup.req.closeReason'), required: t('sup.req.closeReasonRequired') })
+    if (why === null) return
+    try {
+      await supply.closeRequest(r.id, why)
+      toast.success(t(partly ? 'sup.req.done.close' : 'sup.req.done.cancel'))
+      await onChanged()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+
   async function suspend(e: FormEvent) {
     e.preventDefault()
     try {
@@ -145,6 +161,7 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
         <dt>{t('sup.req.justification')}</dt><dd>{r.justification || '—'}</dd>
         {r.approvalRequestId == null && <><dt>{t('sup.req.path')}</dt><dd>{t('sup.req.pathText')}</dd></>}
         {r.decisionNote && <><dt>{t('sup.doc.decision')}</dt><dd>{r.decisionNote}</dd></>}
+        {r.status === 'Suspended' && <><dt>{t('sup.req.suspendedBy')}</dt><dd>{r.suspendedByName ?? '—'} · <span dir="ltr">{day(r.suspendedAt)}</span></dd></>}
       </dl>
       {r.approvalRequestId != null && <ApprovalTrail queryKey={['supply', 'requestProgress', r.id, r.status]} load={() => supply.requestProgress(r.id)} />}
       <div className="table-scroll" style={{ marginTop: '.6rem' }}>
@@ -161,7 +178,8 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
       <div className="row-actions" style={{ marginTop: '.6rem' }}>
         {editable && <button className="btn btn-ghost btn-sm" onClick={onEdit}><Pencil size={14} aria-hidden /> {t('hr.common.edit')}</button>}
         {editable && <button className="btn btn-primary btn-sm" onClick={() => act('submit')}><Send size={14} aria-hidden /> {t('sup.req.submit')}</button>}
-        {(editable || (mine && waiting)) && <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.req.cancel')}</button>}
+        {editable && <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.req.cancel')}</button>}
+        {mine && waiting && <button className="btn btn-ghost btn-sm" onClick={close}><Ban size={14} aria-hidden /> {t(partly ? 'sup.req.close' : 'sup.req.cancelWhole')}</button>}
         {canWithdraw(r) && <button className="btn btn-ghost btn-sm" onClick={withdraw}><Undo2 size={14} aria-hidden /> {t('withdraw.action')}</button>}
         {mine && waiting && !fulfil && <button className="btn btn-success btn-sm" onClick={() => setFulfil(true)}><PackageCheck size={14} aria-hidden /> {t('sup.req.fulfil')}</button>}
       </div>
