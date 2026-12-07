@@ -33,6 +33,7 @@ public sealed class EscalationBackgroundService(
             try
             {
                 if (!await lease.HoldAsync("escalation", stoppingToken)) continue;
+                await RerouteStrandedAsync(stoppingToken);
                 await EscalateOverdueWorkflowAsync(stoppingToken);
                 await NotifyUnansweredCorrespondenceAsync(stoppingToken);
             }
@@ -40,6 +41,19 @@ public sealed class EscalationBackgroundService(
             catch (Exception ex) { logger.LogError(ex, "Escalation sweep failed"); }
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    /// <summary>First in the sweep, so a request that has just found its approver is not escalated past them.
+    /// Its own failure must not stop the escalations.</summary>
+    private async Task RerouteStrandedAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var moved = await scope.ServiceProvider.GetRequiredService<WorkflowService>().RerouteStrandedAsync(ct);
+            if (moved > 0) logger.LogInformation("Found an approver for {Count} stranded request(s)", moved);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "Rerouting stranded requests failed"); }
     }
 
     private async Task EscalateOverdueWorkflowAsync(CancellationToken ct)

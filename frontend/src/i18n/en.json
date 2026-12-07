@@ -2241,6 +2241,7 @@
     "waiting": "Waiting on",
     "since": "since {{date}}",
     "none": "Not sent for approval yet",
+    "noApprover": "No approver for this stage right now. The administrator has been told, and the request moves by itself once one is set",
     "loading": "Loading…",
     "steps": {
       "Approved": "approved",
@@ -2482,7 +2483,7 @@
     "topics": "What is sent by e-mail?",
     "topicsHint": "Interim setting until the authority approves the list. Correspondence and documents are never e-mailed because they are confidential. The in-app notification always arrives.",
     "topic": {
-      "approvals": "Approver: a request waiting on them, or escalated to them",
+      "approvals": "Approver: a request waiting on them, or escalated to them. Administrator: a request with no approver",
       "requests": "Requester: their request submitted, approved, rejected or returned",
       "hr": "HR: a leave approved for an employee in their scope",
       "services": "Employee: shifts, supply requests and maintenance"

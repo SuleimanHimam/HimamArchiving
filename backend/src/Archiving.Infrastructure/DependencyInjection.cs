@@ -114,7 +114,8 @@ public static class DependencyInjection
         // deliberately does not depend on IInternalMailService: composing is what starts a workflow, so
         // generated step mail must not go back through it.
         services.AddScoped<IWorkflowMailRouter, Services.WorkflowMailRouter>();
-        services.AddScoped<IWorkflowService, Services.WorkflowService>();
+        services.AddScoped<Services.WorkflowService>();
+        services.AddScoped<IWorkflowService>(sp => sp.GetRequiredService<Services.WorkflowService>());
         services.AddScoped<IApproverAbsence, Services.Hr.ApproverAbsenceService>();
         services.AddScoped<INotificationService, Services.NotificationService>();
         services.AddScoped<IPhysicalArchiveService, Services.PhysicalArchiveService>();

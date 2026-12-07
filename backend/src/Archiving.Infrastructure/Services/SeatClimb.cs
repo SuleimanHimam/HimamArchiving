@@ -25,7 +25,7 @@ internal static class SeatClimb
             {
                 var occupant = await db.Positions.Where(p => p.Id == seat).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
                 first ??= (seat, occupant);
-                if (occupant is not null && occupant != skipUser) return (seat, occupant);
+                if (occupant is { } o && o != skipUser && !await Approvers.IsOffAsync(db, o, ct)) return (seat, occupant);
             }
             cur = unit.ParentId;
         }

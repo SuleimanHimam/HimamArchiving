@@ -29,6 +29,8 @@ const ROUTES: Record<string, Route> = {
   ReportTemplate: () => '/app/print-design',
   // An approval task waiting on the reader: the inbox, with that request picked out.
   ApprovalRequest: (id) => `/app/approvals?request=${id}`,
+  // Nobody can decide the request: where an administrator corrects the structure.
+  StrandedRequest: () => '/app/departments',
   LeaveRequest: leave,
   // HR staff, told of somebody else's approved leave.
   LeaveRequestNotice: leave,

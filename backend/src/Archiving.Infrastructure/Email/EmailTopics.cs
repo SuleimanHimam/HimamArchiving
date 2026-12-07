@@ -1,3 +1,4 @@
+using Archiving.Infrastructure.Services;
 using Archiving.Infrastructure.Services.Core;
 
 namespace Archiving.Infrastructure.Email;
@@ -20,12 +21,12 @@ public static class EmailTopics
     public static readonly string[] All = [Approvals, Requests, Hr, Services];
 
     /// <summary>The entity types <see cref="Of"/> knows by name, for the database filter.</summary>
-    public static readonly string[] EntityTypes = ["ApprovalRequest", "LeaveRequest", LeaveNotice, "ShiftRoster", "IssueRequest", "WorkOrder"];
+    public static readonly string[] EntityTypes = ["ApprovalRequest", WorkflowService.StrandedEntityType, "LeaveRequest", LeaveNotice, "ShiftRoster", "IssueRequest", "WorkOrder"];
 
     public static string? Of(string? entityType) => entityType switch
     {
         null => null,
-        "ApprovalRequest" => Approvals,
+        "ApprovalRequest" or WorkflowService.StrandedEntityType => Approvals,
         "LeaveRequest" => Requests,
         LeaveNotice => Hr,
         "ShiftRoster" or "IssueRequest" or "WorkOrder" => Services,

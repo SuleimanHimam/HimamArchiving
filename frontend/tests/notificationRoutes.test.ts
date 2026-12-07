@@ -15,6 +15,10 @@ test("HR staff open a leave result on the leave screen", () => {
   assert.equal(notificationRoute({ entityType: "approval:hr.leave", entityId: 42 }, hrClerk), "/app/hr-leave?leave=42");
 });
 
+test("a request with no approver opens the structure, where it is corrected", () => {
+  assert.equal(notificationRoute({ entityType: "StrandedRequest", entityId: 7 }, employee), "/app/departments");
+});
+
 test("an approval task opens the inbox on that request", () => {
   assert.equal(notificationRoute({ entityType: "ApprovalRequest", entityId: 7 }, employee), "/app/approvals?request=7");
 });

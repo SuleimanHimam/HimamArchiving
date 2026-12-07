@@ -57,9 +57,11 @@ public interface IApprovalService
 /// <summary>One decision on a request's path, in order. Action: Approved | Rejected | ChangesRequested | Returned.</summary>
 public sealed record ApprovalStepDto(string StageName, string? ActorName, string Action, DateTime At, string? Note);
 
-/// <summary>A request's position on its path. Waiting* are set while it is pending.</summary>
+/// <summary>A request's position on its path. Waiting* are set while it is pending; NoApprover when nobody can
+/// decide it as the structure stands (the administrators have been told).</summary>
 public sealed record ApprovalProgressDto(
-    string Status, string? WaitingStage, string? WaitingWith, DateTime? WaitingSince, IReadOnlyList<ApprovalStepDto> Steps);
+    string Status, string? WaitingStage, string? WaitingWith, DateTime? WaitingSince, IReadOnlyList<ApprovalStepDto> Steps,
+    bool NoApprover = false);
 
 /// <summary>One open approval task. Decisions go through the workflow task endpoint by <see cref="TaskId"/>.</summary>
 public sealed record ApprovalInboxItem(
