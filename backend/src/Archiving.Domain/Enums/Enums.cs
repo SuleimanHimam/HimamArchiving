@@ -225,6 +225,16 @@ public enum NotificationChannel
     Push = 8
 }
 
+/// <summary>Where one outgoing notification stands.</summary>
+public enum NotificationDeliveryState
+{
+    Pending = 0,
+    Sent = 1,
+    Test = 2,      // test mode: logged, never handed to a mail server
+    Skipped = 3,   // not due: topic or person muted, or no address
+    Failed = 4     // gave up
+}
+
 public enum PhysicalLocationType
 {
     Building = 0,

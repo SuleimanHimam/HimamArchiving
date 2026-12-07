@@ -1000,9 +1000,16 @@ public sealed class WorkflowService(
         var ownRequest = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
             && userId is not null && userId == instance.InitiatedByUserId;
         if (userId is { } uid && !ownRequest)
-            await NotifyAsync(uid, $"مهمة جديدة: {stage.Name}",
-                $"لديك معاملة بانتظار إجراءك في مرحلة \"{stage.Name}\".",
+        {
+            // An approval says which request it is: the same text reaches the approver by e-mail.
+            var request = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
+                ? await db.ApprovalRequests.Where(a => a.Id == instance.EntityId).Select(a => new { a.Number, a.Title }).FirstOrDefaultAsync(ct)
+                : null;
+            await NotifyAsync(uid,
+                request is null ? $"مهمة جديدة: {stage.Name}" : $"طلب بانتظار اعتمادك {request.Number}",
+                request is null ? $"لديك معاملة بانتظار إجراءك في مرحلة \"{stage.Name}\"." : $"{request.Title}. المرحلة: {stage.Name}.",
                 instance.EntityType, instance.EntityId, ct);
+        }
     }
 
     /// <summary>Advances the run after an approval/forward: applies parallel joins, skips conditional stages

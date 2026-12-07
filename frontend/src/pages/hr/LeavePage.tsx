@@ -2,10 +2,10 @@ import { Fragment, useCallback, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Pencil, Plus, Send } from 'lucide-react'
+import { Ban, Pencil, Plus, Printer, Send } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { hrTime, type LeaveCheckDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
+import { hrTime, type LeaveCheckDto, type LeavePrintDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField } from '../../components/ui/expandable-row'
@@ -13,6 +13,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ApprovalTrail, PageHead } from './hrShared'
 import { EmployeeSelect } from './hrtShared'
+import LeavePrintSheet from './LeavePrintSheet'
 import { todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
 import RangeCalendar, { type CalendarMark } from '../../components/RangeCalendar'
@@ -104,6 +105,13 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
   const { confirm } = useConfirmDialog()
   const { toggle, isExpanded } = useExpandedRow<number>()
   const cols = showEmployee ? 8 : 7
+  const [printing, setPrinting] = useState<LeavePrintDto | null>(null)
+  const printed = useCallback(() => setPrinting(null), [])
+
+  async function print(r: LeaveRequestDto) {
+    try { setPrinting(await hrTime.printLeave(r.id, !!mine)) }
+    catch (err) { toast.error(apiError(err, t('hrt.print.failed'))) }
+  }
 
   async function act(r: LeaveRequestDto, kind: 'submit' | 'cancel') {
     if (!await confirm({ message: t(kind === 'submit' ? 'hrt.leave.confirmSubmit' : 'hrt.leave.confirmCancel'), destructive: kind === 'cancel' })) return
@@ -146,6 +154,10 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
                   <td>{r.quantity} {t(`hrt.unit.${r.unit}`)}</td>
                   <td><LeaveStatusPill status={r.status} /></td>
                   <td className="row-actions">
+                    {r.status !== 'Draft' && (
+                      <button className="btn btn-ghost btn-sm" title={t('hrt.print.action')} aria-label={t('hrt.print.action')} onClick={() => void print(r)}>
+                        <Printer size={14} aria-hidden /></button>
+                    )}
                     {editable && onEdit && (
                       <button className="btn btn-ghost btn-sm" title={t('hr.common.edit')} aria-label={t('hr.common.edit')} onClick={() => onEdit(r)}>
                         <Pencil size={14} aria-hidden /></button>
@@ -175,6 +187,7 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
           })}
         </tbody>
       </table>
+      {printing && <LeavePrintSheet form={printing} onDone={printed} />}
     </div>
   )
 }

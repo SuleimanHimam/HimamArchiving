@@ -36,6 +36,11 @@ export interface LeaveRequestDto {
   /** REQ number: names a submitted request until approval gives it its HR-LV number. */
   requestNumber: string | null
 }
+/** The printed leave form. */
+export interface LeavePrintDto {
+  request: LeaveRequestDto; employeeNumber: string; jobTitle: string; orgUnitName: string | null
+  trail: ApprovalProgress; printedBy: string | null; printedAt: string
+}
 export interface SaveLeave {
   employeeId: number | null; leaveTypeId: number; fromDate: string; toDate: string; fromTime: string | null; toTime: string | null
   substituteEmployeeId: number | null; reason: string; rowVersion?: string | null
@@ -146,6 +151,8 @@ export const hrTime = {
   balances: (employeeId: number, year: number) => d(api.get<LeaveBalanceDto[]>(`/hr/leave/balances/${employeeId}`, { params: { year } })),
   /** Approval trail: `mine` through self-service (own requests only), otherwise the HR scope. */
   leaveProgress: (id: number, mine: boolean) => d(api.get<ApprovalProgress>(mine ? `/hr/leave/mine/${id}/progress` : `/hr/leave/${id}/progress`)),
+  /** The printable form; the server records the print. `mine` as in leaveProgress. */
+  printLeave: (id: number, mine: boolean) => d(api.post<LeavePrintDto>(mine ? `/hr/leave/mine/${id}/print` : `/hr/leave/${id}/print`)),
   movements: (employeeId: number, year: number) => d(api.get<LeaveMovementDto[]>(`/hr/leave/movements/${employeeId}`, { params: { year } })),
   adjust: (b: { employeeId: number; leaveTypeId: number; year: number; quantity: number; kind: 'Opening' | 'Adjustment'; note: string }) =>
     d(api.post<LeaveMovementDto>('/hr/leave/adjustments', b)),

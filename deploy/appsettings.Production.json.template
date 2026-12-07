@@ -79,6 +79,20 @@
     "PublicBaseUrl": ""
   },
 
+  "Email": {
+    "//": "E-mail notifications. Mode: Test (the default: messages are logged per person under Settings > E-mail and nothing is sent) | Smtp | Off. Links inside messages need App:PublicBaseUrl above.",
+    "Mode": "Test",
+    "//Host": "The outgoing mail server. Port 465 with SslOnConnect, or 587 with StartTls.",
+    "Host": "",
+    "Port": 465,
+    "Security": "SslOnConnect",
+    "//Password": "Prefer the environment variable Email__Password over a value written here.",
+    "UserName": "",
+    "Password": "",
+    "From": "",
+    "FromName": ""
+  },
+
   "ForwardedHeaders": {
     "//": "The WAF/load balancer in front of the application servers. Only these sources may set X-Forwarded-For/Proto; without an entry the audit log records the balancer's address for every user. Addresses in KnownProxies, CIDR ranges in KnownNetworks. Empty = no proxy trusted.",
     "KnownProxies": [],

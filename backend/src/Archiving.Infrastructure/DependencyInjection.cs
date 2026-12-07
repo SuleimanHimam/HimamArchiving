@@ -172,6 +172,13 @@ public static class DependencyInjection
         services.AddHostedService<Services.FixityVerificationBackgroundService>();
         services.AddHostedService<Services.TextExtractionBackgroundService>();
 
+        // ---- E-mail notifications ----
+        services.Configure<Email.EmailOptions>(config.GetSection(Email.EmailOptions.SectionName));
+        services.AddSingleton<Email.IEmailTransport, Email.SmtpEmailTransport>();
+        services.AddScoped<Email.EmailDispatcher>();
+        services.AddScoped<Archiving.Application.Features.Email.IEmailAdminService, Email.EmailAdminService>();
+        services.AddHostedService<Email.EmailDeliveryBackgroundService>();
+
         return services;
     }
 }

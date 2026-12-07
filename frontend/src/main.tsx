@@ -37,6 +37,7 @@ import LocationsPage from './pages/locations/LocationsPage'
 import ArchivePage from './pages/archive/ArchivePage'
 import ExternalDirectoryPage from './pages/external/ExternalDirectoryPage'
 import DepartmentsPage from './pages/departments/DepartmentsPage'
+import OpenNotificationPage from './pages/OpenNotificationPage'
 import EmployeesPage from './pages/hr/EmployeesPage'
 import EmployeeFilePage from './pages/hr/EmployeeFilePage'
 import PersonnelActionsPage from './pages/hr/PersonnelActionsPage'
@@ -152,6 +153,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="supply-reports" element={<SupplyReportsPage />} />
               <Route path="supply-settings" element={<SupplySettingsPage />} />
               <Route path="me" element={<SelfServicePage />} />
+              {/* the link inside an e-mail notification */}
+              <Route path="open/:id" element={<OpenNotificationPage />} />
               <Route path="users" element={<UsersPage />} />
               <Route path="locations" element={<LocationsPage />} />
               <Route path="monitoring" element={<MonitoringPage />} />

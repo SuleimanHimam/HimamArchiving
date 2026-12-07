@@ -348,6 +348,9 @@ public class AppDbContext : DbContext
         b.Entity<AuditLog>().HasIndex(x => x.CreatedAt);
         b.Entity<AuditLog>().HasIndex(x => new { x.EntityType, x.EntityId });
         b.Entity<Notification>().HasIndex(x => new { x.RecipientUserId, x.IsRead });
+        // One outbox row per notification and channel: a second sender cannot queue the same e-mail twice.
+        b.Entity<NotificationDelivery>().HasIndex(x => new { x.NotificationId, x.Channel }).IsUnique();
+        b.Entity<NotificationDelivery>().HasIndex(x => new { x.Channel, x.State });
         b.Entity<WorkflowTask>().HasIndex(x => new { x.AssignedToPositionId, x.Status });
         b.Entity<FixityCheck>().HasIndex(x => new { x.DocumentAttachmentId, x.CheckedAt });
         b.Entity<FixityCheck>().HasIndex(x => x.CheckedAt);

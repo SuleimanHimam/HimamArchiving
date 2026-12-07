@@ -1,0 +1,19 @@
+/* The printed leave form (LeavePrintSheet): absent on screen, alone on paper. */
+.leave-print { display: none; }
+
+@media print {
+  body:has(> .leave-print) > :not(.leave-print) { display: none !important; }
+  /* Its own margins: print.css sets the page's to zero to drop the browser's header and footer. */
+  .leave-print { display: block; padding: 18mm 16mm; background: Canvas; color: CanvasText; font-size: 12pt; line-height: 1.6; color-scheme: light; }
+  .leave-print header { display: flex; align-items: center; gap: 12pt; border-bottom: 1.5pt solid; padding-bottom: 8pt; margin-bottom: 12pt; }
+  .leave-print header img { max-height: 56pt; max-width: 90pt; }
+  .leave-print h1 { font-size: 16pt; margin: 2pt 0 0; }
+  .leave-print h2 { font-size: 12pt; margin: 14pt 0 4pt; }
+  .leave-print__no { margin-inline-start: auto; text-align: end; display: grid; font-weight: bold; }
+  .leave-print__warn { border: 1pt solid; padding: 4pt 8pt; font-weight: bold; text-align: center; }
+  .leave-print table { width: 100%; border-collapse: collapse; }
+  .leave-print th, .leave-print td { border: .75pt solid; padding: 4pt 6pt; text-align: start; vertical-align: top; }
+  .leave-print tbody th { width: 28%; }
+  .leave-print tr { break-inside: avoid; }
+  .leave-print footer { margin-top: 18pt; font-size: 9pt; }
+}

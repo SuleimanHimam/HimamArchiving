@@ -69,6 +69,13 @@ public class User : SoftDeleteEntity
     public string? SignatureUrl { get; set; }
     public string? StampUrl { get; set; }
 
+    /// <summary>Where this person's e-mail notifications go. <see cref="Email"/> is the login name and
+    /// often not a mailbox, so the official address is kept apart; null falls back to it.</summary>
+    public string? NotificationEmail { get; set; }
+
+    /// <summary>No e-mail for this person; the in-app notification still arrives.</summary>
+    public bool EmailMuted { get; set; }
+
     /// <summary>Same ceiling as the avatar. A transparent PNG signature sits well below it.</summary>
     public const int SealMaxChars = 400_000;
 
