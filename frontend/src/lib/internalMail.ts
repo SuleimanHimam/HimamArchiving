@@ -117,6 +117,9 @@ export const internalMail = {
     return api.post<InternalAttachment>(`/internal-mail/${id}/attachments`, fd).then((r) => r.data)
   },
 
+  attachment: (id: number, attachmentId: number) =>
+    api.get<Blob>(`/internal-mail/${id}/attachments/${attachmentId}`, { responseType: 'blob' }).then((r) => r.data),
+
   /** All attachments merged into one PDF (printing the scanned original). Caller revokes the URL. */
   fetchCombinedUrl: async (id: number): Promise<string> => {
     const res = await api.get(`/internal-mail/${id}/attachments/combined`, { responseType: 'blob' })

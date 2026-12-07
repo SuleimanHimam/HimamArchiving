@@ -71,6 +71,7 @@
 .corr__section { padding-block-start: 14px; border-block-start: 1px solid var(--m-border); margin-block-start: 14px; }
 .corr__section h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--m-text-3); margin-block-end: 8px; }
 .corr__recipients, .corr__attachments, .corr__thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: .85rem; }
+.corr__attachment-open { border: 0; padding: 0; background: none; font: inherit; color: var(--ink); text-decoration: underline; cursor: pointer; text-align: start; overflow-wrap: anywhere; }
 .corr__thread li.is-current { font-weight: 700; }
 .corr__reads { inline-size: 100%; border-collapse: collapse; font-size: .82rem; }
 .corr__reads th, .corr__reads td { text-align: start; padding: 6px 8px; border-block-end: 1px solid var(--m-border); }

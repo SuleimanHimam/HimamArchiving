@@ -140,6 +140,8 @@
     --font-display: "Cairo", "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
     --font-body: "Cairo", "IBM Plex Sans Arabic", "Inter", system-ui, sans-serif;
     --font-latin: "Inter", system-ui, sans-serif;
+    /* Numbers and codes. The page's font comes before the generic monospace, whose Arabic is Courier's. */
+    --font-mono: Consolas, "SF Mono", Menlo, var(--font-body), monospace;
 
     /* ---- Re-tune the brand-* family --------------------------------------- */
     --brand-primary: var(--hds-primary-ink);

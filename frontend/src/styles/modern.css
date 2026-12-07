@@ -531,7 +531,8 @@ body {
    ========================================================================== */
 
 html {
-    font-size: 14px;
+    /* --font-scale: the size chosen in the institution's identity settings (lib/branding.ts). */
+    font-size: calc(14px * var(--font-scale, 1));
 }
 
 /* Keep the scrollbar width proportional to the smaller UI. */

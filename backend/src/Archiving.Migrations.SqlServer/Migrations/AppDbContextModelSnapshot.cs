@@ -2991,6 +2991,13 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("FontFamily")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<int?>("FontScale")
+                        .HasColumnType("int");
+
                     b.Property<string>("HiddenNavKeys")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");

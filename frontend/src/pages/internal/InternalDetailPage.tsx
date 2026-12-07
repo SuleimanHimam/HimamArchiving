@@ -140,6 +140,8 @@ export default function InternalDetailPage() {
         <MailAttachmentsPanel
           attachments={item.attachments}
           onUpload={(f) => internalMail.addAttachment(id, f)}
+          // A sensitive letter is guarded on screen: its files leave it only for someone who may print.
+          onOpen={isSensitive(item.classification) && !canPrintMail() ? undefined : (a) => internalMail.attachment(id, a)}
           onChanged={refetch}
           canEdit={!item.isArchived}
         />

@@ -156,6 +156,8 @@ export default function DiwanDetailPage() {
         <MailAttachmentsPanel
           attachments={item.attachments}
           onUpload={(f) => diwan.addAttachment(id, f)}
+          // A sensitive letter is guarded on screen: its files leave it only for someone who may print.
+          onOpen={isSensitive(item.classification) && !canPrintMail() ? undefined : (a) => diwan.attachment(id, a)}
           onChanged={refetch}
           canEdit={!item.isArchived}
         />

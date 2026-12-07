@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { RotateCcw, X, Landmark, User } from 'lucide-react'
 import {
   brandingApi, applyBranding, getBranding, shiftHue,
-  BRANDING_DEFAULTS, type BrandingData,
+  BRANDING_DEFAULTS, BRANDING_FONTS, BRANDING_SCALES, DEFAULT_FONT, type BrandingData,
 } from '../lib/branding'
 import { contrastRatio, grade, isHex, readableOn } from '../lib/color'
 import { auth } from '../lib/auth'
 import { useToast } from './toast'
-import { LabeledInput } from './ui/labeled-input'
+import { LabeledInput, LabeledSelect } from './ui/labeled-input'
 import './brandingsettings.css'
 
 /** Colour keys of BrandingData — the only ones the pickers may address. */
@@ -165,6 +166,7 @@ function Section({ title, desc, onReset, children }: {
 }
 
 export default function BrandingSettings() {
+  const { t } = useTranslation()
   const toast   = useToast()
   const canEdit = auth.hasPermission('Organization.Edit')
   const fileRef = useRef<HTMLInputElement>(null)
@@ -393,6 +395,24 @@ export default function BrandingSettings() {
               </div>
             </div>
           </div>
+        </Section>
+
+        {/* ── Font ── */}
+        <Section title={t('brandingFont.title')} desc={t('brandingFont.desc')}
+          onReset={canEdit ? () => set({ fontFamily: null, fontScale: null }) : undefined}>
+          <div className="form-grid">
+            <LabeledSelect label={t('brandingFont.family')} searchable={false} disabled={!canEdit} value={form.fontFamily ?? DEFAULT_FONT}
+              onChange={(e) => set({ fontFamily: e.target.value === DEFAULT_FONT ? null : e.target.value })}>
+              {Object.keys(BRANDING_FONTS).map((k) => <option key={k} value={k}>{t(`brandingFont.families.${k}`)}</option>)}
+            </LabeledSelect>
+            <LabeledSelect label={t('brandingFont.size')} searchable={false} disabled={!canEdit} value={form.fontScale ?? 100}
+              onChange={(e) => set({ fontScale: Number(e.target.value) === 100 ? null : Number(e.target.value) })}>
+              {BRANDING_SCALES.map((s) => <option key={s} value={s}>{t(`brandingFont.sizes.${s}`)}</option>)}
+            </LabeledSelect>
+          </div>
+          <p className="bset-font" style={{ fontFamily: BRANDING_FONTS[form.fontFamily ?? DEFAULT_FONT], fontSize: `${(14 * (form.fontScale ?? 100)) / 100}px` }}>
+            {t('brandingFont.sample')}
+          </p>
         </Section>
 
         {/* ── Brand tokens ── */}

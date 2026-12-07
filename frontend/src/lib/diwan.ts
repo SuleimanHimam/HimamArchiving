@@ -219,6 +219,9 @@ export const diwan = {
     return api.post<DiwanAttachment>(`/diwan/${id}/attachments`, fd).then((r) => r.data)
   },
 
+  attachment: (id: number, attachmentId: number) =>
+    api.get<Blob>(`/diwan/${id}/attachments/${attachmentId}`, { responseType: 'blob' }).then((r) => r.data),
+
   /** All attachments merged into one PDF (printing the scanned original). Caller revokes the URL. */
   fetchCombinedUrl: async (id: number): Promise<string> => {
     const res = await api.get(`/diwan/${id}/attachments/combined`, { responseType: 'blob' })
