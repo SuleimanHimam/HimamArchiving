@@ -89,6 +89,8 @@ export interface ApprovalProgress {
   waitingStage: string | null
   waitingWith: string | null
   waitingSince: string | null
+  /** Nobody can decide it as the structure stands; the administrators have been told. */
+  noApprover?: boolean
   steps: { stageName: string; actorName: string | null; action: 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | string; at: string; note: string | null }[]
 }
 

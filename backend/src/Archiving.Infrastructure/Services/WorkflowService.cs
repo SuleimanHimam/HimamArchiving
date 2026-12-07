@@ -240,6 +240,7 @@ public sealed class WorkflowService(
         await OpenStageOrGroupAsync(instance, ordered, ordered[0], ct);
         await db.SaveChangesAsync(ct);
         await FlushStepMailsAsync(instance.Id, ct);
+        await AlertIfStrandedAsync(instance, ct);
 
         await audit.WriteAsync("WorkflowStarted", r.EntityType, r.EntityId, def.Name, ct: ct);
         return await LoadInstanceResultAsync(instance.Id, ct);
@@ -777,6 +778,7 @@ public sealed class WorkflowService(
         // and the requester's result can never describe an advance that did not happen.
         await FlushStepMailsAsync(instance.Id, ct);
         await SendOutcomeMailAsync(instance, r.Note, ct);
+        if (instance.Status == WorkflowStatus.Running) await AlertIfStrandedAsync(instance, ct);
 
         await audit.WriteAsync(r.Action.ToString(), instance.EntityType, instance.EntityId, def.Name, newValues: r.Note, ct: ct);
 
@@ -821,18 +823,23 @@ public sealed class WorkflowService(
     {
         var me = currentUser.UserId;
         if (task.AssignedToUserId == me && me is not null) return true;
-        if (task.AssignedToPositionId is not { } pos) return false;
-        return await db.Positions.AnyAsync(p => p.Id == pos && p.CurrentOccupantUserId == me, ct);
+        if (me is null || task.AssignedToPositionId is not { } pos) return false;
+        // The seat's occupant, or whoever the seat is delegated to now: the same people whose worklist shows it.
+        return await db.Positions.AnyAsync(p => p.Id == pos && p.CurrentOccupantUserId == me, ct)
+            || (await MyPositionIdsAsync(ct)).Contains(pos);
     }
 
     /// <summary>Resolves the stage's responsible seat + occupant and opens a task there.</summary>
     private async Task OpenTaskForStageAsync(WorkflowInstance instance, WorkflowStage stage, CancellationToken ct)
     {
-        var (positionId, userId) = stage.AssignmentType == DynamicAssignmentType.Static
-            ? await ResolveAssigneeAsync(stage, ct)
-            : await ResolveDynamicAssigneeAsync(instance, stage, ct);
+        var (positionId, userId) = await ResolveStageAsync(instance, stage, ct);
         await OpenTaskCoreAsync(instance, stage, positionId, userId, ct);
     }
+
+    private async Task<(long? PositionId, long? UserId)> ResolveStageAsync(WorkflowInstance instance, WorkflowStage stage, CancellationToken ct) =>
+        stage.AssignmentType == DynamicAssignmentType.Static
+            ? await ResolveAssigneeAsync(stage, ct)
+            : await ResolveDynamicAssigneeAsync(instance, stage, ct);
 
     /// <summary>Phase 7 dynamic assignment: resolves the seat from the org hierarchy relative to the
     /// originator/document owner, then climbs to the first seat that can act (see
@@ -866,8 +873,8 @@ public sealed class WorkflowService(
     }
 
     /// <summary>
-    /// From a unit up the structure, the first manager seat someone can act from: filled, and not held by
-    /// <paramref name="skipUser"/>. A vacant head moves the request to the head above (e.g. a section
+    /// From a unit up the structure, the first manager seat someone can act from: filled, by an account that is
+    /// not switched off, and not held by <paramref name="skipUser"/>. A vacant head moves the request to the head above (e.g. a section
     /// without a head → its department's manager → the unit's director). When nothing above can act,
     /// the first seat found is returned, vacant or not, so the request waits on its proper desk and
     /// escalation picks it up. Absence on leave is not this: the seat's delegate already sees its tasks.
@@ -885,7 +892,7 @@ public sealed class WorkflowService(
             {
                 var occupant = await OccupantOfAsync(seat, ct);
                 first ??= (seat, occupant);
-                if (occupant is not null && occupant != skipUser) return (seat, occupant);
+                if (occupant is { } o && o != skipUser && !await Approvers.IsOffAsync(db, o, ct)) return (seat, occupant);
             }
             cur = unit.ParentId;
         }
@@ -917,8 +924,10 @@ public sealed class WorkflowService(
         if (instance.EntityType == "Document")
             return await db.Documents.IgnoreQueryFilters().Where(d => d.Id == instance.EntityId)
                 .Select(d => (long?)d.OwningOrgUnitId).FirstOrDefaultAsync(ct);
+        // An account set up without a department still has one through the employee it is linked to.
         if (instance.InitiatedByUserId is { } u)
-            return await db.Users.Where(x => x.Id == u).Select(x => x.OrgUnitId).FirstOrDefaultAsync(ct);
+            return await db.Users.Where(x => x.Id == u).Select(x => x.OrgUnitId).FirstOrDefaultAsync(ct)
+                ?? await db.Employees.Where(e => e.UserId == u).Select(e => (long?)e.OrgUnitId).FirstOrDefaultAsync(ct);
         return null;
     }
 
@@ -997,19 +1006,130 @@ public sealed class WorkflowService(
         instance.DueAt = due;
 
         // The requester sitting on his own request's path cannot act on it, so is not told to.
-        var ownRequest = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
-            && userId is not null && userId == instance.InitiatedByUserId;
-        if (userId is { } uid && !ownRequest)
+        if (userId is { } uid && uid != RequesterOf(instance)) await NotifyAssigneeAsync(instance, stage, uid, ct);
+    }
+
+    private async Task NotifyAssigneeAsync(WorkflowInstance instance, WorkflowStage stage, long userId, CancellationToken ct)
+    {
+        // An approval says which request it is: the same text reaches the approver by e-mail.
+        var request = IsApprovalRequest(instance)
+            ? await db.ApprovalRequests.Where(a => a.Id == instance.EntityId).Select(a => new { a.Number, a.Title }).FirstOrDefaultAsync(ct)
+            : null;
+        await NotifyAsync(userId,
+            request is null ? $"مهمة جديدة: {stage.Name}" : $"طلب بانتظار اعتمادك {request.Number}",
+            request is null ? $"لديك معاملة بانتظار إجراءك في مرحلة \"{stage.Name}\"." : $"{request.Title}. المرحلة: {stage.Name}.",
+            instance.EntityType, instance.EntityId, ct);
+    }
+
+    // ---- requests nobody can decide ----
+
+    /// <summary>Entity type of the alert about a request with no approver; its id is the request's.</summary>
+    public const string StrandedEntityType = "StrandedRequest";
+
+    private static bool IsApprovalRequest(WorkflowInstance instance) =>
+        instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType;
+
+    /// <summary>Who may not decide the run: the requester, on an approval request only.</summary>
+    private static long? RequesterOf(WorkflowInstance instance) => IsApprovalRequest(instance) ? instance.InitiatedByUserId : null;
+
+    /// <summary>
+    /// Looks again at the approval requests waiting on nobody: a unit without a head, a vacant seat with no one
+    /// above it, an account since switched off. Once the structure is corrected the request goes to the right
+    /// person by itself; until then the administrators have been told. Run by the escalation sweep.
+    /// </summary>
+    internal async Task<int> RerouteStrandedAsync(CancellationToken ct)
+    {
+        var open = new[] { WorkflowTaskStatus.Pending, WorkflowTaskStatus.InProgress, WorkflowTaskStatus.Overdue, WorkflowTaskStatus.Escalated };
+        const string approval = Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType;
+        var waiting = await db.WorkflowTasks
+            .Include(t => t.Stage).Include(t => t.WorkflowInstance)
+            .Where(t => t.CompletedAt == null && open.Contains(t.Status)
+                && t.WorkflowInstance.EntityType == approval && t.WorkflowInstance.Status == WorkflowStatus.Running
+                && (t.AssignedToUserId == null || t.AssignedToUserId == t.WorkflowInstance.InitiatedByUserId
+                    || !db.Users.Any(u => u.Id == t.AssignedToUserId && u.IsActive)))
+            .OrderBy(t => t.Id).ToListAsync(ct);
+
+        var moved = 0;
+        foreach (var task in waiting)
         {
-            // An approval says which request it is: the same text reaches the approver by e-mail.
-            var request = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
-                ? await db.ApprovalRequests.Where(a => a.Id == instance.EntityId).Select(a => new { a.Number, a.Title }).FirstOrDefaultAsync(ct)
-                : null;
-            await NotifyAsync(uid,
-                request is null ? $"مهمة جديدة: {stage.Name}" : $"طلب بانتظار اعتمادك {request.Number}",
-                request is null ? $"لديك معاملة بانتظار إجراءك في مرحلة \"{stage.Name}\"." : $"{request.Title}. المرحلة: {stage.Name}.",
-                instance.EntityType, instance.EntityId, ct);
+            var instance = task.WorkflowInstance;
+            var requester = RequesterOf(instance);
+            // The seat it already waits on, if somebody sits there now; else the stage worked out afresh.
+            var seat = task.AssignedToPositionId;
+            var person = seat is { } s ? await OccupantOfAsync(s, ct) : null;
+            if (!await Approvers.CanActAsync(db, null, person, requester, ct))
+            {
+                if (await Approvers.CanActAsync(db, seat, null, requester, ct)) continue;   // its delegate has it
+                (seat, person) = await ResolveStageAsync(instance, task.Stage, ct);
+            }
+            if (person is { } p && await Approvers.CanActAsync(db, null, p, requester, ct))
+            {
+                (seat, person) = await CoverForAbsentAsync(instance, seat, p, ct);
+                task.AssignedToPositionId = seat;
+                task.AssignedToUserId = person;
+                task.Status = WorkflowTaskStatus.Pending;
+                task.IsEscalated = false;
+                task.EscalatedAt = null;
+                // The clock starts now: nobody has had the request yet.
+                task.DueAt = DateTime.UtcNow.AddHours(task.Stage.ResponseHours);
+                instance.DueAt = task.DueAt;
+                instance.CurrentAssigneePositionId = seat;
+                await NotifyAssigneeAsync(instance, task.Stage, person ?? p, ct);
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("ApproverFound", instance.EntityType, instance.EntityId, task.Stage.Name, newValues: $"user {person}", ct: ct);
+                moved++;
+                continue;
+            }
+            await AlertIfStrandedAsync(instance, ct);
         }
+        return moved;
+    }
+
+    /// <summary>Tells the administrators, once per stop, that a request has nobody to decide it. A committee is
+    /// not stuck while another member can still vote.</summary>
+    private async Task AlertIfStrandedAsync(WorkflowInstance instance, CancellationToken ct)
+    {
+        if (!IsApprovalRequest(instance)) return;
+        var tasks = await db.WorkflowTasks.Include(t => t.Stage)
+            .Where(t => t.WorkflowInstanceId == instance.Id && t.CompletedAt == null).OrderBy(t => t.Id).ToListAsync(ct);
+        if (tasks.Count == 0) return;
+        var requester = RequesterOf(instance);
+        foreach (var t in tasks)
+            if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, requester, ct)) return;
+
+        var since = tasks.Min(t => t.CreatedAt);
+        if (await db.Notifications.AnyAsync(n => n.EntityType == StrandedEntityType && n.EntityId == instance.EntityId && n.CreatedAt >= since, ct)) return;
+
+        var request = await db.ApprovalRequests.Where(a => a.Id == instance.EntityId).Select(a => new { a.Number, a.Title }).FirstOrDefaultAsync(ct);
+        var task = tasks[0];
+        var why = await WhyStrandedAsync(instance, task, ct);
+        var admins = await db.UserRoles.Where(r => r.Role.Name == "System Administrator" && r.User.IsActive).Select(r => r.UserId).Distinct().ToListAsync(ct);
+        foreach (var admin in admins)
+            db.Notifications.Add(new Notification
+            {
+                RecipientUserId = admin,
+                Title = $"طلب بلا معتمد {request?.Number}",
+                Body = $"{request?.Title}. المرحلة: {task.Stage.Name}. {why} بعد تصحيحه ينتقل الطلب تلقائياً.",
+                Type = NotificationType.Warning, Channels = NotificationChannel.InApp,
+                EntityType = StrandedEntityType, EntityId = instance.EntityId,
+            });
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("ApproverMissing", instance.EntityType, instance.EntityId, task.Stage.Name, newValues: why, ct: ct);
+    }
+
+    private async Task<string> WhyStrandedAsync(WorkflowInstance instance, WorkflowTask task, CancellationToken ct)
+    {
+        if (task.AssignedToUserId is { } u && u == RequesterOf(instance)) return "لا معتمد فوق مقدّم الطلب نفسه.";
+        if (task.AssignedToPositionId is { } seat)
+        {
+            var title = await db.Positions.Where(p => p.Id == seat).Select(p => p.Title).FirstOrDefaultAsync(ct);
+            return $"المقعد «{title}» شاغر، أو حساب شاغله معطّل.";
+        }
+        if (task.AssignedToUserId is not null) return "حساب المعتمد معطّل.";
+        if (task.Stage.AssignmentType == DynamicAssignmentType.Static) return "المسؤول عن المرحلة غير محدد في مسار العمل.";
+        return await OriginatorOrgUnitAsync(instance, ct) is null
+            ? "حساب مقدّم الطلب غير مرتبط بوحدة تنظيمية."
+            : "لا مدير معرّفاً في الهيكل لهذه المرحلة ولا فوقها.";
     }
 
     /// <summary>Advances the run after an approval/forward: applies parallel joins, skips conditional stages

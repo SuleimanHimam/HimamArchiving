@@ -158,6 +158,7 @@ public sealed class ApprovalService(
         // Pending: the open tasks name the desk(s) it is waiting on — the person when one is resolved,
         // else the seat, so a vacant seat still says where the request is stuck.
         string? stage = null, with = null;
+        var noApprover = false;
         DateTime? since = null;
         var open = tasks.Where(t => t.CompletedAt == null).ToList();
         if (request.Status == ApprovalRequestStatus.Pending && open.Count > 0)
@@ -167,8 +168,11 @@ public sealed class ApprovalService(
                 ?? (t.AssignedToPositionId is { } p && positions.TryGetValue(p, out var title) ? title : null))
                 .Where(n => n is not null).Distinct());
             since = open.Min(t => t.CreatedAt);
+            noApprover = true;
+            foreach (var t in open)
+                if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, request.RequesterUserId, ct)) { noApprover = false; break; }
         }
-        return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps);
+        return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps, noApprover);
     }
 
     public Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default) =>

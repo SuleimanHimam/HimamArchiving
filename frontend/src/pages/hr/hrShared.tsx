@@ -44,7 +44,7 @@ export function ApprovalTrail({ queryKey, load }: { queryKey: QueryKey; load: ()
       {data.waitingStage && (
         <DetailField label={t('hrProgress.waiting')} wide>
           <strong>{data.waitingStage}</strong>
-          {data.waitingWith && <> · {data.waitingWith}</>}
+          {data.noApprover ? <> · <strong>{t('hrProgress.noApprover')}</strong></> : data.waitingWith && <> · {data.waitingWith}</>}
           {data.waitingSince && <span className="muted"> · {t('hrProgress.since', { date: day(data.waitingSince) })}</span>}
         </DetailField>
       )}
