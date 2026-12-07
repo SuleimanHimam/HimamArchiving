@@ -22,7 +22,22 @@ export interface BrandingData {
   colorNavText:    string | null
   colorLoginBg:     string | null
   colorLoginAccent: string | null
+  /** A key of BRANDING_FONTS; null is the design's own. */
+  fontFamily: string | null
+  /** Percent of the normal size (BRANDING_SCALES); null is 100. */
+  fontScale: number | null
 }
+
+/** The interface fonts to choose from. The keys match the server's list; every face but Tahoma, which is
+ *  Windows' own, is served with the app (styles/fonts.css). */
+export const BRANDING_FONTS: Record<string, string> = {
+  cairo: '"Cairo", system-ui, sans-serif',
+  plex: '"IBM Plex Sans Arabic", system-ui, sans-serif',
+  noto: '"Noto Sans Arabic", system-ui, sans-serif',
+  tahoma: 'Tahoma, system-ui, sans-serif',
+}
+export const DEFAULT_FONT = 'cairo'
+export const BRANDING_SCALES = [90, 100, 110, 125]
 
 /** The design system's own values — what each picker shows, and reverts to, when unset. */
 export const BRANDING_DEFAULTS = {
@@ -44,6 +59,7 @@ export const EMPTY_BRANDING: BrandingData = {
   logoBase64: null, colorPrimary: null, colorAccent: null, colorSeal: null, colorBg: null,
   colorRailBg: null, colorRailText: null, colorRailAccent: null,
   colorNavBg: null, colorNavText: null, colorLoginBg: null, colorLoginAccent: null,
+  fontFamily: null, fontScale: null,
 }
 
 export const brandingApi = {
@@ -119,6 +135,12 @@ export function applyBranding(b: BrandingData) {
   // The login field's second accent is derived, not picked: one accent plus a hue-rotated
   // partner keeps the gradient reading as a pair without asking the admin for two colours.
   setVar('--brand-login-accent-2', b.colorLoginAccent ? shiftHue(b.colorLoginAccent, 55) : null)
+
+  // Own keys only: a value nobody listed falls back to the design's font.
+  const font = b.fontFamily && Object.hasOwn(BRANDING_FONTS, b.fontFamily) ? BRANDING_FONTS[b.fontFamily] : null
+  setVar('--font-body', font)
+  setVar('--font-display', font)
+  setVar('--font-scale', b.fontScale && BRANDING_SCALES.includes(b.fontScale) ? String(b.fontScale / 100) : null)
 
   _listeners.forEach((fn) => fn())
 }

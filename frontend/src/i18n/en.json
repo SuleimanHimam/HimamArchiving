@@ -1,4 +1,23 @@
 {
+  "brandingFont": {
+    "title": "System font",
+    "desc": "The font and its size on every screen, for all users. Printed letters and forms keep their own.",
+    "family": "Font",
+    "size": "Font size",
+    "sample": "الهيئة العامة للمعابر والحدود: نموذج نص للمعاينة. Sample text, request REQ-2026-00041 of 07/12/2026.",
+    "families": {
+      "cairo": "Cairo (default)",
+      "plex": "IBM Plex Sans Arabic",
+      "noto": "Noto Sans Arabic",
+      "tahoma": "Tahoma"
+    },
+    "sizes": {
+      "90": "Small",
+      "100": "Normal (default)",
+      "110": "Large",
+      "125": "Extra large"
+    }
+  },
   "app": {
     "name": "Electronic Diwan",
     "tagline": "Document Management, Archiving & Institutional Workflow System",
@@ -974,6 +993,7 @@
       "subjectRequired": "Subject is required",
       "recipientRequired": "At least one recipient is required",
       "saveFailed": "Could not save",
+      "openAttachment": "Could not open {{name}}",
       "printFailed": "Could not open the print view",
       "previewFailed": "Could not open the preview — your browser may be blocking pop-ups",
       "attachmentFailed": "Could not upload {{name}}"

@@ -24,7 +24,9 @@ public sealed record BrandingDto(
     string? ColorNavBg,
     string? ColorNavText,
     string? ColorLoginBg,
-    string? ColorLoginAccent);
+    string? ColorLoginAccent,
+    string? FontFamily = null,
+    int?    FontScale = null);
 
 public sealed record UpdateBrandingRequest(
     string  NameAr,
@@ -44,7 +46,17 @@ public sealed record UpdateBrandingRequest(
     string? ColorNavBg,
     string? ColorNavText,
     string? ColorLoginBg,
-    string? ColorLoginAccent);
+    string? ColorLoginAccent,
+    string? FontFamily = null,
+    int?    FontScale = null);
+
+/// <summary>The interface fonts and sizes an institution may choose. Keys, never CSS: the client writes what they
+/// stand for into its style sheet.</summary>
+public static class BrandingFonts
+{
+    public static readonly string[] Families = ["plex", "noto", "tahoma"];
+    public static readonly int[] Scales = [90, 110, 125];
+}
 
 [ApiController]
 [Route("api/branding")]
@@ -59,7 +71,8 @@ public sealed class BrandingController(AppDbContext db) : ControllerBase
         inst.Name, inst.NameEn, inst.Code, inst.Address, inst.Phone, inst.Email,
         inst.LogoBase64, inst.ColorPrimary, inst.ColorAccent, inst.ColorSeal, inst.ColorBg,
         inst.ColorRailBg, inst.ColorRailText, inst.ColorRailAccent,
-        inst.ColorNavBg, inst.ColorNavText, inst.ColorLoginBg, inst.ColorLoginAccent);
+        inst.ColorNavBg, inst.ColorNavText, inst.ColorLoginBg, inst.ColorLoginAccent,
+        inst.FontFamily, inst.FontScale);
 
     [HttpGet]
     [AllowAnonymous]
@@ -93,6 +106,11 @@ public sealed class BrandingController(AppDbContext db) : ControllerBase
         if (colors.Any(c => !IsHex(c)))
             return BadRequest(new { error = "قيمة لون غير صالحة — استخدم صيغة hex مثل #1A1A2E" });
 
+        if (req.FontFamily is { } font && !BrandingFonts.Families.Contains(font))
+            return BadRequest(new { error = "نوع الخط غير صالح" });
+        if (req.FontScale is { } scale && !BrandingFonts.Scales.Contains(scale))
+            return BadRequest(new { error = "حجم الخط غير صالح" });
+
         var inst = await db.Institutions.FirstOrDefaultAsync(ct);
         if (inst is null)
             return NotFound(new { error = "لا توجد مؤسسة مسجّلة في النظام" });
@@ -115,6 +133,8 @@ public sealed class BrandingController(AppDbContext db) : ControllerBase
         inst.ColorNavText    = req.ColorNavText;
         inst.ColorLoginBg     = req.ColorLoginBg;
         inst.ColorLoginAccent = req.ColorLoginAccent;
+        inst.FontFamily = req.FontFamily;
+        inst.FontScale  = req.FontScale;
         await db.SaveChangesAsync(ct);
 
         return Ok(ToDto(inst));

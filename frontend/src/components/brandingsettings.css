@@ -244,3 +244,6 @@
 .branding-color-hex { font-size: .76rem; color: var(--text-muted); min-inline-size: 68px; }
 .branding-color-swatch { inline-size: 26px; block-size: 26px; border-radius: var(--radius, 8px); border: 1px solid var(--line); }
 .branding-actions { border-block-start: 1px solid var(--line); padding-block-start: .8rem; }
+
+/* The chosen font, as it will look. */
+.bset-font { margin: .8rem 0 0; padding: .7rem 1rem; border: 1px solid var(--line); border-radius: 8px; line-height: 1.8; }

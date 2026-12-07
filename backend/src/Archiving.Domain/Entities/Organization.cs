@@ -26,6 +26,10 @@ public class Institution : BaseEntity
     public string? ColorLoginBg    { get; set; }      // login field base colour (gradient is derived)
     public string? ColorLoginAccent { get; set; }     // login primary accent (button, focus ring)
 
+    // ---- Interface font ----
+    public string? FontFamily { get; set; }           // a key of BrandingFonts; null = the design's own
+    public int? FontScale { get; set; }               // percent of the normal size; null = 100
+
     public string? Address { get; set; }
     public string? Phone { get; set; }
     public string? Email { get; set; }

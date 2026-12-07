@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { scanAgent } from '../lib/scanAgent'
 import { scannerSettings } from '../lib/scannerSettings'
 import { Paperclip, Trash2, Scan } from 'lucide-react'
+import { openFile } from '../lib/openFile'
 import { useToast } from './toast'
 import { useConfirmDialog } from './ui/confirm-dialog'
 
@@ -23,6 +24,8 @@ interface Props {
   onRemove?: (attachmentId: number) => Promise<unknown>
   /** Re-fetches the letter so the new attachment appears. */
   onChanged: () => Promise<unknown>
+  /** Fetches an attachment's bytes, to open it. Omit when the reader may not. */
+  onOpen?: (attachmentId: number) => Promise<Blob>
   /** False hides the add/scan controls — e.g. an archived or read-only letter. */
   canEdit?: boolean
 }
@@ -35,7 +38,7 @@ interface Props {
  * way in, and it is shared by the Diwan and internal registers so both behave identically.
  */
 export default function MailAttachmentsPanel({
-  attachments, onUpload, onRemove, onChanged, canEdit = true,
+  attachments, onUpload, onRemove, onChanged, onOpen, canEdit = true,
 }: Props) {
   const { t } = useTranslation()
   const toast = useToast()
@@ -82,6 +85,14 @@ export default function MailAttachmentsPanel({
     }
   }
 
+  async function open(a: MailAttachmentItem) {
+    if (!onOpen) return
+    setBusy(true)
+    try { openFile(await onOpen(a.id), a.fileName) }
+    catch { toast.error(t('corr.errors.openAttachment', { name: a.fileName })) }
+    finally { setBusy(false) }
+  }
+
   async function remove(a: MailAttachmentItem) {
     if (!onRemove) return
     if (!(await confirm({ message: `حذف المرفق «${a.fileName}»؟`, destructive: true }))) return
@@ -103,7 +114,10 @@ export default function MailAttachmentsPanel({
         <ul className="corr__attachments">
           {attachments.map((a) => (
             <li key={a.id}>
-              <Paperclip size={14} aria-hidden /> {a.fileName}{' '}
+              <Paperclip size={14} aria-hidden />{' '}
+              {onOpen
+                ? <button type="button" className="corr__attachment-open" disabled={busy} onClick={() => void open(a)}>{a.fileName}</button>
+                : a.fileName}{' '}
               <span className="muted mono">{Math.round(a.sizeBytes / 1024)} KB{a.ocrStatus !== 'NotApplicable' && ` · ${a.ocrStatus}`}</span>
               {canEdit && onRemove && (
                 <button type="button" className="btn btn-ghost btn-sm" title="حذف المرفق"
