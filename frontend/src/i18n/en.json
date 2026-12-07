@@ -1303,7 +1303,51 @@
       "confirmUnlink": "Unlink the account “{{name}}”? Its owner will no longer see their file and requests in self-service."
     }
   },
+  "withdraw": {
+    "action": "Withdraw",
+    "title": "Withdraw request",
+    "reason": "Reason (required)",
+    "reasonRequired": "A reason is required",
+    "done": "Request withdrawn"
+  },
   "approvals": {
+    "fields": {
+      "employee": "Employee",
+      "orgUnit": "Unit",
+      "leaveType": "Leave type",
+      "from": "From",
+      "to": "To",
+      "time": "Time",
+      "days": "Days",
+      "hours": "Hours",
+      "balance": "Current balance",
+      "substitute": "Substitute",
+      "reason": "Reason",
+      "action": "Action",
+      "effectiveDate": "Effective date",
+      "position": "Seat",
+      "jobTitle": "Job title",
+      "number": "Number",
+      "warehouse": "Warehouse",
+      "justification": "Justification",
+      "docType": "Document type",
+      "date": "Date",
+      "statement": "Statement",
+      "targetWarehouse": "Receiving warehouse",
+      "recipient": "Recipient",
+      "supplier": "Supplier",
+      "notes": "Notes"
+    },
+    "columns": {
+      "item": "Item",
+      "requested": "Requested",
+      "available": "In stock",
+      "quantity": "Quantity",
+      "asset": "Asset no.",
+      "serial": "Serial no.",
+      "value": "Value",
+      "heldBy": "Held by"
+    },
     "title": "Approvals inbox",
     "hint": "Requests awaiting your approval from every module. Rejecting or returning requires a reason.",
     "number": "Request no.",

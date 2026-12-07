@@ -132,6 +132,39 @@ public sealed class SupplyDocumentService(
         return await GetAsync(d.Id, ct);
     }
 
+    public Task<Result<SupplyDocumentDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default) =>
+        db.InTransactionAsync(async () =>
+        {
+            var d = await FindTrackedAsync(id, ct);
+            if (d is null) return Result<SupplyDocumentDto>.Fail(NotFound);
+            if (d.Status != DocumentStatus.Submitted || d.ApprovalRequestId is not { } requestId)
+                return Result<SupplyDocumentDto>.Fail("لا يُسحب إلا محضر بانتظار الاعتماد");
+            if (await ApprovalService.WithdrawErrorAsync(db, scope, user, requestId, ct) is { } notYours) return Result<SupplyDocumentDto>.Fail(notYours);
+            var withdrawn = await approvals.WithdrawAsync(requestId, reason, ct);
+            if (!withdrawn.Succeeded) return Result<SupplyDocumentDto>.Fail(withdrawn.Error!);
+            d.Status = DocumentStatus.Draft;
+            d.DecisionNote = CoreGuards.Clean(reason);
+            // As when a settlement is refused: the count goes back to its result, and settling again writes a fresh document.
+            if (d.Type == DocumentType.ADJ && d.CountCycleId is { } cid)
+            {
+                var cycle = await db.CountCycles.FirstAsync(c => c.Id == cid, ct);
+                cycle.Status = CountStatus.Reconciled;
+                cycle.AdjustmentDocumentId = null;
+                d.Status = DocumentStatus.Cancelled;
+            }
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Withdrawn", "SupplyDocument", d.Id, d.Number, newValues: d.DecisionNote, ct: ct);
+            return await GetAsync(d.Id, ct);
+        }, x => x.Succeeded, ct);
+
+    public async Task<Result<ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default)
+    {
+        var d = await (await ScopedAsync(ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (d is null) return Result<ApprovalProgressDto>.Fail(NotFound);
+        return Result<ApprovalProgressDto>.Ok((d.ApprovalRequestId is { } rid ? await approvals.ProgressAsync(rid, ct) : null)
+            ?? new ApprovalProgressDto("NotSubmitted", null, null, null, []));
+    }
+
     public async Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, CancellationToken ct = default)
     {
         var d = await FindTrackedAsync(id, ct);
@@ -346,6 +379,7 @@ public sealed class SupplyDocumentService(
             .Concat(held.Where(c => c.EmployeeId != null).Select(c => c.EmployeeId!.Value)), ct);
         var units = await SupplyCommon.UnitNamesAsync(db, rows.Where(d => d.RecipientOrgUnitId != null).Select(d => d.RecipientOrgUnitId!.Value)
             .Concat(held.Where(c => c.OrgUnitId != null).Select(c => c.OrgUnitId!.Value)), ct);
+        var requesters = await SupplyCommon.RequestersAsync(db, rows.Select(d => d.ApprovalRequestId), ct);
         var userIds = rows.Where(d => d.CreatedBy != null).Select(d => d.CreatedBy!.Value).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         return rows.Select(d => new SupplyDocumentDto(d.Id, d.Number, d.Type.ToString(), d.Status.ToString(), d.DocDate, d.Title, d.Notes,
@@ -366,7 +400,7 @@ public sealed class SupplyDocumentService(
                     l.Condition?.ToString(), l.UnitValue ?? piece?.Value, l.PurchaseDate, l.WarehouseId, l.HolderEmployeeId, l.HolderOrgUnitId, l.Note,
                     from?.EmployeeId is { } fe ? employees.GetValueOrDefault(fe) : from?.OrgUnitId is { } fu ? units.GetValueOrDefault(fu) : null);
             }).ToList(),
-            HrCommon.B64(d.RowVersion))).ToList();
+            HrCommon.B64(d.RowVersion), d.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null)).ToList();
     }
 }
 
@@ -400,6 +434,19 @@ public sealed class SupplyDocumentEffectHandler(AppDbContext db, INumberingServi
         }
         await NotifyCreatorAsync(request, d, "اعتُمد المحضر", d.Number ?? d.Title, ct);
         await audit.WriteAsync("Approved", "SupplyDocument", d.Id, d.Number, ct: ct);
+    }
+
+    public async Task<ApprovalDescription> DescribeAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var doc = await db.SupplyDocuments.AsNoTracking().Include(x => x.Lines).FirstAsync(x => x.Id == request.SourceId, ct);
+        var d = (await SupplyDocumentService.ToDtosAsync(db, [doc], ct))[0];
+        return new ApprovalDescription(
+            ApprovalDescription.Facts(("docType", d.Type), ("number", d.Number), ("date", $"{d.DocDate:yyyy-MM-dd}"), ("statement", d.Title),
+                ("warehouse", d.WarehouseName), ("targetWarehouse", d.TargetWarehouseName), ("recipient", d.RecipientName), ("supplier", d.Supplier),
+                ("notes", d.Notes)),
+            ["item", "quantity", "asset", "serial", "value", "heldBy"],
+            d.Lines.Select(l => (IReadOnlyList<string>)[l.ItemName, $"{l.Quantity:0.###} {l.Unit}", l.AssetNumber ?? "—", l.SerialNumber ?? "—",
+                l.UnitValue is { } v ? $"{v:0.##} ₪" : "—", l.FromName ?? "—"]).ToList());
     }
 
     public Task OnRejectedAsync(ApprovalRequest request, string reason, CancellationToken ct) =>

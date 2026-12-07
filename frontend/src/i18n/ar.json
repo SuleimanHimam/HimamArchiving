@@ -1302,7 +1302,51 @@
       "confirmUnlink": "فك ربط الحساب «{{name}}»؟ لن يرى صاحبه ملفه وطلباته في الخدمة الذاتية."
     }
   },
+  "withdraw": {
+    "action": "سحب الطلب",
+    "title": "سحب الطلب",
+    "reason": "سبب السحب (إلزامي)",
+    "reasonRequired": "سبب السحب مطلوب",
+    "done": "سُحب الطلب"
+  },
   "approvals": {
+    "fields": {
+      "employee": "الموظف",
+      "orgUnit": "الوحدة",
+      "leaveType": "نوع الإجازة",
+      "from": "من",
+      "to": "إلى",
+      "time": "الوقت",
+      "days": "عدد الأيام",
+      "hours": "عدد الساعات",
+      "balance": "الرصيد الحالي",
+      "substitute": "البديل",
+      "reason": "السبب",
+      "action": "الحركة",
+      "effectiveDate": "تاريخ السريان",
+      "position": "المقعد",
+      "jobTitle": "المسمى الوظيفي",
+      "number": "الرقم",
+      "warehouse": "المستودع",
+      "justification": "المبرر",
+      "docType": "نوع المحضر",
+      "date": "التاريخ",
+      "statement": "البيان",
+      "targetWarehouse": "المستودع المستلم",
+      "recipient": "المستلم",
+      "supplier": "المورد",
+      "notes": "ملاحظات"
+    },
+    "columns": {
+      "item": "الصنف",
+      "requested": "المطلوب",
+      "available": "المتوفر",
+      "quantity": "الكمية",
+      "asset": "رقم الأصل",
+      "serial": "الرقم التسلسلي",
+      "value": "القيمة",
+      "heldBy": "من عهدة"
+    },
     "title": "صندوق الموافقات",
     "hint": "الطلبات المعروضة عليك للاعتماد من كل الأنظمة. الرفض والإعادة يتطلبان ذكر السبب.",
     "number": "رقم الطلب",

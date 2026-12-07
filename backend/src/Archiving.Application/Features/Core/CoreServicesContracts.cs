@@ -26,7 +26,26 @@ public interface IApprovalEffect
     /// requester's notification in place of the request number. Called after <see cref="OnApprovedAsync"/>;
     /// null keeps the request number.</summary>
     Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+
+    /// <summary>What the request asks for, shown to its approvers before they decide.</summary>
+    Task<ApprovalDescription> DescribeAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult(ApprovalDescription.Empty);
 }
+
+/// <summary>One fact of a request. The key names it and the client words it; the value is ready to show.</summary>
+public sealed record ApprovalFieldDto(string Key, string Value);
+
+/// <summary>A request's content: facts, then the rows of what it asks for under <paramref name="Columns"/> (keys too).</summary>
+public sealed record ApprovalDescription(IReadOnlyList<ApprovalFieldDto> Fields, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<string>> Lines)
+{
+    public static readonly ApprovalDescription Empty = new([], [], []);
+
+    /// <summary>Facts with a value; the others are left out.</summary>
+    public static IReadOnlyList<ApprovalFieldDto> Facts(params (string Key, string? Value)[] facts) =>
+        facts.Where(f => !string.IsNullOrWhiteSpace(f.Value)).Select(f => new ApprovalFieldDto(f.Key, f.Value!)).ToList();
+}
+
+public sealed record ApprovalDetailsDto(IReadOnlyList<ApprovalFieldDto> Fields, IReadOnlyList<string> Columns,
+    IReadOnlyList<IReadOnlyList<string>> Lines, ApprovalProgressDto? Progress);
 
 /// <param name="RequesterUserId">Whose request it is when the system raises it for somebody (a department's
 /// monthly quota): the path starts from them and they, not the caller, may not decide it. Null = the caller.</param>
@@ -63,6 +82,8 @@ public interface IApprovalService
     /// <summary>Where a request stands: who holds it now and what each level decided. The caller's
     /// module checks the caller may see the source record before asking.</summary>
     Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default);
+    /// <summary>What a request asks for and how far it got, for its requester and the people on its path only.</summary>
+    Task<Result<ApprovalDetailsDto>> DetailsAsync(long approvalRequestId, CancellationToken ct = default) => throw new NotSupportedException();
     /// <summary>Puts a returned request back on its path, on the same number, resuming where the returning
     /// stage was configured to (earlier approvals kept). The caller's module checks who may.</summary>
     Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default);

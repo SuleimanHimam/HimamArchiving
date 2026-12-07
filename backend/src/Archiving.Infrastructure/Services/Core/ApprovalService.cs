@@ -121,6 +121,27 @@ public sealed class ApprovalService(
         }).ToList();
     }
 
+    public async Task<Result<ApprovalDetailsDto>> DetailsAsync(long approvalRequestId, CancellationToken ct = default)
+    {
+        var request = await db.ApprovalRequests.AsNoTracking().FirstOrDefaultAsync(a => a.Id == approvalRequestId, ct);
+        if (request is null || currentUser.UserId is not { } me || !await IsOnPathAsync(request, me, ct))
+            return Result<ApprovalDetailsDto>.Fail("طلب الموافقة غير موجود");
+        var effect = effects.FirstOrDefault(e => e.RequestType == request.RequestType);
+        var d = effect is null ? ApprovalDescription.Empty : await effect.DescribeAsync(request, ct);
+        return Result<ApprovalDetailsDto>.Ok(new ApprovalDetailsDto(d.Fields, d.Columns, d.Lines, await ProgressAsync(request.Id, ct)));
+    }
+
+    /// <summary>The requester, whoever decided or holds a task of the run, and whoever acts for a seat that holds one.</summary>
+    private async Task<bool> IsOnPathAsync(ApprovalRequest request, long me, CancellationToken ct) =>
+        request.RequesterUserId == me
+        || await db.WorkflowTasks.AnyAsync(t => t.WorkflowInstanceId == request.WorkflowInstanceId && (t.CompletedByUserId == me || t.AssignedToUserId == me), ct)
+        || (await workflow.MyWorklistAsync(ct)).Any(t => t.EntityType == IApprovalOutcomeHandler.EntityType && t.EntityId == request.Id);
+
+    /// <summary>Why the caller may not take back a request: only whoever submitted it, or the system administrator, may.</summary>
+    internal static async Task<string?> WithdrawErrorAsync(AppDbContext db, IAccessScope scope, ICurrentUser user, long approvalRequestId, CancellationToken ct) =>
+        (user.UserId is { } me && await db.ApprovalRequests.AnyAsync(r => r.Id == approvalRequestId && r.RequesterUserId == me, ct))
+        || await scope.IsSystemAdminAsync(ct) ? null : "سحب الطلب من حق مقدّمه أو مدير النظام";
+
     public Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default) =>
         ProgressAsync(db, approvalRequestId, ct);
 
@@ -217,6 +238,16 @@ public sealed class ApprovalService(
             request.DecisionNote = reason;
             if (request.WorkflowInstanceId is { } instanceId)
             {
+                // Whoever had it on their desk is told why it left.
+                var waiting = await db.WorkflowTasks.Where(t => t.WorkflowInstanceId == instanceId && t.CompletedAt == null && t.AssignedToUserId != null
+                    && t.AssignedToUserId != currentUser.UserId).Select(t => t.AssignedToUserId!.Value).Distinct().ToListAsync(ct);
+                foreach (var approver in waiting)
+                    db.Notifications.Add(new Archiving.Domain.Entities.Notification
+                    {
+                        RecipientUserId = approver, Title = $"سُحب الطلب {request.Number}", Body = $"{request.Title}. السبب: {reason}",
+                        Type = NotificationType.Info, Channels = NotificationChannel.InApp,
+                        EntityType = IApprovalOutcomeHandler.EntityType, EntityId = request.Id,
+                    });
                 // Saves the request with the run.
                 var cancelled = await workflow.CancelRunAsync(instanceId, reason, ct);
                 if (!cancelled.Succeeded) return cancelled;

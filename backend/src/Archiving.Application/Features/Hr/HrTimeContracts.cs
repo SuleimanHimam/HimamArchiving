@@ -42,7 +42,7 @@ public sealed record LeaveRequestDto(long Id, string? Number, long EmployeeId, s
     string LeaveTypeName, string Kind, string Unit, DateOnly FromDate, DateOnly ToDate, string? FromTime, string? ToTime,
     decimal Quantity, long? SubstituteEmployeeId, string? SubstituteName, string Reason, string Status,
     long? ApprovalRequestId, DateTime? DecidedAt, string? DecisionNote, DateTime CreatedAt, string RowVersion,
-    string? RequestNumber = null);
+    string? RequestNumber = null, long? RequesterUserId = null);
 
 /// <summary>The paper form of a leave request, as a PDF.</summary>
 public sealed record LeaveFormFile(byte[] Content, string FileName);
@@ -83,6 +83,8 @@ public interface ILeaveService
     Task<Result<LeaveRequestDto>> UpdateAsync(long id, SaveLeaveRequest request, CancellationToken ct = default);
     Task<Result<LeaveRequestDto>> SubmitAsync(long id, CancellationToken ct = default);
     Task<Result<LeaveRequestDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Takes back a request still with its approvers: for whoever submitted it, or the system administrator.</summary>
+    Task<Result<LeaveRequestDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default);
     /// <summary>Who holds the request now and who decided each level. <paramref name="mineOnly"/> limits
     /// it to the caller's own requests (self-service); otherwise the HR scope applies.</summary>
     Task<Result<ApprovalProgressDto>> ProgressAsync(long id, bool mineOnly, CancellationToken ct = default);

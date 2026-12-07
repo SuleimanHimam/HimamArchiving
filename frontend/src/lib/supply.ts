@@ -1,5 +1,5 @@
 import { api } from './api'
-import type { Paged } from './hr'
+import type { ApprovalProgress, Paged } from './hr'
 
 /* Supply & warehouses client (اللوازم والمخازن). Enum values travel as names. */
 
@@ -82,6 +82,8 @@ export interface DocumentDto {
   invoiceNumber: string | null; receivedByName: string | null; issueRequestId: number | null; countCycleId: number | null
   workOrderId: number | null; approvalRequestId: number | null; executedAt: string | null; decisionNote: string | null
   createdByName: string | null; createdAt: string; lines: DocLineDto[]; rowVersion: string
+  /** Whose account submitted it for approval. */
+  requesterUserId: number | null
 }
 export interface SaveDocLine {
   itemId: number; quantity: number; assetId: number | null; serialNumber: string | null; barcode: string | null; condition: string | null
@@ -103,6 +105,8 @@ export interface IssueRequestDto {
   approvalRequestId: number | null; decidedAt: string | null; suspendedAt: string | null; decisionNote: string | null; createdAt: string
   lines: { id: number; itemId: number; itemName: string; itemKind: ItemKind; unit: string; quantity: number; issuedQuantity: number; available: number }[]
   documentIds: number[]; rowVersion: string
+  /** Whose account submitted it for approval. */
+  requesterUserId: number | null
 }
 export interface SaveIssueRequest {
   employeeId: number | null; forDepartment: boolean; warehouseId: number; justification: string
@@ -204,6 +208,8 @@ export const supply = {
   saveDocument: (id: number | null, b: SaveDocument) =>
     d(id ? api.put<DocumentDto>(`${base}/documents/${id}`, b) : api.post<DocumentDto>(`${base}/documents`, b)),
   submitDocument: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/submit`)),
+  withdrawDocument: (id: number, reason: string) => d(api.post<DocumentDto>(`${base}/documents/${id}/withdraw`, { reason })),
+  documentProgress: (id: number) => d(api.get<ApprovalProgress>(`${base}/documents/${id}/progress`)),
   cancelDocument: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/cancel`)),
   confirmReceipt: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/confirm-receipt`)),
   documentPrinted: (id: number) => api.post(`${base}/documents/${id}/printed`),
@@ -215,6 +221,8 @@ export const supply = {
   saveRequest: (id: number | null, b: SaveIssueRequest) =>
     d(id ? api.put<IssueRequestDto>(`${base}/requests/${id}`, b) : api.post<IssueRequestDto>(`${base}/requests`, b)),
   submitRequest: (id: number) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/submit`)),
+  withdrawRequest: (id: number, reason: string) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/withdraw`, { reason })),
+  requestProgress: (id: number) => d(api.get<ApprovalProgress>(`${base}/requests/${id}/progress`)),
   cancelRequest: (id: number) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/cancel`)),
   fulfil: (id: number, b: { lines: { lineId: number; quantity: number; assetIds: number[] | null }[]; receivedByName: string | null; rowVersion: string }) =>
     d(api.post<IssueRequestDto>(`${base}/requests/${id}/fulfil`, b)),

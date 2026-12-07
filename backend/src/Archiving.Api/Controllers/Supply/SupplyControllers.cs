@@ -184,6 +184,14 @@ public sealed class SupplyDocumentsController(ISupplyDocumentService documents) 
     [HasPermission("SupplyDocuments.Create")]
     public async Task<IActionResult> Cancel(long id, CancellationToken ct) => this.From(await documents.CancelAsync(id, ct));
 
+    [HttpPost("{id:long}/withdraw")]
+    [HasPermission("SupplyDocuments.Create")]
+    public async Task<IActionResult> Withdraw(long id, [FromBody] ReasonBody r, CancellationToken ct) => this.From(await documents.WithdrawAsync(id, r.Reason, ct));
+
+    [HttpGet("{id:long}/progress")]
+    [HasPermission("SupplyDocuments.View")]
+    public async Task<IActionResult> Progress(long id, CancellationToken ct) => this.From(await documents.ProgressAsync(id, ct));
+
     [HttpPost("{id:long}/confirm-receipt")]
     [HasPermission("SupplyDocuments.Edit")]
     public async Task<IActionResult> ConfirmReceipt(long id, CancellationToken ct) => this.From(await documents.ConfirmReceiptAsync(id, ct));
@@ -222,6 +230,14 @@ public sealed class SupplyRequestsController(IIssueRequestService requests) : Co
     [HttpPost("{id:long}/cancel")]
     [HasPermission("SupplyRequests.Create")]
     public async Task<IActionResult> Cancel(long id, CancellationToken ct) => this.From(await requests.CancelAsync(id, ct));
+
+    [HttpPost("{id:long}/withdraw")]
+    [HasPermission("SupplyRequests.Create")]
+    public async Task<IActionResult> Withdraw(long id, [FromBody] ReasonBody r, CancellationToken ct) => this.From(await requests.WithdrawAsync(id, r.Reason, ct));
+
+    [HttpGet("{id:long}/progress")]
+    [HasPermission("SupplyRequests.Create")]
+    public async Task<IActionResult> Progress(long id, CancellationToken ct) => this.From(await requests.ProgressAsync(id, ct));
 
     [HttpPost("{id:long}/fulfil")]
     [HasPermission("SupplyRequests.Edit")]

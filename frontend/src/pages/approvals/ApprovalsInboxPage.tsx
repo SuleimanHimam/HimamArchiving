@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { Fragment, useCallback, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +10,8 @@ import { day } from '../../lib/hrHooks'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { UNREAD_COUNT_KEY } from '../../lib/useNotifications'
-import { PageHead } from '../hr/hrShared'
+import { ApprovalSteps, PageHead } from '../hr/hrShared'
+import { DetailField, DetailFields, ExpandCell, ExpandedRow, ExpandHeadCell, useExpandedRow } from '../../components/ui/expandable-row'
 import { focusParam } from '../../lib/notificationRoutes'
 import './approvals.css'
 
@@ -24,6 +25,7 @@ export default function ApprovalsInboxPage() {
   const { confirm, prompt } = useConfirmDialog()
   const qc = useQueryClient()
   const [busy, setBusy] = useState<number | null>(null)
+  const { toggle, isExpanded } = useExpandedRow<number>()
   const { data, isLoading, isError } = useQuery({ queryKey: ['approvals', 'inbox'], queryFn: approvalsApi.inbox })
   // The request a notification pointed at (`?request=`): picked out and scrolled into view once.
   const focusId = focusParam(useSearchParams()[0], 'request')
@@ -69,18 +71,21 @@ export default function ApprovalsInboxPage() {
           <table className="reg-table">
             <thead>
               <tr>
+                <ExpandHeadCell />
                 <th>{t('approvals.number')}</th><th>{t('approvals.subject')}</th><th>{t('approvals.requester')}</th>
                 <th>{t('approvals.stage')}</th><th>{t('approvals.submittedAt')}</th><th>{t('approvals.dueAt')}</th>
                 <th aria-label={t('hr.common.actions')} />
               </tr>
             </thead>
             <tbody>
-              {isLoading && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loading')}</td></tr>}
-              {isError && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
-              {data && data.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('approvals.empty')}</td></tr>}
+              {isLoading && <tr><td colSpan={8} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+              {isError && <tr><td colSpan={8} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
+              {data && data.length === 0 && <tr><td colSpan={8} className="reg-empty">{t('approvals.empty')}</td></tr>}
               {data?.map((i) => (
-                <tr key={i.taskId} className={`reg-row${i.isOverdue ? ' is-overdue' : ''}${i.requestId === focusId ? ' is-focus' : ''}`}
-                  ref={i.requestId === focusId ? scrollTo : undefined}>
+                <Fragment key={i.taskId}>
+                <tr className={`reg-row${i.isOverdue ? ' is-overdue' : ''}${i.requestId === focusId ? ' is-focus' : ''}`}
+                  ref={i.requestId === focusId ? scrollTo : undefined} onClick={() => toggle(i.taskId)}>
+                  <ExpandCell expanded={isExpanded(i.taskId)} onToggle={() => toggle(i.taskId)} />
                   <td dir="ltr">{i.number}</td>
                   <td>{i.title}</td>
                   <td>{i.requesterName ?? '—'}</td>
@@ -90,7 +95,7 @@ export default function ApprovalsInboxPage() {
                     {day(i.dueAt)}
                     {i.isOverdue && <span className="status-pill s-overdue" style={{ marginInlineStart: '.4rem' }}>{t('approvals.overdue')}</span>}
                   </td>
-                  <td className="row-actions">
+                  <td className="row-actions" onClick={(e) => e.stopPropagation()}>
                     {i.isOwnRequest && <span className="muted" title={t('approvals.ownRequestHint')}>{t('approvals.ownRequest')}</span>}
                     {buttons.filter((b) => stageAllows(i.allowedActions, b.decision)).map(({ decision, Icon, cls }) => (
                       <button key={decision} className={`btn btn-sm ${cls}`} disabled={busy === i.taskId}
@@ -100,6 +105,10 @@ export default function ApprovalsInboxPage() {
                     ))}
                   </td>
                 </tr>
+                <ExpandedRow colSpan={8} expanded={isExpanded(i.taskId)}>
+                  {isExpanded(i.taskId) && <RequestDetails requestId={i.requestId} />}
+                </ExpandedRow>
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -108,3 +117,40 @@ export default function ApprovalsInboxPage() {
     </div>
   )
 }
+
+/** What the request asks for, read before deciding it. */
+function RequestDetails({ requestId }: { requestId: number }) {
+  const { t } = useTranslation()
+  const { data, isLoading, isError } = useQuery({ queryKey: ['approvals', 'details', requestId], queryFn: () => approvalsApi.details(requestId) })
+  if (isLoading) return <p className="muted">{t('hr.common.loading')}</p>
+  if (isError || !data) return <p className="muted">{t('hr.common.loadFailed')}</p>
+  // A quantity asked for beyond what is on hand stands out.
+  const asked = data.columns.indexOf('requested'), onHand = data.columns.indexOf('available')
+  const isShort = (line: string[]) => asked >= 0 && onHand >= 0 && parseFloat(line[asked]) > parseFloat(line[onHand])
+  return (
+    <>
+      <DetailFields>
+        {data.fields.map((f) => (
+          <DetailField key={f.key} label={t(`approvals.fields.${f.key}`)} wide={WIDE.has(f.key)}>
+            {f.key === 'docType' ? t(`sup.docType.${f.value}`) : f.value}
+          </DetailField>
+        ))}
+      </DetailFields>
+      {data.lines.length > 0 && (
+        <div className="table-scroll">
+          <table className="reg-table">
+            <thead><tr>{data.columns.map((c) => <th key={c}>{t(`approvals.columns.${c}`)}</th>)}</tr></thead>
+            <tbody>
+              {data.lines.map((line, i) => (
+                <tr key={i}>{line.map((v, j) => <td key={j} style={j === onHand && isShort(line) ? { color: 'var(--seal)', fontWeight: 700 } : undefined}>{v}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {data.progress && <ApprovalSteps progress={data.progress} />}
+    </>
+  )
+}
+
+const WIDE = new Set(['reason', 'justification', 'statement', 'notes'])

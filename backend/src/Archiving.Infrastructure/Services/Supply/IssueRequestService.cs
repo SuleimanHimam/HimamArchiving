@@ -117,6 +117,31 @@ public sealed class IssueRequestService(
         return await GetAsync(req.Id, ct);
     }
 
+    public Task<Result<IssueRequestDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default) =>
+        db.InTransactionAsync(async () =>
+        {
+            var req = await FindTrackedAsync(id, ct);
+            if (req is null) return Result<IssueRequestDto>.Fail(NotFound);
+            if (req.Status != IssueRequestStatus.Submitted || req.ApprovalRequestId is not { } requestId)
+                return Result<IssueRequestDto>.Fail("لا يُسحب إلا طلب بانتظار الاعتماد");
+            if (await ApprovalService.WithdrawErrorAsync(db, scope, user, requestId, ct) is { } notYours) return Result<IssueRequestDto>.Fail(notYours);
+            var withdrawn = await approvals.WithdrawAsync(requestId, reason, ct);
+            if (!withdrawn.Succeeded) return Result<IssueRequestDto>.Fail(withdrawn.Error!);
+            req.Status = IssueRequestStatus.Cancelled;
+            req.DecisionNote = CoreGuards.Clean(reason);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Withdrawn", "IssueRequest", req.Id, req.Number, newValues: req.DecisionNote, ct: ct);
+            return await GetAsync(req.Id, ct);
+        }, x => x.Succeeded, ct);
+
+    public async Task<Result<ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default)
+    {
+        var req = await (await ScopedAsync(false, ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (req is null) return Result<ApprovalProgressDto>.Fail(NotFound);
+        return Result<ApprovalProgressDto>.Ok((req.ApprovalRequestId is { } rid ? await approvals.ProgressAsync(rid, ct) : null)
+            ?? new ApprovalProgressDto("NotSubmitted", null, null, null, []));
+    }
+
     public async Task<Result<IssueRequestDto>> FulfilAsync(long id, FulfilIssueRequest f, CancellationToken ct = default)
     {
         var req = await FindTrackedAsync(id, ct);
@@ -320,6 +345,7 @@ public sealed class IssueRequestService(
         var reqIds = rows.Select(r => r.Id).ToList();
         var docs = await db.SupplyDocuments.AsNoTracking().Where(d => d.IssueRequestId != null && reqIds.Contains(d.IssueRequestId.Value))
             .Select(d => new { d.Id, R = d.IssueRequestId!.Value }).ToListAsync(ct);
+        var requesters = await SupplyCommon.RequestersAsync(db, rows.Select(r => r.ApprovalRequestId), ct);
         var balances = new Dictionary<long, Dictionary<long, decimal>>();
         foreach (var wh in rows.Select(r => r.WarehouseId).Distinct()) balances[wh] = await SupplyCommon.BalancesAsync(db, wh, ct);
         return rows.Select(r => new IssueRequestDto(r.Id, r.Number, r.RequesterEmployeeId, names.GetValueOrDefault(r.RequesterEmployeeId),
@@ -331,7 +357,8 @@ public sealed class IssueRequestService(
                 return new IssueRequestLineDto(l.Id, l.ItemId, item?.Name ?? string.Empty, item?.Kind.ToString() ?? string.Empty,
                     item?.Unit ?? string.Empty, l.Quantity, l.IssuedQuantity, balances[r.WarehouseId].GetValueOrDefault(l.ItemId));
             }).ToList(),
-            docs.Where(d => d.R == r.Id).Select(d => d.Id).ToList(), HrCommon.B64(r.RowVersion))).ToList();
+            docs.Where(d => d.R == r.Id).Select(d => d.Id).ToList(), HrCommon.B64(r.RowVersion),
+            r.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null)).ToList();
     }
 }
 
@@ -350,6 +377,16 @@ public sealed class IssueRequestEffectHandler(AppDbContext db, IAuditWriter audi
         await TellEmployeeAsync(request, r, "اعتُمد طلب الصرف", r.Number ?? string.Empty, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Approved", "IssueRequest", r.Id, r.Number, ct: ct);
+    }
+
+    public async Task<ApprovalDescription> DescribeAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var r = await db.IssueRequests.AsNoTracking().Include(x => x.Lines).FirstAsync(x => x.Id == request.SourceId, ct);
+        var d = (await IssueRequestService.ToDtosAsync(db, [r], ct))[0];
+        return new ApprovalDescription(
+            ApprovalDescription.Facts(("number", d.Number), ("employee", d.RequesterName), ("orgUnit", d.OrgUnitName), ("warehouse", d.WarehouseName), ("justification", d.Justification)),
+            ["item", "requested", "available"],
+            d.Lines.Select(l => (IReadOnlyList<string>)[l.ItemName, $"{l.Quantity:0.###} {l.Unit}", $"{l.Available:0.###} {l.Unit}"]).ToList());
     }
 
     public Task OnRejectedAsync(ApprovalRequest request, string reason, CancellationToken ct) =>

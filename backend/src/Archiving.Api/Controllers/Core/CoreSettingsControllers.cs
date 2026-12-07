@@ -57,4 +57,13 @@ public sealed class ApprovalsController(IApprovalService approvals) : Controller
     [HttpGet("inbox")]
     [HasPermission("Approvals.View")]
     public async Task<IActionResult> Inbox(CancellationToken ct) => Ok(await approvals.InboxAsync(ct));
+
+    /// <summary>What a request asks for, read before deciding it. The service answers the people on its path only.</summary>
+    [HttpGet("{id:long}/details")]
+    [HasPermission("Approvals.View")]
+    public async Task<IActionResult> Details(long id, CancellationToken ct)
+    {
+        var r = await approvals.DetailsAsync(id, ct);
+        return r.Succeeded ? Ok(r.Value) : NotFound(new { error = r.Error });
+    }
 }

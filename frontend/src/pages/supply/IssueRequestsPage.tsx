@@ -2,7 +2,7 @@ import { Fragment, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, CalendarClock, ClipboardCheck, PackageCheck, PauseCircle, Pencil, Plus, Send, Trash2, X } from 'lucide-react'
+import { Ban, CalendarClock, ClipboardCheck, PackageCheck, PauseCircle, Pencil, Plus, Send, Trash2, Undo2, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day } from '../../lib/hrHooks'
@@ -11,7 +11,8 @@ import { supply, num, isAssetKind, type AssetDto, type IssueRequestDto, type Sav
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
-import { PageHead } from '../hr/hrShared'
+import { canWithdraw } from '../../lib/withdraw'
+import { ApprovalTrail, PageHead } from '../hr/hrShared'
 import { Check, EmployeeSelect } from '../hr/hrtShared'
 import { BarcodeInput, Folders, KindPill, Pager, RequestStatusPill } from './supplyShared'
 import { useItems, useWarehouses } from '../../lib/supplyHooks'
@@ -101,7 +102,7 @@ export default function IssueRequestsPage() {
 function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: () => void; onChanged: () => Promise<unknown> }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const { confirm } = useConfirmDialog()
+  const { confirm, prompt } = useConfirmDialog()
   const warehouses = useWarehouses()
   const mine = warehouses.some((w) => w.id === r.warehouseId && w.isMine) && auth.hasPermission('SupplyRequests.Edit')
   const waiting = r.status === 'Approved' || r.status === 'PartiallyIssued' || r.status === 'Suspended'
@@ -119,6 +120,16 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
+  async function withdraw() {
+    const why = await prompt({ title: `${t('withdraw.title')}: ${r.number ?? ''}`, label: t('withdraw.reason'), required: t('withdraw.reasonRequired') })
+    if (why === null) return
+    try {
+      await supply.withdrawRequest(r.id, why)
+      toast.success(t('withdraw.done'))
+      await onChanged()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+
   async function suspend(e: FormEvent) {
     e.preventDefault()
     try {
@@ -132,9 +143,10 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
     <div className="sup-card" style={{ margin: '.25rem 0 .75rem' }}>
       <dl className="sup-facts">
         <dt>{t('sup.req.justification')}</dt><dd>{r.justification || '—'}</dd>
-        <dt>{t('sup.req.path')}</dt><dd>{t('sup.req.pathText')}</dd>
+        {r.approvalRequestId == null && <><dt>{t('sup.req.path')}</dt><dd>{t('sup.req.pathText')}</dd></>}
         {r.decisionNote && <><dt>{t('sup.doc.decision')}</dt><dd>{r.decisionNote}</dd></>}
       </dl>
+      {r.approvalRequestId != null && <ApprovalTrail queryKey={['supply', 'requestProgress', r.id, r.status]} load={() => supply.requestProgress(r.id)} />}
       <div className="table-scroll" style={{ marginTop: '.6rem' }}>
         <table className="reg-table">
           <thead><tr><th>{t('sup.item.item')}</th><th>{t('sup.item.kind')}</th><th className="num">{t('sup.req.requested')}</th><th className="num">{t('sup.req.issued')}</th><th className="num">{t('sup.req.available')}</th></tr></thead>
@@ -150,6 +162,7 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
         {editable && <button className="btn btn-ghost btn-sm" onClick={onEdit}><Pencil size={14} aria-hidden /> {t('hr.common.edit')}</button>}
         {editable && <button className="btn btn-primary btn-sm" onClick={() => act('submit')}><Send size={14} aria-hidden /> {t('sup.req.submit')}</button>}
         {(editable || (mine && waiting)) && <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.req.cancel')}</button>}
+        {canWithdraw(r) && <button className="btn btn-ghost btn-sm" onClick={withdraw}><Undo2 size={14} aria-hidden /> {t('withdraw.action')}</button>}
         {mine && waiting && !fulfil && <button className="btn btn-success btn-sm" onClick={() => setFulfil(true)}><PackageCheck size={14} aria-hidden /> {t('sup.req.fulfil')}</button>}
       </div>
       {mine && waiting && fulfil && <FulfilForm r={r} onDone={async () => { setFulfil(false); await onChanged() }} onCancel={() => setFulfil(false)} />}

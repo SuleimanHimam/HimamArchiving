@@ -2,7 +2,7 @@ import { Fragment, useCallback, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Pencil, Plus, Printer, Send } from 'lucide-react'
+import { Ban, Pencil, Plus, Printer, Send, Undo2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { hrTime, type LeaveCheckDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
@@ -17,6 +17,7 @@ import { todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
 import RangeCalendar, { type CalendarMark } from '../../components/RangeCalendar'
 import { focusParam } from '../../lib/notificationRoutes'
+import { canWithdraw } from '../../lib/withdraw'
 import { blobError, printPdf } from '../../lib/printPdf'
 
 const PILL: Record<LeaveStatus, string> = {
@@ -102,13 +103,23 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
   // Stable, so the row scrolls into view once when it appears, not on every render.
   const scrollTo = useCallback((el: HTMLTableRowElement | null) => el?.scrollIntoView({ block: 'center' }), [])
   const toast = useToast()
-  const { confirm } = useConfirmDialog()
+  const { confirm, prompt } = useConfirmDialog()
   const { toggle, isExpanded } = useExpandedRow<number>()
   const cols = showEmployee ? 8 : 7
 
   async function print(r: LeaveRequestDto) {
     try { printPdf(await hrTime.printLeave(r.id, !!mine)) }
     catch (err) { toast.error(await blobError(err, t('hrt.print.failed'))) }
+  }
+
+  async function withdraw(r: LeaveRequestDto) {
+    const why = await prompt({ title: `${t('withdraw.title')}: ${r.requestNumber ?? ''}`, label: t('withdraw.reason'), required: t('withdraw.reasonRequired') })
+    if (why === null) return
+    try {
+      await hrTime.withdrawLeave(r.id, why)
+      toast.success(t('withdraw.done'))
+      await onChanged()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
   async function act(r: LeaveRequestDto, kind: 'submit' | 'cancel') {
@@ -155,6 +166,10 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
                     {r.status !== 'Draft' && (
                       <button className="btn btn-ghost btn-sm" title={t('hrt.print.action')} aria-label={t('hrt.print.action')} onClick={() => void print(r)}>
                         <Printer size={14} aria-hidden /></button>
+                    )}
+                    {canWithdraw(r) && (
+                      <button className="btn btn-ghost btn-sm" title={t('withdraw.action')} aria-label={t('withdraw.action')} onClick={() => void withdraw(r)}>
+                        <Undo2 size={14} aria-hidden /></button>
                     )}
                     {editable && onEdit && (
                       <button className="btn btn-ghost btn-sm" title={t('hr.common.edit')} aria-label={t('hr.common.edit')} onClick={() => onEdit(r)}>

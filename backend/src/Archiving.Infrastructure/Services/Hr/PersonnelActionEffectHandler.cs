@@ -25,6 +25,17 @@ public sealed class PersonnelActionEffectHandler(
 
     public string RequestType => PersonnelActionService.RequestType;
 
+    public async Task<ApprovalDescription> DescribeAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var a = await LoadAsync(request, ct);
+        var p = PersonnelActionService.Payload(a);
+        var employee = a.EmployeeId is { } e ? await db.Employees.Where(x => x.Id == e).Select(x => x.FullName).FirstOrDefaultAsync(ct) : p.FullName;
+        var unit = p.OrgUnitId is { } u ? await db.OrgUnits.Where(x => x.Id == u).Select(x => x.Name).FirstOrDefaultAsync(ct) : null;
+        var seat = p.PositionId is { } s ? await db.Positions.Where(x => x.Id == s).Select(x => x.Title).FirstOrDefaultAsync(ct) : null;
+        return new ApprovalDescription(ApprovalDescription.Facts(("action", a.ActionType.Name), ("employee", employee),
+            ("effectiveDate", $"{a.EffectiveDate:yyyy-MM-dd}"), ("orgUnit", unit), ("position", seat), ("jobTitle", p.JobTitle), ("reason", a.Reason)), [], []);
+    }
+
     public async Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) =>
         (await db.PersonnelActions.FindAsync([request.SourceId], ct))?.Number;
 
