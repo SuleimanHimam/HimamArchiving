@@ -48,7 +48,7 @@ public partial class SupplyTests
         public Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default) =>
             throw new NotSupportedException();
         public Task<Result<bool>> WithdrawAsync(long approvalRequestId, string reason, CancellationToken ct = default) =>
-            throw new NotSupportedException();
+            Task.FromResult(Result<bool>.Ok(true));
     }
 
     private sealed record Fixture(AppDbContext Db, Item Laptop, Item Paper, Item Fuse, Employee Keeper, Employee Staff);
@@ -326,6 +326,37 @@ public partial class SupplyTests
         Assert.True((await Stock(5).CustodyAsync(new CustodyQuery(far.Id, null))).Succeeded);
         Assert.DoesNotContain(await Stock(6).EmployeesAsync(), e => e.Id == far.Id);   // keeps nothing: own unit
         Assert.False((await Stock(6).CustodyAsync(new CustodyQuery(far.Id, null))).Succeeded);
+    }
+
+    [Fact]
+    public async Task What_still_waits_for_approval_can_be_taken_back()
+    {
+        var f = NewDb();
+        await ReceiveAsync(f);
+        var requests = new IssueRequestService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
+        var req = (await requests.CreateAsync(new SaveIssueRequest(null, false, W1, "مبرر", [new SaveIssueRequestLine(f.Paper.Id, 1)]))).Value!;
+        Assert.False((await requests.WithdrawAsync(req.Id, "سبب")).Succeeded);   // a draft has nothing to take back
+        await requests.SubmitAsync(req.Id);
+        Assert.Equal(("Cancelled", "سبب"), ((await requests.WithdrawAsync(req.Id, "سبب")).Value!.Status, (await requests.GetAsync(req.Id)).Value!.DecisionNote));
+
+        var docs = Documents(f.Db);
+        var d = (await docs.CreateAsync(Doc(DocumentType.DSP, [L(f.Paper.Id, 1)]))).Value!;
+        await docs.SubmitAsync(d.Id);
+        d = (await docs.WithdrawAsync(d.Id, "كمية خاطئة")).Value!;
+        Assert.Equal("Draft", d.Status);                                         // to be corrected, on the same number
+        Assert.Equal("Submitted", (await docs.SubmitAsync(d.Id)).Value!.Status);
+
+        // A count's adjustment goes back to the count, which can settle again.
+        var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
+        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id]))).Value!;
+        await counts.StartAsync(c.Id);
+        await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 18, null, null, null));
+        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
+        await counts.SettleAsync(c.Id);
+        var adj = await f.Db.SupplyDocuments.SingleAsync(x => x.CountCycleId == c.Id);
+        Assert.Equal("Cancelled", (await docs.WithdrawAsync(adj.Id, "إعادة العد")).Value!.Status);
+        Assert.Equal((CountStatus.Reconciled, (long?)null), await f.Db.CountCycles.Where(x => x.Id == c.Id).Select(x => new ValueTuple<CountStatus, long?>(x.Status, x.AdjustmentDocumentId)).SingleAsync());
+        Assert.True((await counts.SettleAsync(c.Id)).Succeeded);
     }
 
     [Fact]

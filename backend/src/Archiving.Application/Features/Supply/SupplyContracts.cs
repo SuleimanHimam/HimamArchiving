@@ -126,7 +126,7 @@ public sealed record SupplyDocumentDto(long Id, string? Number, string Type, str
     long? RecipientEmployeeId, long? RecipientOrgUnitId, string? RecipientName, string? Supplier, string? InvoiceNumber,
     string? ReceivedByName, long? IssueRequestId, long? CountCycleId, long? WorkOrderId, long? ApprovalRequestId,
     DateTime? ExecutedAt, string? DecisionNote, string? CreatedByName, DateTime CreatedAt, IReadOnlyList<DocumentLineDto> Lines,
-    string RowVersion);
+    string RowVersion, long? RequesterUserId = null);
 
 public sealed record SaveDocumentLine(long ItemId, decimal Quantity, long? AssetId, string? SerialNumber, string? Barcode,
     string? Condition, decimal? UnitValue, DateOnly? PurchaseDate, long? WarehouseId, long? HolderEmployeeId, long? HolderOrgUnitId,
@@ -148,6 +148,11 @@ public interface ISupplyDocumentService
     /// <summary>Numbers the document and sends it into its type's approval path.</summary>
     Task<Result<SupplyDocumentDto>> SubmitAsync(long id, CancellationToken ct = default);
     Task<Result<SupplyDocumentDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Takes back a document still with its approvers, as a draft again (a count's adjustment: cancelled, and the
+    /// count goes back to its result). For whoever submitted it, or the system administrator.</summary>
+    Task<Result<SupplyDocumentDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default);
+    /// <summary>Who holds the document now and who decided each level.</summary>
+    Task<Result<Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
     /// <summary>MOV: the receiving keeper confirms; only now does stock leave one warehouse and enter the other.</summary>
     Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, CancellationToken ct = default);
     /// <summary>Records that the document was printed (audited).</summary>
@@ -162,7 +167,7 @@ public sealed record IssueRequestLineDto(long Id, long ItemId, string ItemName, 
 public sealed record IssueRequestDto(long Id, string? Number, long RequesterEmployeeId, string? RequesterName, long OrgUnitId,
     string? OrgUnitName, bool ForDepartment, long WarehouseId, string? WarehouseName, string Justification, string Status,
     long? ApprovalRequestId, DateTime? DecidedAt, DateTime? SuspendedAt, string? DecisionNote, DateTime CreatedAt,
-    IReadOnlyList<IssueRequestLineDto> Lines, IReadOnlyList<long> DocumentIds, string RowVersion);
+    IReadOnlyList<IssueRequestLineDto> Lines, IReadOnlyList<long> DocumentIds, string RowVersion, long? RequesterUserId = null);
 public sealed record SaveIssueRequestLine(long ItemId, decimal Quantity);
 public sealed record SaveIssueRequest(long? EmployeeId, bool ForDepartment, long WarehouseId, string Justification,
     IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion = null);
@@ -179,6 +184,10 @@ public interface IIssueRequestService
     Task<Result<IssueRequestDto>> UpdateAsync(long id, SaveIssueRequest request, CancellationToken ct = default);
     Task<Result<IssueRequestDto>> SubmitAsync(long id, CancellationToken ct = default);
     Task<Result<IssueRequestDto>> CancelAsync(long id, CancellationToken ct = default);
+    /// <summary>Takes back a request still with its approvers: for whoever submitted it, or the system administrator.</summary>
+    Task<Result<IssueRequestDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default);
+    /// <summary>Who holds the request now and who decided each level.</summary>
+    Task<Result<Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
     /// <summary>Keeper: issue what is available as an executed ISS document; the rest stays pending.</summary>
     Task<Result<IssueRequestDto>> FulfilAsync(long id, FulfilIssueRequest request, CancellationToken ct = default);
     /// <summary>Keeper: nothing available — suspend and raise a shortage alert.</summary>

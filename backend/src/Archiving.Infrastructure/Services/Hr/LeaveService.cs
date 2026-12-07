@@ -143,6 +143,23 @@ public sealed class LeaveService(
         return Result<LeaveRequestDto>.Ok((await ToDtosAsync(db, [l], ct))[0]);
     }
 
+    public Task<Result<LeaveRequestDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default) =>
+        db.InTransactionAsync(async () =>
+        {
+            var l = await FindTrackedAsync(id, ct);
+            if (l is null) return Result<LeaveRequestDto>.Fail(NotFound);
+            if (l.Status != LeaveRequestStatus.Submitted || l.ApprovalRequestId is not { } requestId)
+                return Result<LeaveRequestDto>.Fail("لا يُسحب إلا طلب بانتظار الاعتماد");
+            if (await ApprovalService.WithdrawErrorAsync(db, scope, user, requestId, ct) is { } notYours) return Result<LeaveRequestDto>.Fail(notYours);
+            var withdrawn = await approvals.WithdrawAsync(requestId, reason, ct);
+            if (!withdrawn.Succeeded) return Result<LeaveRequestDto>.Fail(withdrawn.Error!);
+            l.Status = LeaveRequestStatus.Cancelled;
+            l.DecisionNote = CoreGuards.Clean(reason);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Withdrawn", "LeaveRequest", l.Id, l.LeaveType.Name, newValues: l.DecisionNote, ct: ct);
+            return Result<LeaveRequestDto>.Ok((await ToDtosAsync(db, [l], ct))[0]);
+        }, x => x.Succeeded, ct);
+
     public async Task<Result<ApprovalProgressDto>> ProgressAsync(long id, bool mineOnly, CancellationToken ct = default)
     {
         var l = await (await ReadableAsync(mineOnly, ct)).Where(r => r.Id == id).Select(r => new { r.ApprovalRequestId }).FirstOrDefaultAsync(ct);
@@ -430,15 +447,17 @@ public sealed class LeaveService(
             .Concat(rows.Where(r => r.SubstituteEmployeeId is not null).Select(r => r.SubstituteEmployeeId!.Value)), ct);
         // The REQ number identifies a submitted request until approval gives it its own HR-LV number.
         var requestIds = rows.Where(r => r.ApprovalRequestId is not null).Select(r => r.ApprovalRequestId!.Value).Distinct().ToList();
-        var requestNumbers = requestIds.Count == 0 ? new Dictionary<long, string>()
-            : await db.ApprovalRequests.AsNoTracking().Where(a => requestIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Number, ct);
+        var requests = requestIds.Count == 0 ? []
+            : await db.ApprovalRequests.AsNoTracking().Where(a => requestIds.Contains(a.Id)).Select(a => new { a.Id, a.Number, a.RequesterUserId })
+                .ToDictionaryAsync(a => a.Id, ct);
         return rows.Select(r => new LeaveRequestDto(r.Id, r.Number, r.EmployeeId, names.GetValueOrDefault(r.EmployeeId),
             r.LeaveTypeId, r.LeaveType?.Name ?? string.Empty, r.LeaveType?.Kind.ToString() ?? string.Empty,
             r.LeaveType?.Unit.ToString() ?? string.Empty, r.FromDate, r.ToDate, r.FromTime?.ToString("HH:mm"),
             r.ToTime?.ToString("HH:mm"), r.Quantity, r.SubstituteEmployeeId,
             r.SubstituteEmployeeId is { } s ? names.GetValueOrDefault(s) : null, r.Reason, r.Status.ToString(),
             r.ApprovalRequestId, r.DecidedAt, r.DecisionNote, r.CreatedAt, HrCommon.B64(r.RowVersion),
-            r.ApprovalRequestId is { } rid ? requestNumbers.GetValueOrDefault(rid) : null)).ToList();
+            r.ApprovalRequestId is { } rid ? requests.GetValueOrDefault(rid)?.Number : null,
+            r.ApprovalRequestId is { } qid ? requests.GetValueOrDefault(qid)?.RequesterUserId : null)).ToList();
     }
 }
 
@@ -492,6 +511,22 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
                     Email.EmailTopics.LeaveNotice, l.Id);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Approved", "LeaveRequest", l.Id, l.Number, newValues: $"{l.Quantity}", ct: ct);
+    }
+
+    public async Task<ApprovalDescription> DescribeAsync(ApprovalRequest request, CancellationToken ct)
+    {
+        var l = await LoadAsync(request, ct);
+        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct);
+        var unit = await db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+        var substitute = l.SubstituteEmployeeId is { } s ? await db.Employees.Where(x => x.Id == s).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
+        var balance = !l.LeaveType.DeductsBalance ? (decimal?)null
+            : await db.LeaveBalanceMovements.Where(m => m.EmployeeId == l.EmployeeId && m.LeaveTypeId == l.LeaveTypeId && m.Year == l.FromDate.Year).SumAsync(m => m.Quantity, ct);
+        return new ApprovalDescription(ApprovalDescription.Facts(
+            ("employee", e.FullName), ("orgUnit", unit), ("leaveType", l.LeaveType.Name),
+            ("from", $"{l.FromDate:yyyy-MM-dd}"), ("to", $"{l.ToDate:yyyy-MM-dd}"),
+            ("time", l.FromTime is { } f && l.ToTime is { } t ? $"{f:HH:mm} – {t:HH:mm}" : null),
+            (l.LeaveType.Unit == LeaveUnit.Hours ? "hours" : "days", $"{l.Quantity:0.##}"), ("balance", balance is { } b ? $"{b:0.##}" : null),
+            ("substitute", substitute), ("reason", l.Reason)), [], []);
     }
 
     public async Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) =>

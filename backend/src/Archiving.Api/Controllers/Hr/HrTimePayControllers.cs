@@ -95,6 +95,11 @@ public sealed class HrLeaveController(ILeaveService leave) : ControllerBase
     [HasPermission("SelfService.Create")]
     public async Task<IActionResult> Cancel(long id, CancellationToken ct) => this.From(await leave.CancelAsync(id, ct));
 
+    [HttpPost("{id:long}/withdraw")]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> Withdraw(long id, [FromBody] CancelActionRequest request, CancellationToken ct) =>
+        this.From(await leave.WithdrawAsync(id, request.Reason ?? string.Empty, ct));
+
     /// <summary>The approval trail of one of the caller's own requests (self-service).</summary>
     [HttpGet("mine/{id:long}/progress")]
     [HasPermission("SelfService.View")]

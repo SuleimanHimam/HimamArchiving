@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, Eye, PackageCheck, Pencil, Plus, Printer, Send, Trash2, X } from 'lucide-react'
+import { Ban, Eye, PackageCheck, Pencil, Plus, Printer, Send, Trash2, Undo2, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day, useUnitOptions } from '../../lib/hrHooks'
@@ -14,7 +14,8 @@ import {
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
-import { PageHead } from '../hr/hrShared'
+import { canWithdraw } from '../../lib/withdraw'
+import { ApprovalTrail, PageHead } from '../hr/hrShared'
 import { EmployeeSelect } from '../hr/hrtShared'
 import { BarcodeInput, DocStatusPill, Folders, KindPill, Pager } from './supplyShared'
 import { useItems, useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
@@ -119,7 +120,7 @@ export default function DocumentsPage() {
 export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?: (d: DocumentDto) => void; onChanged: () => Promise<unknown> }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const { confirm } = useConfirmDialog()
+  const { confirm, prompt } = useConfirmDialog()
   const { data: d, refetch } = useQuery({ queryKey: ['supply', 'document', id], queryFn: () => supply.document(id) })
   const warehouses = useWarehouses()
   if (!d) return <p className="muted">{t('hr.common.loading')}</p>
@@ -140,6 +141,17 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
+  async function withdraw() {
+    const why = await prompt({ title: `${t('withdraw.title')}: ${d?.number ?? ''}`, label: t('withdraw.reason'), required: t('withdraw.reasonRequired') })
+    if (why === null) return
+    try {
+      await supply.withdrawDocument(id, why)
+      toast.success(t('withdraw.done'))
+      await refetch()
+      await onChanged()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+
   return (
     <div className="sup-card" style={{ margin: '.25rem 0 .75rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.5rem', alignItems: 'center' }}>
@@ -148,6 +160,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
           {editable && onEdit && <button className="btn btn-ghost btn-sm" onClick={() => onEdit(d)}><Pencil size={14} aria-hidden /> {t('hr.common.edit')}</button>}
           {editable && <button className="btn btn-primary btn-sm" onClick={() => act('submit')}><Send size={14} aria-hidden /> {t('sup.doc.submit')}</button>}
           {editable && <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.doc.cancel')}</button>}
+          {canWithdraw(d) && <button className="btn btn-ghost btn-sm" onClick={withdraw}><Undo2 size={14} aria-hidden /> {t('withdraw.action')}</button>}
           {canReceive && <button className="btn btn-primary btn-sm" onClick={() => act('receive')}><PackageCheck size={14} aria-hidden /> {t('sup.doc.confirmReceipt')}</button>}
         </div>
       </div>
@@ -166,6 +179,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
         {d.notes && <><dt>{t('hr.common.notes')}</dt><dd>{d.notes}</dd></>}
         {d.decisionNote && <><dt>{t('sup.doc.decision')}</dt><dd>{d.decisionNote}</dd></>}
       </dl>
+      {d.approvalRequestId != null && <ApprovalTrail queryKey={['supply', 'documentProgress', d.id, d.status]} load={() => supply.documentProgress(d.id)} />}
       <div className="table-scroll" style={{ marginTop: '.75rem' }}>
         <table className="reg-table">
           <thead><tr><th>{t('sup.item.item')}</th><th>{t('sup.item.kind')}</th><th className="num">{t('sup.doc.qty')}</th><th>{t('sup.asset.number')}</th><th>{t('sup.asset.serial')}</th><th>{t('sup.asset.condition')}</th><th className="num">{t('sup.asset.value')}</th>{takes && <th>{t('sup.doc.from')}</th>}</tr></thead>

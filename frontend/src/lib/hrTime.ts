@@ -37,6 +37,8 @@ export interface LeaveRequestDto {
   approvalRequestId: number | null; decidedAt: string | null; decisionNote: string | null; createdAt: string; rowVersion: string
   /** REQ number: names a submitted request until approval gives it its HR-LV number. */
   requestNumber: string | null
+  /** Whose account submitted it for approval. */
+  requesterUserId: number | null
 }
 export interface SaveLeave {
   employeeId: number | null; leaveTypeId: number; fromDate: string; toDate: string; fromTime: string | null; toTime: string | null
@@ -143,6 +145,7 @@ export const hrTime = {
   createLeave: (b: SaveLeave) => d(api.post<LeaveRequestDto>('/hr/leave', b)),
   updateLeave: (id: number, b: SaveLeave) => d(api.put<LeaveRequestDto>(`/hr/leave/${id}`, b)),
   submitLeave: (id: number) => d(api.post<LeaveRequestDto>(`/hr/leave/${id}/submit`)),
+  withdrawLeave: (id: number, reason: string) => d(api.post<LeaveRequestDto>(`/hr/leave/${id}/withdraw`, { reason })),
   cancelLeave: (id: number) => d(api.post<LeaveRequestDto>(`/hr/leave/${id}/cancel`)),
   myBalances: (year: number) => d(api.get<LeaveBalanceDto[]>('/hr/leave/balances/mine', { params: { year } })),
   balances: (employeeId: number, year: number) => d(api.get<LeaveBalanceDto[]>(`/hr/leave/balances/${employeeId}`, { params: { year } })),

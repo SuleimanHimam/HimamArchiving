@@ -1,4 +1,5 @@
 using Archiving.Application.Common.Interfaces;
+using Archiving.Application.Features.Core;
 using Archiving.Application.Features.Hr;
 using Archiving.Application.Features.InternalMail;
 using Archiving.Application.Features.Workflow;
@@ -57,7 +58,7 @@ public sealed class LeaveMailTests
         public Task<bool> SeesAllDocumentsAsync(CancellationToken ct = default) => Task.FromResult(admin);
     }
 
-    private sealed record Rig(AppDbContext Db, MutableCurrentUser Me, Storage Files, WorkflowService Engine, LeaveService Leave, LeaveType Type, Employee Employee)
+    private sealed record Rig(AppDbContext Db, MutableCurrentUser Me, Storage Files, WorkflowService Engine, LeaveService Leave, ApprovalService Approvals, LeaveType Type, Employee Employee)
     {
         public async Task<long> SubmitAsync(long asUser = Clerk)
         {
@@ -127,7 +128,7 @@ public sealed class LeaveMailTests
         var effect = new LeaveEffectHandler(db, numbering, audit);
         var engine = new WorkflowService(db, me, audit, new DelegationService(db, me, audit), router, new ApprovalOutcomeHandler(db, [effect], me));
         var approvals = new ApprovalService(db, engine, numbering, me, audit, [effect], router);
-        return new Rig(db, me, files, engine, new LeaveService(db, new Scope(true), me, audit, approvals, router), type, employee);
+        return new Rig(db, me, files, engine, new LeaveService(db, new Scope(true), me, audit, approvals, router), approvals, type, employee);
     }
 
     [Fact]
@@ -218,6 +219,60 @@ public sealed class LeaveMailTests
         await r.ActAsync(Head);
         Assert.Equal(LeaveRequestStatus.Approved, (await r.Db.LeaveRequests.FindAsync(id))!.Status);
         Assert.All(await r.MailsAsync(), m => Assert.Empty(m.Attachments));
+    }
+
+    [Fact]
+    public async Task A_request_is_taken_back_by_whoever_sent_it_while_it_waits()
+    {
+        var r = await NewAsync();
+        var id = await r.SubmitAsync();
+
+        r.Me.UserId = Hr;   // somebody else, and no administrator
+        var other = new LeaveService(r.Db, new Scope(false, Section), r.Me, new NoopAuditWriter(), r.Approvals);
+        Assert.Equal("سحب الطلب من حق مقدّمه أو مدير النظام", (await other.WithdrawAsync(id, "سبب")).Error);
+        r.Me.UserId = Clerk;
+        var mine = new LeaveService(r.Db, new Scope(false), r.Me, new NoopAuditWriter(), r.Approvals);
+        Assert.False((await mine.WithdrawAsync(id, " ")).Succeeded);          // a reason is required
+        r.Db.ChangeTracker.Clear();
+        var withdrawn = await mine.WithdrawAsync(id, "تغيّر الموعد");
+        Assert.True(withdrawn.Succeeded, withdrawn.Error);
+        Assert.Equal(("Cancelled", "تغيّر الموعد"), (withdrawn.Value!.Status, withdrawn.Value.DecisionNote));
+        Assert.False(await r.Db.WorkflowTasks.AnyAsync(t => t.CompletedAt == null));   // off every desk
+        Assert.Contains("تغيّر الموعد", (await r.Db.Notifications.SingleAsync(n => n.RecipientUserId == SectionHead && n.Title.StartsWith("سُحب"))).Body);
+        Assert.False((await mine.WithdrawAsync(id, "مرة ثانية")).Succeeded);
+
+        var decided = await r.SubmitAsync();
+        await r.ActAsync(SectionHead);
+        await r.ActAsync(Head);
+        r.Me.UserId = Clerk;
+        Assert.False((await mine.WithdrawAsync(decided, "متأخر")).Succeeded);
+    }
+
+    [Fact]
+    public async Task The_people_on_a_request_read_what_it_asks_for_and_nobody_else_does()
+    {
+        var r = await NewAsync();
+        await r.SubmitAsync();
+        var request = (await r.Db.ApprovalRequests.SingleAsync()).Id;
+
+        r.Me.UserId = SectionHead;
+        var d = (await r.Approvals.DetailsAsync(request)).Value!;
+        Assert.Contains(new ApprovalFieldDto("reason", "سبب خاص"), d.Fields);
+        Assert.Contains(new ApprovalFieldDto("days", "1"), d.Fields);
+        Assert.DoesNotContain(d.Fields, f => f.Key is "substitute" or "balance");   // none given, none deducted
+        Assert.Equal("المدير المباشر", d.Progress!.WaitingStage);
+
+        r.Me.UserId = Head;                                                          // next, but not yet
+        Assert.False((await r.Approvals.DetailsAsync(request)).Succeeded);
+        r.Me.UserId = Hr;
+        Assert.False((await r.Approvals.DetailsAsync(request)).Succeeded);
+        r.Me.UserId = Clerk;
+        Assert.True((await r.Approvals.DetailsAsync(request)).Succeeded);
+
+        await r.ActAsync(SectionHead);
+        Assert.True((await r.Approvals.DetailsAsync(request)).Succeeded);            // decided it: still may
+        r.Me.UserId = Head;
+        Assert.True((await r.Approvals.DetailsAsync(request)).Succeeded);
     }
 
     [Fact]

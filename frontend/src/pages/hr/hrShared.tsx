@@ -38,7 +38,13 @@ export function ApprovalTrail({ queryKey, load }: { queryKey: QueryKey; load: ()
   const { data, isLoading, isError } = useQuery({ queryKey, queryFn: load })
   if (isLoading) return <p className="muted">{t('hrProgress.loading')}</p>
   if (isError) return <p className="muted">{t('hr.common.loadFailed')}</p>
-  if (!data || (data.status === 'NotSubmitted' && data.steps.length === 0)) return null
+  return data ? <ApprovalSteps progress={data} /> : null
+}
+
+/** Where a request stands: who has it now, then what each level decided. */
+export function ApprovalSteps({ progress: data }: { progress: ApprovalProgress }) {
+  const { t } = useTranslation()
+  if (data.status === 'NotSubmitted' && data.steps.length === 0) return null
   return (
     <DetailFields>
       {data.waitingStage && (

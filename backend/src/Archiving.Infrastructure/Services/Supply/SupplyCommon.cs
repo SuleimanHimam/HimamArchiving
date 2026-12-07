@@ -118,6 +118,13 @@ internal static class SupplyCommon
         foreach (var m in managers) HrCommon.Notify(db, m, title, body, entityType, entityId);
     }
 
+    /// <summary>Who submitted each approval request, by its id.</summary>
+    public static async Task<Dictionary<long, long?>> RequestersAsync(AppDbContext db, IEnumerable<long?> approvalRequestIds, CancellationToken ct)
+    {
+        var ids = approvalRequestIds.Where(i => i != null).Select(i => i!.Value).Distinct().ToList();
+        return ids.Count == 0 ? [] : await db.ApprovalRequests.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.RequesterUserId, ct);
+    }
+
     /// <summary>Entity type of a notice about a piece entering or leaving the reader's custody.</summary>
     public const string CustodyNotice = "Custody";
 
