@@ -92,6 +92,11 @@ public sealed class SupplyStockController(ISupplyStockService stock) : Controlle
     [HasPermission("SupplyStock.View")]
     public async Task<IActionResult> Catalogue(CancellationToken ct) => Ok(await stock.CatalogueStockAsync(ct));
 
+    /// <summary>The employee lists of the supply screens.</summary>
+    [HttpGet("employees")]
+    [HasPermission("SupplyStock.View")]
+    public async Task<IActionResult> Employees(CancellationToken ct) => Ok(await stock.EmployeesAsync(ct));
+
     /// <summary>"المتوفر" next to each line of a request form.</summary>
     [HttpGet("available/{warehouseId:long}")]
     [HasPermission("SupplyRequests.Create")]

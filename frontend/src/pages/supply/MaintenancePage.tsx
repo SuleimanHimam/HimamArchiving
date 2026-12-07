@@ -11,7 +11,7 @@ import { useToast } from '../../components/toast'
 import { PageHead } from '../hr/hrShared'
 import { Check, EmployeeSelect } from '../hr/hrtShared'
 import { Folders, Pager, WorkOrderStatusPill } from './supplyShared'
-import { useItems, useWarehouses } from '../../lib/supplyHooks'
+import { useItems, useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
 
 type Folder = 'open' | 'mine' | 'closed'
 
@@ -107,6 +107,7 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
   const toast = useToast()
   const canManage = auth.hasPermission('SupplyMaintenance.Edit')
   const open = w.status === 'New' || w.status === 'InProgress' || w.status === 'AwaitingParts'
+  const employees = useSupplyEmployees()
   const parts = useItems(true).filter((i) => i.kind !== 'FixedAsset')
   const stores = useWarehouses().filter((x) => x.kind === 'Maintenance' && x.isActive)
   const [m, setM] = useState({ assignee: w.assigneeEmployeeId, status: w.status as string, assessment: w.assessment ?? '' })
@@ -130,7 +131,7 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
       {canManage && open && (
         <>
           <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.updateWorkOrder(w.id, { assigneeEmployeeId: m.assignee, status: m.status, assessment: m.assessment || null, rowVersion: w.rowVersion }), 'hr.common.saved') }}>
-            <EmployeeSelect label={t('sup.wo.assignee')} value={m.assignee} onChange={(v) => setM({ ...m, assignee: v })} />
+            <EmployeeSelect options={employees} label={t('sup.wo.assignee')} value={m.assignee} onChange={(v) => setM({ ...m, assignee: v })} />
             <LabeledSelect label={t('hr.common.status')} value={m.status} onChange={(e) => setM({ ...m, status: e.target.value })}>
               {['New', 'InProgress', 'AwaitingParts'].map((s) => <option key={s} value={s}>{t(`sup.woStatus.${s}`)}</option>)}
             </LabeledSelect>

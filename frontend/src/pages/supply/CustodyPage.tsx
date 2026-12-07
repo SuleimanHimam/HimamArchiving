@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Printer } from 'lucide-react'
-import { day, useOrgUnits } from '../../lib/hrHooks'
+import { day, useUnitOptions } from '../../lib/hrHooks'
 import { supply, money, num } from '../../lib/supply'
+import { useSupplyEmployees } from '../../lib/supplyHooks'
 import { LabeledSelect } from '../../components/ui/labeled-input'
 import { PageHead } from '../hr/hrShared'
 import { EmployeeSelect } from '../hr/hrtShared'
@@ -17,7 +18,8 @@ export default function CustodyPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const units = useOrgUnits()
+  const units = useUnitOptions()
+  const employees = useSupplyEmployees()
   const preset = Number(params.get('employee')) || null
   const [mode, setMode] = useState<Mode>(preset ? 'employee' : 'unit')
   const [employeeId, setEmployeeId] = useState<number | null>(preset)
@@ -36,11 +38,11 @@ export default function CustodyPage() {
         <Folders<Mode> value={mode} onChange={setMode} items={[{ key: 'employee', label: t('sup.custody.employee') }, { key: 'unit', label: t('sup.custody.unit') }]} />
         <div className="sup-toolbar">
           {mode === 'employee'
-            ? <EmployeeSelect label={t('hrt.common.employee')} value={employeeId} onChange={setEmployeeId} />
+            ? <EmployeeSelect options={employees} label={t('hrt.common.employee')} value={employeeId} onChange={setEmployeeId} />
             : (
               <LabeledSelect label={t('sup.req.unit')} value={unitId ?? ''} onChange={(e) => setUnitId(e.target.value ? Number(e.target.value) : null)}>
                 <option value="" />
-                {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                {units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
               </LabeledSelect>
             )}
           {data && (

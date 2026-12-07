@@ -34,6 +34,14 @@ test("a shift roster goes to self-service for an employee without the shifts scr
   assert.equal(notificationRoute({ entityType: "ShiftRoster", entityId: 1 }, hrClerk), "/app/hr-shifts");
 });
 
+test("supply notifications open the item they are about", () => {
+  assert.equal(notificationRoute({ entityType: "SupplyDocument", entityId: 9 }, employee), "/app/supply-documents?open=9");
+  assert.equal(notificationRoute({ entityType: "approval:supply.document", entityId: 9 }, employee), "/app/supply-documents?open=9");
+  assert.equal(notificationRoute({ entityType: "IssueRequest", entityId: 5 }, employee), "/app/supply-requests?open=5");
+  assert.equal(notificationRoute({ entityType: "CountCycle", entityId: 2 }, employee), "/app/supply-counts/2");
+  assert.equal(notificationRoute({ entityType: "Custody", entityId: 1 }, employee), "/app/me");
+});
+
 test("no type, no record, or an unknown type points nowhere", () => {
   assert.equal(notificationRoute({ entityType: null, entityId: 1 }, employee), null);
   assert.equal(notificationRoute({ entityType: "Correspondence", entityId: 0 }, employee), null);

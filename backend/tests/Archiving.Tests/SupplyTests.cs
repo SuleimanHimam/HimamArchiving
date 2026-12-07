@@ -238,10 +238,17 @@ public partial class SupplyTests
         var f = NewDb();
         await ReceiveAsync(f);
         var docs = Documents(f.Db);
-        var tooMuch = (await docs.CreateAsync(Doc(DocumentType.ISS, [L(f.Paper.Id, 25)], unit: Unit))).Value!;
-        await docs.SubmitAsync(tooMuch.Id);
-        var ex = await Assert.ThrowsAsync<DomainException>(() => ApproveAsync(f.Db, tooMuch.Id));
+        Assert.Contains("الرصيد لا يكفي", (await docs.CreateAsync(Doc(DocumentType.ISS, [L(f.Paper.Id, 25)], unit: Unit))).Error);
+
+        // Enough when it was written, not when it is approved: the stock went elsewhere in between.
+        var late = (await docs.CreateAsync(Doc(DocumentType.DSP, [L(f.Paper.Id, 20)]))).Value!;
+        await docs.SubmitAsync(late.Id);
+        f.Db.StockMovements.Add(new StockMovement { ItemId = f.Paper.Id, WarehouseId = W1, Quantity = -1, DocumentId = late.Id, MovementDate = new(2026, 11, 19) });
+        await f.Db.SaveChangesAsync();
+        var ex = await Assert.ThrowsAsync<DomainException>(() => ApproveAsync(f.Db, late.Id));
         Assert.Contains("الرصيد لا يكفي", ex.Message);
+        f.Db.StockMovements.Add(new StockMovement { ItemId = f.Paper.Id, WarehouseId = W1, Quantity = 1, DocumentId = late.Id, MovementDate = new(2026, 11, 19) });
+        await f.Db.SaveChangesAsync();
 
         f.Db.ChangeTracker.Clear();
         var laptop = await f.Db.Assets.FirstAsync();
@@ -257,6 +264,68 @@ public partial class SupplyTests
         Assert.True(await f.Db.Notifications.AnyAsync(n => n.RecipientUserId == 5 && n.Title == "مخزون حرج"));
         // Consumption is recorded on the department.
         Assert.Equal(-16, await f.Db.StockMovements.Where(m => m.OrgUnitId == Unit && m.ItemId == f.Paper.Id).SumAsync(m => m.Quantity));
+    }
+
+    [Fact]
+    public async Task A_document_that_cannot_be_carried_out_is_refused_when_written_and_when_submitted()
+    {
+        var f = NewDb();
+        await ReceiveAsync(f);
+        var docs = Documents(f.Db);
+        var laptop = await f.Db.Assets.FirstAsync();
+
+        Assert.Contains(laptop.AssetNumber, (await docs.CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-A")], supplier: "مورد"))).Error);
+        Assert.True((await docs.CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-C")], supplier: "مورد"))).Succeeded);
+        Assert.Contains("الرصيد لا يكفي", (await docs.CreateAsync(Doc(DocumentType.DSP, [L(f.Paper.Id, 12), L(f.Paper.Id, 9)]))).Error);
+        Assert.Contains("ليس في عهدة", (await docs.CreateAsync(Doc(DocumentType.RET, [L(f.Laptop.Id, 1, laptop.Id)]))).Error);
+        Assert.Contains("ليس في عهدة", (await docs.CreateAsync(Doc(DocumentType.TRF, [L(f.Laptop.Id, 1, laptop.Id)], wh: null, employee: f.Staff.Id))).Error);
+
+        var draft = (await docs.CreateAsync(Doc(DocumentType.DSP, [L(f.Paper.Id, 20)]))).Value!;
+        var first = (await docs.CreateAsync(Doc(DocumentType.DSP, [L(f.Paper.Id, 1)]))).Value!;
+        await docs.SubmitAsync(first.Id);
+        await ApproveAsync(f.Db, first.Id);
+        var late = await docs.SubmitAsync(draft.Id);
+        Assert.Contains("المتوفر 19", late.Error);
+        Assert.Equal("Draft", (await docs.GetAsync(draft.Id)).Value!.Status);
+    }
+
+    [Fact]
+    public async Task A_piece_is_described_on_its_document_and_its_holders_are_told()
+    {
+        var f = NewDb();
+        await ReceiveAsync(f);
+        var docs = Documents(f.Db);
+        var laptop = await f.Db.Assets.FirstAsync();
+        var iss = (await docs.CreateAsync(Doc(DocumentType.ISS, [L(f.Laptop.Id, 1, laptop.Id)], employee: f.Staff.Id))).Value!;
+        await docs.SubmitAsync(iss.Id);
+        await ApproveAsync(f.Db, iss.Id);
+
+        var trf = (await docs.CreateAsync(Doc(DocumentType.TRF, [L(f.Laptop.Id, 1, laptop.Id)], wh: null, employee: f.Keeper.Id))).Value!;
+        Assert.Equal((f.Staff.FullName, "SN-A", 3000m), (trf.Lines[0].FromName, trf.Lines[0].SerialNumber, trf.Lines[0].UnitValue));
+        await docs.SubmitAsync(trf.Id);
+        trf = await ApproveAsync(f.Db, trf.Id);
+        Assert.Equal(f.Staff.FullName, trf.Lines[0].FromName);   // still, after the laptop changed hands
+        Assert.Equal(["خرج أصل من عهدتك"], await f.Db.Notifications.Where(n => n.RecipientUserId == 6 && n.EntityType == "Custody").Select(n => n.Title).ToListAsync());
+        Assert.Equal(["أُضيف أصل إلى عهدتك"], await f.Db.Notifications.Where(n => n.RecipientUserId == 5 && n.EntityType == "Custody").Select(n => n.Title).ToListAsync());
+
+        var ret = (await docs.CreateAsync(Doc(DocumentType.RET, [L(f.Laptop.Id, 1, laptop.Id)]))).Value!;
+        Assert.Equal((f.Keeper.FullName, "Good"), (ret.Lines[0].FromName, ret.Lines[0].Condition));
+    }
+
+    [Fact]
+    public async Task Whoever_keeps_a_warehouse_picks_any_employee_and_opens_any_custody()
+    {
+        var f = NewDb();
+        f.Db.OrgUnits.Add(new OrgUnit { Id = 77, InstitutionId = 1, Name = "دائرة أخرى" });
+        var far = new Employee { EmployeeNumber = "T-9", FullName = "موظف بعيد", OrgUnitId = 77, JobTitle = "موظف" };
+        f.Db.Employees.AddRange(far, new Employee { EmployeeNumber = "T-8", FullName = "متقاعد", OrgUnitId = 77, JobTitle = "موظف", Status = EmployeeStatus.Terminated });
+        await f.Db.SaveChangesAsync();
+        SupplyStockService Stock(long user) => new(f.Db, new Scope(false, "SupplyStock.View"), new MutableCurrentUser { UserId = user }, new NoopAuditWriter());
+
+        Assert.Equal(["أمين أ", "موظف ب", "موظف بعيد"], (await Stock(5).EmployeesAsync()).Select(e => e.FullName).Order());
+        Assert.True((await Stock(5).CustodyAsync(new CustodyQuery(far.Id, null))).Succeeded);
+        Assert.DoesNotContain(await Stock(6).EmployeesAsync(), e => e.Id == far.Id);   // keeps nothing: own unit
+        Assert.False((await Stock(6).CustodyAsync(new CustodyQuery(far.Id, null))).Succeeded);
     }
 
     [Fact]
@@ -381,8 +450,25 @@ public partial class SupplyTests
         Assert.Equal(0, await Balance(f.Db, f.Paper.Id, W1));
         Assert.Equal(AssetStatus.InCustody, (await f.Db.Assets.AsNoTracking().FirstAsync(a => a.Id == laptop.Id)).Status);
 
+        var told = await f.Db.Notifications.SingleAsync(n => n.Title == "صُرف جزء من طلبك");
+        Assert.Contains("ورق تجريبي 20 من 30", told.Body);
+
+        f.Db.Roles.AddRange(new Role { Id = 50, Name = "مدير لوازم" }, new Role { Id = 51, Name = "System Administrator" });
+        f.Db.Permissions.Add(new Permission { Id = 900, Code = "SupplyAdmin.View" });
+        f.Db.RolePermissions.AddRange(new RolePermission { RoleId = 50, PermissionId = 900 }, new RolePermission { RoleId = 51, PermissionId = 900 });
+        f.Db.Users.AddRange(new User { Id = 8, FullName = "مدير اللوازم", Email = "m@test.invalid" }, new User { Id = 9, FullName = "مدير النظام", Email = "z@test.invalid" });
+        f.Db.UserRoles.AddRange(new UserRole { UserId = 8, RoleId = 50 }, new UserRole { UserId = 9, RoleId = 51 });
+        await f.Db.SaveChangesAsync();
         var suspended = await svc.SuspendAsync(req.Id, "نفاد الورق");
         Assert.Equal("Suspended", suspended.Value!.Status);
+        Assert.Equal([8L], await f.Db.Notifications.Where(n => n.Title == "تنبيه نقص").Select(n => n.RecipientUserId).ToListAsync());   // not the keeper who raised it
+
+        var more = (await Documents(f.Db).CreateAsync(Doc(DocumentType.RCV, [L(f.Paper.Id, 10)], supplier: "مورد"))).Value!;
+        await Documents(f.Db).SubmitAsync(more.Id);
+        await ApproveAsync(f.Db, more.Id);
+        req = (await svc.GetAsync(req.Id)).Value!;
+        done = await svc.FulfilAsync(req.Id, new FulfilIssueRequest([new FulfilLine(paperLine.Id, 10, null)], "مستلم", req.RowVersion));
+        Assert.Equal(("Issued", (string?)null), (done.Value!.Status, done.Value.DecisionNote));   // the shortage is over
     }
 
     [Fact]

@@ -5,8 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Ban, CheckCheck, Play, Plus, Scale, Trash2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { day, useOrgUnits, useSites } from '../../lib/hrHooks'
-import { todayHebron, useEmployeeOptions } from '../../lib/hrtUtils'
+import { day, useUnitOptions, useSites } from '../../lib/hrHooks'
+import { todayHebron } from '../../lib/hrtUtils'
 import { supply, num, COUNT_SCOPES, CONDITIONS, type CountCycleDto, type CountStatus, type SaveCountCycle } from '../../lib/supply'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
@@ -14,7 +14,7 @@ import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
 import { Check } from '../hr/hrtShared'
 import { BarcodeInput, CountStatusPill } from './supplyShared'
-import { useWarehouses } from '../../lib/supplyHooks'
+import { useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
 
 const STEPS: CountStatus[] = ['Planning', 'Counting', 'Reconciled', 'Settling', 'Closed']
 
@@ -61,9 +61,9 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
   const { t } = useTranslation()
   const toast = useToast()
   const warehouses = useWarehouses()
-  const units = useOrgUnits()
+  const units = useUnitOptions()
   const sites = useSites()
-  const employees = useEmployeeOptions()
+  const employees = useSupplyEmployees()
   const [f, setF] = useState<SaveCountCycle>(existing
     ? { name: existing.name, scope: existing.scope, warehouseId: existing.warehouseId, orgUnitId: existing.orgUnitId, siteId: existing.siteId,
         plannedDate: existing.plannedDate, freezeMovements: existing.freezeMovements, committeeEmployeeIds: existing.committeeEmployeeIds, rowVersion: existing.rowVersion }
@@ -94,7 +94,7 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
       )}
       {f.scope === 'OrgUnit' && (
         <LabeledSelect label={t('sup.req.unit')} required value={f.orgUnitId ?? ''} onChange={(e) => set({ orgUnitId: Number(e.target.value) || null })}>
-          <option value="" />{units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          <option value="" />{units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
         </LabeledSelect>
       )}
       {f.scope === 'Site' && (
@@ -107,7 +107,7 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
         <legend className="muted" style={{ fontSize: '.8rem' }}>{t('sup.count.committee')}</legend>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.3rem 1rem', maxBlockSize: '10rem', overflow: 'auto' }}>
           {employees.map((e) => (
-            <Check key={e.id} label={e.fullName} checked={f.committeeEmployeeIds.includes(e.id)}
+            <Check key={e.id} label={`${e.employeeNumber} · ${e.fullName}`} checked={f.committeeEmployeeIds.includes(e.id)}
               onChange={(v) => set({ committeeEmployeeIds: v ? [...f.committeeEmployeeIds, e.id] : f.committeeEmployeeIds.filter((x) => x !== e.id) })} />
           ))}
         </div>

@@ -104,6 +104,23 @@ internal static class SupplyCommon
     public static async Task<string> NumberAsync(INumberingService numbering, string key, string what, CancellationToken ct) =>
         await numbering.GenerateNumberAsync(key, ct: ct) ?? throw new DomainException($"قالب ترقيم {what} غير معرّف ({key})");
 
+    /// <summary>Notifies the supply managers (SupplyAdmin.View by role or personal grant), but not <paramref name="exceptUserId"/>.
+    /// System administrators hold every permission without being supply managers.</summary>
+    public static async Task NotifyManagersAsync(AppDbContext db, long? exceptUserId, string title, string body, string entityType, long entityId, CancellationToken ct)
+    {
+        const string code = "SupplyAdmin.View";
+        var managers = await db.Users.AsNoTracking()
+            .Where(u => u.IsActive && u.Id != exceptUserId
+                && !db.UserRoles.Any(ur => ur.UserId == u.Id && ur.Role.Name == "System Administrator")
+                && (db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission.Code == code))
+                    || db.UserPermissionGrants.Any(g => g.UserId == u.Id && db.Permissions.Any(x => x.Id == g.PermissionId && x.Code == code))))
+            .Select(u => u.Id).ToListAsync(ct);
+        foreach (var m in managers) HrCommon.Notify(db, m, title, body, entityType, entityId);
+    }
+
+    /// <summary>Entity type of a notice about a piece entering or leaving the reader's custody.</summary>
+    public const string CustodyNotice = "Custody";
+
     /// <summary>Notifies the keeper of a warehouse, when the keeper has a login.</summary>
     public static async Task NotifyKeeperAsync(AppDbContext db, long warehouseId, string title, string body, string entityType, long entityId, CancellationToken ct)
     {
@@ -224,9 +241,11 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                 {
                     if (asset is null) throw new DomainException("نقل العهدة لأصل محدد بالباركود");
                     if (asset.Status != AssetStatus.InCustody) throw new DomainException($"الأصل {asset.AssetNumber} ليس في عهدة");
-                    await CloseCustodyAsync(asset.Id, doc, today, ct);
+                    await CloseCustodyAsync(asset, item, doc, today, ct);
                     var empUnit = doc.RecipientEmployeeId is { } re ? await UnitOfAsync(re, ct) : null;
                     OpenCustody(asset, doc.RecipientEmployeeId, doc.RecipientEmployeeId is null ? doc.RecipientOrgUnitId : null, doc, today, empUnit);
+                    await SupplyCommon.NotifyEmployeeAsync(db, doc.RecipientEmployeeId, "أُضيف أصل إلى عهدتك",
+                        $"{item.Name} {asset.AssetNumber} — {doc.Number}", SupplyCommon.CustodyNotice, asset.Id, ct);
                     break;
                 }
                 case DocumentType.MOV:
@@ -260,7 +279,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                     {
                         if (asset is null) throw new DomainException("الإرجاع لأصل محدد بالباركود");
                         if (asset.Status != AssetStatus.InCustody) throw new DomainException($"الأصل {asset.AssetNumber} ليس في عهدة");
-                        await CloseCustodyAsync(asset.Id, doc, today, ct);
+                        await CloseCustodyAsync(asset, item, doc, today, ct);
                         var condition = line.Condition ?? AssetCondition.Good;
                         asset.Condition = condition;
                         asset.WarehouseId = wh;
@@ -290,7 +309,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                     {
                         if (asset is null) throw new DomainException("الإتلاف لأصل محدد بالباركود");
                         if (asset.Status == AssetStatus.Disposed) throw new DomainException($"الأصل {asset.AssetNumber} مشطوب مسبقاً");
-                        if (asset.Status == AssetStatus.InCustody) await CloseCustodyAsync(asset.Id, doc, today, ct);
+                        if (asset.Status == AssetStatus.InCustody) await CloseCustodyAsync(asset, item, doc, today, ct);
                         if (asset.WarehouseId is { } w)
                         {
                             Move(item.Id, w, -1, doc, today, asset.Id);
@@ -316,7 +335,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                         if (line.Quantity < 0)
                         {
                             // Missing after an approved count: out of stock / custody, kept as Missing until a write-off decision.
-                            if (asset.Status == AssetStatus.InCustody) await CloseCustodyAsync(asset.Id, doc, today, ct);
+                            if (asset.Status == AssetStatus.InCustody) await CloseCustodyAsync(asset, item, doc, today, ct);
                             if (asset.WarehouseId is { } w) { Move(item.Id, w, -1, doc, today, asset.Id); touchedWarehouses.Add(w); }
                             asset.WarehouseId = null;
                             asset.Status = AssetStatus.Missing;
@@ -417,10 +436,17 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
         });
     }
 
-    private async Task CloseCustodyAsync(long assetId, SupplyDocument doc, DateOnly today, CancellationToken ct)
+    /// <summary>Ends the piece's custody and tells the employee who held it.</summary>
+    private async Task CloseCustodyAsync(Asset asset, Item item, SupplyDocument doc, DateOnly today, CancellationToken ct)
     {
-        var open = await db.Custodies.Where(c => c.AssetId == assetId && c.ToDate == null).ToListAsync(ct);
-        foreach (var c in open) { c.ToDate = today; c.ClosedByDocumentId = doc.Id; }
+        var open = await db.Custodies.Where(c => c.AssetId == asset.Id && c.ToDate == null).ToListAsync(ct);
+        foreach (var c in open)
+        {
+            c.ToDate = today;
+            c.ClosedByDocumentId = doc.Id;
+            await SupplyCommon.NotifyEmployeeAsync(db, c.EmployeeId, "خرج أصل من عهدتك",
+                $"{item.Name} {asset.AssetNumber} — {SupplyCommon.TypeName(doc.Type)} {doc.Number}", SupplyCommon.CustodyNotice, asset.Id, ct);
+        }
     }
 
     private void Move(long itemId, long warehouseId, decimal qty, SupplyDocument doc, DateOnly today, long? assetId = null, long? orgUnitId = null) =>
