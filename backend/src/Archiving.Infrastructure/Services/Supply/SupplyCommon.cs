@@ -48,6 +48,37 @@ internal static class SupplyCommon
         _ => type.ToString(),
     };
 
+    public static string StatusName(string status) => status switch
+    {
+        nameof(DocumentStatus.Draft) => "مسودة",
+        nameof(DocumentStatus.Submitted) => "بانتظار الاعتماد",
+        nameof(DocumentStatus.AwaitingReceipt) => "بانتظار تأكيد الاستلام",
+        nameof(DocumentStatus.Executed) => "منفذ",
+        nameof(DocumentStatus.Rejected) => "مرفوض",
+        nameof(DocumentStatus.Returned) => "معاد للتعديل",
+        nameof(DocumentStatus.Cancelled) => "ملغى",
+        _ => status,
+    };
+
+    public static string? ConditionName(string? condition) => condition switch
+    {
+        nameof(AssetCondition.Good) => "جيد",
+        nameof(AssetCondition.NeedsMaintenance) => "يحتاج صيانة",
+        nameof(AssetCondition.Damaged) => "تالف",
+        _ => condition,
+    };
+
+    public static string KindName(string kind) => kind switch
+    {
+        nameof(ItemKind.FixedAsset) => "أصل ثابت",
+        nameof(ItemKind.Consumable) => "مستهلك",
+        nameof(ItemKind.MaintenanceSupply) => "مستلزم صيانة",
+        _ => kind,
+    };
+
+    public static async Task<PrintStamp> StampAsync(AppDbContext db, ICurrentUser user, CancellationToken ct) =>
+        new(await db.Users.Where(u => u.Id == user.UserId).Select(u => u.FullName).FirstOrDefaultAsync(ct), HrCommon.ToLocal(DateTime.UtcNow));
+
     public static async Task<Dictionary<string, string>> SettingsAsync(AppDbContext db, CancellationToken ct) =>
         await db.SupplySettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value, ct);
 

@@ -1,9 +1,7 @@
 using System.Globalization;
 using Archiving.Application.Features.Core;
 using Archiving.Domain.Hr;
-using QuestPDF.Drawing.Exceptions;
 using QuestPDF.Fluent;
-using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 
 namespace Archiving.Infrastructure.Services.Hr;
@@ -28,35 +26,25 @@ internal sealed record LeaveForm(
 /// </summary>
 internal static class LeaveFormPdf
 {
-    private const string Font = "IBM Plex Sans Arabic";
     // As the Council's forms name it; to be confirmed against the authority's own structure.
     private const string Administration = "الإدارة العامة للشؤون الإدارية والمالية";
     private static readonly CultureInfo Arabic = CultureInfo.GetCultureInfo("ar");
 
-    public static byte[] Render(LeaveForm f)
-    {
-        QuestPDF.Settings.License = LicenseType.Community;
-        LetterheadRenderer.RegisterFonts();
-        return Document.Create(doc => doc.Page(page =>
+    public static byte[] Render(LeaveForm f) => OfficialPdf.Render(
+        c =>
         {
-            page.Size(PageSizes.A4);
-            page.MarginHorizontal(40);
-            page.MarginVertical(28);
-            page.ContentFromRightToLeft();
-            page.DefaultTextStyle(t => t.FontFamily(Font).FontSize(11).LineHeight(1.25f));
             switch (f.Kind)
             {
-                case LeaveKind.Departure: page.Content().Element(c => Departure(c, f)); break;
-                case LeaveKind.Leave: page.Content().Element(c => Leave(c, f)); break;
-                default: page.Content().Element(c => Plain(c, f)); break;
+                case LeaveKind.Departure: Departure(c, f); break;
+                case LeaveKind.Leave: Leave(c, f); break;
+                default: Plain(c, f); break;
             }
-            page.Footer().BorderTop(.75f).PaddingTop(3).Row(r =>
-            {
-                r.RelativeItem().Text(f.Kind == LeaveKind.Leave ? "نموذج رقم (4) ديوان الموظفين العام (إجازة داخلية)" : string.Empty).FontSize(8);
-                r.RelativeItem().AlignLeft().Text($"{Ltr(f.Number)} · {(f.PrintedBy is { } by ? $"طُبع بواسطة {by}" : "أصدره النظام")} · {Ltr(f.PrintedAt.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture))}").FontSize(8);
-            });
-        })).GeneratePdf();
-    }
+        },
+        foot => foot.Row(r =>
+        {
+            r.RelativeItem().Text(f.Kind == LeaveKind.Leave ? "نموذج رقم (4) ديوان الموظفين العام (إجازة داخلية)" : string.Empty).FontSize(8);
+            r.RelativeItem().AlignLeft().Text($"{Ltr(f.Number)} · {OfficialPdf.Stamp(new PrintStamp(f.PrintedBy, f.PrintedAt))}").FontSize(8);
+        }));
 
     // ---- form no. 4 ----
 
@@ -189,28 +177,7 @@ internal static class LeaveFormPdf
 
     // ---- pieces ----
 
-    private static void Header(IContainer c, LeaveForm f) => c.BorderBottom(1.5f).PaddingBottom(5).Row(r =>
-    {
-        r.RelativeItem().AlignMiddle().Column(x =>
-        {
-            x.Item().AlignCenter().Text("دولة فلسطين").Bold().FontSize(13);
-            x.Item().AlignCenter().Text(f.Institution).Bold().FontSize(12);
-        });
-        if (Logo(f.Logo) is { } logo) r.ConstantItem(70).Height(56).AlignCenter().Image(logo).FitArea();
-        r.RelativeItem().AlignMiddle().Column(x =>
-        {
-            x.Item().AlignCenter().Text("State of Palestine").Bold().FontSize(12);
-            if (f.InstitutionEn is not null) x.Item().AlignCenter().Text(f.InstitutionEn).Bold().FontSize(10);
-        });
-    });
-
-    /// <summary>A logo that is no picture the printer reads (an SVG, say) leaves the form without one.</summary>
-    private static Image? Logo(byte[]? bytes)
-    {
-        if (bytes is null) return null;
-        try { return Image.FromBinaryData(bytes); }
-        catch (Exception ex) when (ex is DocumentComposeException or DocumentDrawingException) { return null; }
-    }
+    private static void Header(IContainer c, LeaveForm f) => OfficialPdf.Header(c, new OfficialHead(f.Institution, f.InstitutionEn, f.Logo));
 
     private static void Heading(ColumnDescriptor col, string text) =>
         col.Item().PaddingTop(2).AlignCenter().Text(text).Bold().Underline().FontSize(12.5f);
@@ -239,12 +206,7 @@ internal static class LeaveFormPdf
         if (steps.Count > 0) col.Item().Text($"مسار الاعتماد الإلكتروني: {string.Join("، ", steps)}").FontSize(9);
     }
 
-    /// <summary>A label and its value on a ruled line; an empty value leaves the line to be filled in by hand.</summary>
-    private static void Field(IContainer c, string label, string? value) => c.Row(r =>
-    {
-        r.AutoItem().Text($"{label}:").SemiBold();
-        r.RelativeItem().PaddingRight(4).BorderBottom(.5f).BorderColor(Colors.Grey.Darken1).MinHeight(16).Text(value ?? string.Empty);
-    });
+    private static void Field(IContainer c, string label, string? value) => OfficialPdf.Field(c, label, value);
 
     /// <summary>The first decision is the direct manager's and the last the authority's, whatever lies between;
     /// while the request is still on its way there is no last one. A stage acted on again counts by its latest action.</summary>
@@ -266,7 +228,7 @@ internal static class LeaveFormPdf
     private static string? Signed(ApprovalStepDto? s) =>
         s is null ? null : $"{s.ActorName} {Day(DateOnly.FromDateTime(HrCommon.ToLocal(s.At)))}";
 
-    private static string Day(DateOnly d) => Ltr(d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture));
+    private static string Day(DateOnly d) => OfficialPdf.Day(d);
     private static string DayName(DateOnly d) => $"{Arabic.DateTimeFormat.GetDayName(d.DayOfWeek)} {Day(d)}";
     private static string? Time(TimeOnly? t) => t is { } v ? Ltr(v.ToString("HH:mm", CultureInfo.InvariantCulture)) : null;
     private static string Num(decimal n) => Ltr(n.ToString("0.##", CultureInfo.InvariantCulture));
@@ -276,6 +238,5 @@ internal static class LeaveFormPdf
         return $"{Num(f.Quantity)} {(f.Unit == LeaveUnit.Hours ? plural ? "ساعات" : "ساعة" : plural ? "أيام" : "يوم")}";
     }
 
-    /// <summary>A left-to-right run inside Arabic text: without the isolate, 15/12/2026 may print reordered.</summary>
-    private static string Ltr(string v) => $"\u2066{v}\u2069";
+    private static string Ltr(string v) => OfficialPdf.Ltr(v);
 }

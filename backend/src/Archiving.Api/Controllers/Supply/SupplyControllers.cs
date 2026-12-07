@@ -148,7 +148,16 @@ public sealed class SupplyStockController(ISupplyStockService stock) : Controlle
 
     [HttpGet("reports/stagnant")]
     [HasPermission("SupplyStock.View")]
-    public async Task<IActionResult> Stagnant(CancellationToken ct) => Ok(await stock.StagnantReportAsync(ct));
+    public async Task<IActionResult> Stagnant([FromQuery] int? days, CancellationToken ct) => Ok(await stock.StagnantReportAsync(days, ct));
+
+    /// <summary>A report as an official PDF or an Excel file.</summary>
+    [HttpGet("reports/{report}/file")]
+    [HasPermission("SupplyStock.View")]
+    public async Task<IActionResult> ReportFile(string report, [FromQuery] ReportFileQuery q, CancellationToken ct)
+    {
+        var r = await stock.ReportFileAsync(report, q, ct);
+        return r.Succeeded ? File(r.Value!.Content, r.Value.ContentType, r.Value.FileName) : BadRequest(new { error = r.Error });
+    }
 }
 
 [ApiController]
@@ -196,9 +205,14 @@ public sealed class SupplyDocumentsController(ISupplyDocumentService documents) 
     [HasPermission("SupplyDocuments.Edit")]
     public async Task<IActionResult> ConfirmReceipt(long id, CancellationToken ct) => this.From(await documents.ConfirmReceiptAsync(id, ct));
 
-    [HttpPost("{id:long}/printed")]
+    /// <summary>The document as an official PDF; the print is audited.</summary>
+    [HttpGet("{id:long}/file")]
     [HasPermission("SupplyDocuments.View")]
-    public async Task<IActionResult> Printed(long id, CancellationToken ct) => this.From(await documents.PrintedAsync(id, ct));
+    public async Task<IActionResult> PrintFile(long id, CancellationToken ct)
+    {
+        var r = await documents.PrintAsync(id, ct);
+        return r.Succeeded ? File(r.Value!.Content, r.Value.ContentType, r.Value.FileName) : BadRequest(new { error = r.Error });
+    }
 }
 
 [ApiController]

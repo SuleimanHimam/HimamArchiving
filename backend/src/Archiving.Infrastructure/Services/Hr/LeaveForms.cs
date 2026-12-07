@@ -33,7 +33,7 @@ public sealed class LeaveForms(AppDbContext db) : IRequestForm
     private static async Task<LeaveForm> FormAsync(AppDbContext db, LeaveRequest l, string? printedBy, CancellationToken ct)
     {
         var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct);
-        var inst = await db.Institutions.AsNoTracking().OrderBy(x => x.Id).Select(x => new { x.Name, x.NameEn, x.LogoBase64 }).FirstOrDefaultAsync(ct);
+        var head = await OfficialHead.LoadAsync(db, ct);
         var unit = await db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
         var substitute = l.SubstituteEmployeeId is { } sub ? await db.Employees.Where(x => x.Id == sub).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
         var request = l.ApprovalRequestId is { } rid
@@ -57,7 +57,7 @@ public sealed class LeaveForms(AppDbContext db) : IRequestForm
         var back = l.ToDate.AddDays(1);
         for (var i = 0; i < 60 && !WorkCalendar.IsWorkingDay(back, settings.Weekend, holidays); i++) back = back.AddDays(1);
 
-        return new LeaveForm(inst?.Name ?? string.Empty, inst?.NameEn, LetterheadRenderer.DecodeLogo(inst?.LogoBase64), l.LeaveType.Kind, l.LeaveType.Name,
+        return new LeaveForm(head.Name, head.NameEn, head.Logo, l.LeaveType.Kind, l.LeaveType.Name,
             l.Number ?? request?.Number ?? $"#{l.Id}", l.Status, e.EmployeeNumber, e.FullName, e.JobTitle, unit, l.LeaveType.Unit, l.FromDate, l.ToDate,
             l.FromTime, l.ToTime, l.Quantity, l.Reason, substitute,
             request is null ? null : DateOnly.FromDateTime(HrCommon.ToLocal(request.CreatedAt)), back, balance,

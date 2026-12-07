@@ -188,12 +188,41 @@ public sealed class SupplyDocumentService(
         return await GetAsync(d.Id, ct);
     }
 
-    public async Task<Result<bool>> PrintedAsync(long id, CancellationToken ct = default)
+    public async Task<Result<SupplyFile>> PrintAsync(long id, CancellationToken ct = default)
     {
-        var d = await (await ScopedAsync(ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (d is null) return Result<bool>.Fail(NotFound);
+        var d = await (await ScopedAsync(ct)).Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (d is null) return Result<SupplyFile>.Fail(NotFound);
+        var dto = (await ToDtosAsync(db, [d], ct))[0];
+        var steps = d.ApprovalRequestId is { } rid ? (await approvals.ProgressAsync(rid, ct))?.Steps ?? [] : [];
+        var pdf = SupplyDocumentPdf.Render(dto, d.Type, await OfficialHead.LoadAsync(db, ct), steps, await SignatoriesAsync(d, dto, ct),
+            await SupplyCommon.StampAsync(db, user, ct));
         await audit.WriteAsync("Printed", "SupplyDocument", d.Id, d.Number ?? d.Title, ct: ct);
-        return Result<bool>.Ok(true);
+        return Result<SupplyFile>.Ok(new SupplyFile(pdf, "application/pdf", $"{d.Number ?? $"draft-{d.Id}"}.pdf"));
+    }
+
+    /// <summary>Who signs each kind of document: whoever hands over and whoever receives; a count's adjustment, its committee.</summary>
+    private async Task<IReadOnlyList<(string Role, string? Name)>> SignatoriesAsync(SupplyDocument d, SupplyDocumentDto dto, CancellationToken ct)
+    {
+        async Task<string?> KeeperAsync(long? warehouse) => warehouse is not { } w ? null
+            : await (from h in db.Warehouses join e in db.Employees on h.KeeperEmployeeId equals e.Id where h.Id == w select e.FullName).FirstOrDefaultAsync(ct);
+        var keeper = await KeeperAsync(d.WarehouseId);
+        var holders = string.Join("، ", dto.Lines.Select(l => l.FromName).Where(n => n is not null).Distinct());
+        var from = holders.Length == 0 ? null : holders;
+        if (d.Type == DocumentType.ADJ && d.CountCycleId is { } cid)
+        {
+            var members = await (from m in db.CountCommitteeMembers join e in db.Employees on m.EmployeeId equals e.Id
+                                 where m.CountCycleId == cid orderby e.FullName select e.FullName).ToListAsync(ct);
+            return members.Select(m => ("عضو لجنة الجرد", (string?)m)).ToList();
+        }
+        return d.Type switch
+        {
+            DocumentType.ISS => [("أمين المستودع", keeper), ("المستلم", d.ReceivedByName ?? dto.RecipientName)],
+            DocumentType.TRF => [("المسلِّم", from), ("المستلم", dto.RecipientName)],
+            DocumentType.MOV => [("أمين المستودع المرسل", keeper), ("أمين المستودع المستلم", await KeeperAsync(d.TargetWarehouseId))],
+            DocumentType.RET => [("المُرجِع", from), ("أمين المستودع", keeper)],
+            DocumentType.RCV => [("المورد", dto.Supplier), ("أمين المستودع", keeper)],
+            _ => [("أمين المستودع", keeper)],
+        };
     }
 
     // ---- validation ----

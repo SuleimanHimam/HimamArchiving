@@ -223,7 +223,7 @@ public partial class SupplyTests
 
         var row = Assert.Single(await Stock(f.Db).ConsumptionReportAsync(today.AddDays(-9), today));
         Assert.Equal((Unit, 3m, 4m), (row.OrgUnitId, row.Quantity, row.PreviousQuantity));
-        var stagnant = await Stock(f.Db).StagnantReportAsync();
+        var stagnant = (await Stock(f.Db).StagnantReportAsync()).Items;
         Assert.Contains(stagnant, s => s.ItemId == f.Fuse.Id && s.Balance == 10);
         Assert.DoesNotContain(stagnant, s => s.ItemId == f.Paper.Id);
     }

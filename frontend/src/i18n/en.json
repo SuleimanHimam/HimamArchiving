@@ -1850,6 +1850,7 @@
       "back": "Back",
       "barcode": "Barcode",
       "notFound": "No asset with this barcode",
+      "excel": "Excel",
       "print": "Print",
       "remove": "Remove",
       "rows": "Rows",
@@ -2072,8 +2073,6 @@
       "addLines": "Add items",
       "scanOrAdd": "Scan pieces or add items by quantity",
       "duplicatePiece": "Another piece of this item",
-      "signKeeper": "Warehouse keeper signature",
-      "signRecipient": "Recipient signature",
       "confirm": {
         "submit": "Submit for approval? It gets a number and can no longer be edited.",
         "cancel": "Cancel the document?",
@@ -2265,7 +2264,9 @@
       "change": "Change",
       "orders": "Orders",
       "places": "Places (no asset)",
-      "lastMovement": "Last movement"
+      "lastMovement": "Last movement",
+      "stagnantDays": "No movement for (days)",
+      "stagnantHint": "Items on hand with no movement, in or out, for {{days}} days or more."
     },
     "set": {
       "title": "Supply settings",

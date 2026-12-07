@@ -82,10 +82,7 @@
 .sup-count-row input[type="number"] { inline-size: 7rem; font-size: 1rem; padding: .45rem .6rem; }
 
 .sup-lines input, .sup-lines select { inline-size: 100%; min-inline-size: 5rem; }
-.sup-print-only { display: none; }
 @media print {
-  .sup-print-only { display: block; }
-  .sup-print-sign { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 2rem; }
   .sup-no-print, nav, aside, header.app-header { display: none !important; }
 }
 

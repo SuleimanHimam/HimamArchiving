@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
-import { Printer } from 'lucide-react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { day } from '../../lib/hrHooks'
 import { todayHebron } from '../../lib/hrtUtils'
-import { supply, money, num } from '../../lib/supply'
+import { supply, money, num, type ReportName } from '../../lib/supply'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { PageHead } from '../hr/hrShared'
+import ReportActions from './ReportActions'
 import { KindPill } from './supplyShared'
 import { useItems, useWarehouses } from '../../lib/supplyHooks'
 
@@ -18,9 +18,7 @@ export default function SupplyReportsPage() {
   const { t, i18n } = useTranslation()
   return (
     <div>
-      <PageHead title={t('sup.rep.title')}>
-        <button className="btn btn-ghost" onClick={() => window.print()}><Printer size={15} aria-hidden /> {t('sup.common.print')}</button>
-      </PageHead>
+      <PageHead title={t('sup.rep.title')} />
       <Tabs defaultValue="balances" dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
         <TabsList>
           {['balances', 'card', 'consumption', 'maintenance', 'stagnant'].map((k) => <TabsTrigger key={k} value={k}>{t(`sup.rep.${k}`)}</TabsTrigger>)}
@@ -46,6 +44,7 @@ function Balances() {
         <LabeledSelect label={t('sup.req.warehouse')} value={wh} onChange={(e) => setWh(e.target.value ? Number(e.target.value) : '')}>
           <option value="">{t('hr.common.all')}</option>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </LabeledSelect>
+        <ReportActions report="balances" params={{ warehouseId: wh || undefined }} />
       </div>
       <Table head={[t('sup.req.warehouse'), t('sup.item.code'), t('sup.item.item'), t('sup.item.kind'), t('sup.item.balance')]}
         rows={(data ?? []).map((r) => [r.warehouseName, <span key="c" dir="ltr" className="mono">{r.itemCode}</span>, r.itemName, <KindPill key="k" kind={r.kind} />, `${num(r.balance)} ${r.unit}`])} />
@@ -70,6 +69,7 @@ function ItemCard() {
         </LabeledSelect>
         <LabeledInput label={t('sup.rep.from')} type="date" dir="ltr" value={p.from} onChange={(e) => setP({ ...p, from: e.target.value })} />
         <LabeledInput label={t('sup.rep.to')} type="date" dir="ltr" value={p.to} onChange={(e) => setP({ ...p, to: e.target.value })} />
+        <ReportActions report="item-card" disabled={!data} params={{ itemId: p.itemId, warehouseId: p.warehouseId || undefined, from: p.from, to: p.to }} />
       </div>
       {data && (
         <>
@@ -83,12 +83,13 @@ function ItemCard() {
   )
 }
 
-function Range({ v, set }: { v: { from: string; to: string }; set: (v: { from: string; to: string }) => void }) {
+function Range({ v, set, report }: { v: { from: string; to: string }; set: (v: { from: string; to: string }) => void; report: ReportName }) {
   const { t } = useTranslation()
   return (
     <div className="sup-toolbar">
       <LabeledInput label={t('sup.rep.from')} type="date" dir="ltr" value={v.from} onChange={(e) => set({ ...v, from: e.target.value })} />
       <LabeledInput label={t('sup.rep.to')} type="date" dir="ltr" value={v.to} onChange={(e) => set({ ...v, to: e.target.value })} />
+      <ReportActions report={report} params={v} />
     </div>
   )
 }
@@ -99,7 +100,7 @@ function Consumption() {
   const { data } = useQuery({ queryKey: ['supply', 'rep', 'cons', r], queryFn: () => supply.consumption(r.from, r.to) })
   return (
     <section className="doc-card">
-      <Range v={r} set={setR} />
+      <Range v={r} set={setR} report="consumption" />
       <Table head={[t('sup.req.unit'), t('sup.item.item'), t('sup.rep.period'), t('sup.rep.previous'), t('sup.rep.change')]}
         rows={(data ?? []).map((x) => [x.orgUnitName, x.itemName, `${num(x.quantity)} ${x.unit}`, num(x.previousQuantity),
           x.previousQuantity ? `${Math.round(((x.quantity - x.previousQuantity) / x.previousQuantity) * 100)}%` : '—'])} />
@@ -113,7 +114,7 @@ function Maintenance() {
   const { data } = useQuery({ queryKey: ['supply', 'rep', 'wo', r], queryFn: () => supply.maintenanceReport(r.from, r.to) })
   return (
     <section className="doc-card">
-      <Range v={r} set={setR} />
+      <Range v={r} set={setR} report="maintenance" />
       <Table head={[t('sup.asset.number'), t('sup.item.item'), t('sup.rep.orders'), t('sup.wo.cost')]}
         rows={(data ?? []).map((x) => [x.assetNumber ?? t('sup.rep.places'), x.itemName ?? '—', x.orders, money(x.cost)])} />
     </section>
@@ -122,11 +123,19 @@ function Maintenance() {
 
 function Stagnant() {
   const { t } = useTranslation()
-  const { data } = useQuery({ queryKey: ['supply', 'rep', 'stagnant'], queryFn: supply.stagnant })
+  // Until it is changed here, the number of days is the one in the supply settings.
+  const [days, setDays] = useState<number | null>(null)
+  const { data } = useQuery({ queryKey: ['supply', 'rep', 'stagnant', days], queryFn: () => supply.stagnant(days ?? undefined), placeholderData: keepPreviousData })
   return (
     <section className="doc-card">
+      <div className="sup-toolbar">
+        <LabeledInput label={t('sup.rep.stagnantDays')} type="number" min={1} max={3650} dir="ltr" value={days ?? data?.days ?? ''}
+          onChange={(e) => setDays(Number(e.target.value) > 0 ? Number(e.target.value) : null)} />
+        <ReportActions report="stagnant" params={{ days: days ?? undefined }} />
+      </div>
+      <p className="muted">{t('sup.rep.stagnantHint', { days: data?.days ?? '' })}</p>
       <Table head={[t('sup.item.item'), t('sup.item.balance'), t('sup.rep.lastMovement')]}
-        rows={(data ?? []).map((x) => [x.itemName, `${num(x.balance)} ${x.unit}`, day(x.lastMovement)])} />
+        rows={(data?.items ?? []).map((x) => [x.itemName, `${num(x.balance)} ${x.unit}`, day(x.lastMovement)])} />
     </section>
   )
 }
