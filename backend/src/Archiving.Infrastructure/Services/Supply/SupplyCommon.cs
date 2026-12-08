@@ -156,6 +156,12 @@ internal static class SupplyCommon
         return ids.Count == 0 ? [] : await db.ApprovalRequests.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.RequesterUserId, ct);
     }
 
+    public const string StillHeld = "في عهدة. أرجعه إلى المستودع أولاً";
+
+    /// <summary>Someone answers for the piece, at work with it or while it is being repaired.</summary>
+    public static Task<bool> IsHeldAsync(AppDbContext db, long assetId, CancellationToken ct) =>
+        db.Custodies.AnyAsync(c => c.AssetId == assetId && c.ToDate == null, ct);
+
     /// <summary>Entity type of a notice about a piece entering or leaving the reader's custody.</summary>
     public const string CustodyNotice = "Custody";
 
@@ -347,7 +353,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                     {
                         if (asset is null) throw new DomainException("الإتلاف لأصل محدد بالباركود");
                         if (asset.Status == AssetStatus.Disposed) throw new DomainException($"الأصل {asset.AssetNumber} مشطوب مسبقاً");
-                        if (asset.Status == AssetStatus.InCustody) await CloseCustodyAsync(asset, item, doc, today, ct);
+                        if (await SupplyCommon.IsHeldAsync(db, asset.Id, ct)) throw new DomainException($"الأصل {asset.AssetNumber} {SupplyCommon.StillHeld}");
                         if (asset.WarehouseId is { } w)
                         {
                             Move(item.Id, w, -1, doc, today, asset.Id);

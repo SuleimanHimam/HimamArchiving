@@ -158,7 +158,7 @@ public sealed class WorkflowMailRouter(
             .Append("<p>المرحلة الحالية: <strong>").Append(Escape(task.Stage.Name)).Append("</strong>")
             .Append(totalSteps > 0 ? $" (خطوة {stepNo} من {totalSteps})" : string.Empty)
             .Append("</p>")
-            .Append("<p>الموعد الأقصى للرد: ").Append(task.DueAt.ToString("yyyy-MM-dd HH:mm")).Append(" (UTC)</p>")
+            .Append("<p>الموعد الأقصى للرد: ").Append(Hr.HrCommon.ToLocal(task.DueAt).ToString("yyyy-MM-dd HH:mm")).Append("</p>")
             .Append("<p>يرجى اتخاذ الإجراء المطلوب من داخل المراسلة.</p>")
             .ToString();
 

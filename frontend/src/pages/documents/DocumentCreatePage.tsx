@@ -5,6 +5,7 @@ import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { CloudUpload, FolderOpen, Plus, ScanLine, X } from 'lucide-react'
+import { todayHebron } from '../../lib/hrtUtils'
 import { documents, formatBytes, type DocumentTypeDto, type OrgUnitDto } from '../../lib/documents'
 import { auth } from '../../lib/auth'
 import LocationPicker from '../../components/LocationPicker'
@@ -14,8 +15,6 @@ import { scannerSettings } from '../../lib/scannerSettings'
 import { type Confidentiality } from '../../lib/shared'
 import { useToast } from '../../components/toast'
 import '../../styles/forms.css'
-
-const today = new Date().toISOString().slice(0, 10)
 
 /** A staged file pending upload, with an animated progress percent (0→100). */
 interface StagedFile {
@@ -39,7 +38,7 @@ export default function DocumentCreatePage() {
   const [types, setTypes] = useState<DocumentTypeDto[]>([])
   const [form, setForm] = useState({
     title: '', description: '', documentTypeId: '', owningOrgUnitId: '',
-    confidentiality: 1 as Confidentiality, keywords: '', documentDate: today,
+    confidentiality: 1 as Confidentiality, keywords: '', documentDate: todayHebron(),
   })
   const [boxId, setBoxId] = useState<number | null>(null)
   /* Filing a paper original on a shelf is the archive department's job. Everyone else registers the

@@ -123,6 +123,8 @@ export interface WorkflowStageDto {
   minimumApprovals: number | null
   /** Palette key the administrator painted the stage with; null = the default tile. */
   color: string | null
+  /** The personnel unit's check: printed in its own section of the paper form. */
+  isHrAudit: boolean
 }
 
 export interface WorkflowDefinitionDto {
@@ -211,6 +213,7 @@ export interface CreateStageRequest {
   returnResume?: number
   minimumApprovals?: number | null
   color?: string | null
+  isHrAudit?: boolean
 }
 
 export interface CreateDefinitionRequest {

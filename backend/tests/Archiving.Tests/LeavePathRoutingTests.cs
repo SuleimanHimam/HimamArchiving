@@ -41,7 +41,7 @@ public sealed class LeavePathRoutingTests
 
     private sealed record Rig(AppDbContext Db, MutableCurrentUser Me, WorkflowService Engine, long InstanceId);
 
-    private static async Task<Rig> StartAsync(long requester, bool directorVacant = false)
+    private static async Task<Rig> StartAsync(long requester, bool directorVacant = false, WorkflowStage? second = null)
     {
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         db.Institutions.Add(new Institution { Id = 1, Name = "مؤسسة الاختبار" });
@@ -71,6 +71,12 @@ public sealed class LeavePathRoutingTests
                 new WorkflowStage { Name = "المدير العام", Order = 2, IsFinal = true, AssignmentType = DynamicAssignmentType.GeneralDirector, AllowedActions = decide },
             },
         };
+        if (second is not null)
+        {
+            def.Stages.Remove(def.Stages.Last());
+            (second.Name, second.Order, second.IsFinal, second.AllowedActions) = ("المسؤول الأعلى", 2, true, decide);
+            def.Stages.Add(second);
+        }
         db.WorkflowDefinitions.Add(def);
         var request = new ApprovalRequest { Number = "REQ-T", RequestType = "test.leave", SourceModule = "HR", SourceId = 1, Title = "إجازة", RequesterUserId = requester };
         db.ApprovalRequests.Add(request);
@@ -124,6 +130,29 @@ public sealed class LeavePathRoutingTests
         Assert.Equal(2, tasks.Count);
         Assert.All(tasks, t => Assert.Equal((GeneralDirector, WorkflowActionType.Approve), (t.CompletedByUserId!.Value, t.ActionTaken)));
         Assert.Contains("تلقائياً", tasks[1].Note);
+    }
+
+    // QA 72: the authority's path names the second stage "المسؤول الأعلى", not the general director.
+    [Theory]
+    [InlineData(DynamicAssignmentType.OrgHierarchy)]
+    [InlineData(DynamicAssignmentType.Static)]
+    public async Task Two_stages_in_a_row_on_one_person_take_one_approval_however_they_were_chosen(DynamicAssignmentType how)
+    {
+        WorkflowStage Second() => how == DynamicAssignmentType.Static
+            ? new WorkflowStage { AssignmentType = how, AssigneeType = StageAssigneeType.Position, AssigneePositionId = 101 }
+            : new WorkflowStage { AssignmentType = how, AssignmentExpression = "{\"levels\":1}" };
+
+        var same = await StartAsync(DepartmentHead, second: Second());
+        await ApproveAsAsync(same, GeneralDirector);
+        Assert.Equal(WorkflowStatus.Completed, await StatusAsync(same));
+        var tasks = await same.Db.WorkflowTasks.Where(t => t.WorkflowInstanceId == same.InstanceId).OrderBy(t => t.Id).ToListAsync();
+        Assert.Contains("تلقائياً", tasks[1].Note);
+
+        // Two different people still both decide.
+        var two = await StartAsync(Clerk, second: Second());
+        await ApproveAsAsync(two, SectionHead);
+        await ApproveAsAsync(two, how == DynamicAssignmentType.Static ? GeneralDirector : DepartmentHead);
+        Assert.Equal(WorkflowStatus.Completed, await StatusAsync(two));
     }
 
     [Fact]

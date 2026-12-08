@@ -64,6 +64,7 @@ internal static class LeaveFormPdf
         Pair(col, ("", null), ("توقيع الموظف", null), leadBlank: true);
 
         Heading(col, "لاستعمال وحدة شؤون الموظفين");
+        var audit = Signed(HrAudit(f.Steps));
         if (f.Balance is { } b)
         {
             col.Item().Row(r =>
@@ -73,9 +74,9 @@ internal static class LeaveFormPdf
                 r.RelativeItem().Element(x => Field(x, "استنفد منها", Num(b.Used)));
                 r.RelativeItem().Element(x => Field(x, "الرصيد المتبقي", Num(b.Remaining)));
             });
-            Pair(col, ($"الرصيد السابق {Ltr((b.Year - 1).ToString(CultureInfo.InvariantCulture))}", Num(b.Previous)), ("التوقيع", null));
+            Pair(col, ($"الرصيد السابق {Ltr((b.Year - 1).ToString(CultureInfo.InvariantCulture))}", Num(b.Previous)), ("التوقيع", audit));
         }
-        else Pair(col, ("الرصيد", "لا تُخصم هذه الإجازة من الرصيد"), ("التوقيع", null));
+        else Pair(col, ("الرصيد", "لا تُخصم هذه الإجازة من الرصيد"), ("التوقيع", audit));
 
         var (direct, final) = Decisions(f.Status, f.Steps);
         col.Item().PaddingTop(2).LineHorizontal(1.25f);
@@ -212,11 +213,16 @@ internal static class LeaveFormPdf
     /// while the request is still on its way there is no last one. A stage acted on again counts by its latest action.</summary>
     internal static (ApprovalStepDto? Direct, ApprovalStepDto? Final) Decisions(LeaveRequestStatus status, IReadOnlyList<ApprovalStepDto> steps)
     {
-        var decided = steps.GroupBy(s => s.StageName).Select(g => g.OrderBy(s => s.At).Last())
-            .Where(s => s.Action is "Approved" or "Rejected").OrderBy(s => s.At).ToList();
+        var decided = Latest(steps).Where(s => !s.IsHrAudit).OrderBy(s => s.At).ToList();
         var over = status is LeaveRequestStatus.Approved or LeaveRequestStatus.Rejected;
         return (decided.FirstOrDefault(), over && decided.Count > 1 ? decided[^1] : null);
     }
+
+    /// <summary>The personnel unit's check, when the path has one; without it the section is signed by hand.</summary>
+    internal static ApprovalStepDto? HrAudit(IReadOnlyList<ApprovalStepDto> steps) => Latest(steps).FirstOrDefault(s => s.IsHrAudit);
+
+    private static IEnumerable<ApprovalStepDto> Latest(IReadOnlyList<ApprovalStepDto> steps) =>
+        steps.GroupBy(s => s.StageName).Select(g => g.OrderBy(s => s.At).Last()).Where(s => s.Action is "Approved" or "Rejected");
 
     private static string? Verdict(ApprovalStepDto? s) => s?.Action switch
     {
@@ -226,7 +232,7 @@ internal static class LeaveFormPdf
     };
 
     private static string? Signed(ApprovalStepDto? s) =>
-        s is null ? null : $"{s.ActorName} {Day(DateOnly.FromDateTime(HrCommon.ToLocal(s.At)))}";
+        s is null ? null : $"{s.ActorName}{(s.InPlaceOf is { } absent ? $" (بدلاً من {absent}، إجازة)" : string.Empty)} {Day(DateOnly.FromDateTime(HrCommon.ToLocal(s.At)))}";
 
     private static string Day(DateOnly d) => OfficialPdf.Day(d);
     private static string DayName(DateOnly d) => $"{Arabic.DateTimeFormat.GetDayName(d.DayOfWeek)} {Day(d)}";

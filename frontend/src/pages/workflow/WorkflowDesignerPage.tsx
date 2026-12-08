@@ -108,6 +108,7 @@ function toDraft(s: WorkflowStageDto): StageDraft {
     returnResume: enumOf(RETURN_RESUME, s.returnResume, RETURN_RESUME.ResumeAtSameStage),
     minimumApprovals: s.minimumApprovals,
     color: s.color,
+    isHrAudit: s.isHrAudit,
   }
 }
 
@@ -747,6 +748,13 @@ export default function WorkflowDesignerPage() {
                     onChange={(e) => patch(current.key, { isFinal: e.target.checked })} />
                   مرحلة نهائية (ينتهي المسار عندها)
                 </label>
+                {isApproval && (
+                  <label className="wfd__check" title={t('wfd.hrAuditHint')}>
+                    <input type="checkbox" checked={current.isHrAudit ?? false}
+                      onChange={(e) => patch(current.key, { isHrAudit: e.target.checked })} />
+                    {t('wfd.hrAudit')}
+                  </label>
+                )}
               </fieldset>
             </section>
             </fieldset>

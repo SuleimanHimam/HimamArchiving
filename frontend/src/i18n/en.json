@@ -1242,7 +1242,8 @@
       "salaryLater": "Basic salary and allowances are managed in payroll",
       "laterPhase": "Built in a later phase",
       "noProfile": "No data entered yet",
-      "seat": "Seat"
+      "seat": "Seat",
+      "seconded": "{{site}} (seconded until {{until}}) · home: {{home}}"
     },
     "actionStatus": {
       "Draft": "Draft",
@@ -1279,8 +1280,6 @@
       "submitted": "Submitted for approval",
       "cancelled": "Action cancelled",
       "decisionNote": "Approver note",
-      "before": "Before",
-      "after": "After",
       "pickEmployee": "Select employee",
       "pickType": "Select action type",
       "newUnit": "New unit",
@@ -1300,7 +1299,23 @@
       "cancelReason": "Reason",
       "cancelReasonRequired": "A reason is required",
       "seatTaken": "{{title}} (taken: {{name}})",
-      "listsFailed": "The lists could not be loaded from the server. Try again before saving."
+      "listsFailed": "The lists could not be loaded from the server. Try again before saving.",
+      "changed": "{{from}} → {{to}}",
+      "fields": {
+        "employeeNumber": "Employee number",
+        "fullName": "Name",
+        "category": "Category",
+        "orgUnit": "Unit",
+        "position": "Seat",
+        "jobTitle": "Job title",
+        "site": "Workplace",
+        "toDate": "Until",
+        "grade": "Grade",
+        "appointmentType": "Appointment type",
+        "status": "Status",
+        "clearanceNumber": "Clearance number",
+        "notes": "Notes"
+      }
     },
     "clearance": {
       "title": "Clearances",
@@ -1387,7 +1402,8 @@
       "targetWarehouse": "Receiving warehouse",
       "recipient": "Recipient",
       "supplier": "Supplier",
-      "notes": "Notes"
+      "notes": "Notes",
+      "site": "Workplace"
     },
     "columns": {
       "item": "Item",
@@ -1531,7 +1547,9 @@
       "firstReturn": "The first stage cannot return to a previous stage on reject.",
       "duplicateName": "Another route already has this name."
     },
-    "viewOnly": "View only: approval paths are edited by the System Administrator."
+    "viewOnly": "View only: approval paths are edited by the System Administrator.",
+    "hrAudit": "Personnel unit check",
+    "hrAuditHint": "Prints the checker's name and date in the personnel unit's section of the form"
   },
   "workflowApproval": {
     "triggerField": "Starts when",
@@ -1623,7 +1641,8 @@
       "entitled": "Entitled",
       "taken": "Taken",
       "pending": "Pending",
-      "noBalances": "No balance-tracked leave types for this category"
+      "noBalances": "No balance-tracked leave types for this category",
+      "adjusted": "Adjustments"
     },
     "self": {
       "title": "Self-service",
@@ -1731,7 +1750,8 @@
       "night": "Night (allowance)",
       "addType": "Add shift",
       "coverageHint": "The coverage row turns red below the minimum. Minimums come from the Authority; 0 = none.",
-      "minCount": "Minimum"
+      "minCount": "Minimum",
+      "away": "At another site that day (secondment)"
     },
     "stage": {
       "Open": "Open",
@@ -1862,7 +1882,6 @@
     "cal": {
       "tab": "Week & holidays",
       "hint": "Weekend days, the default hours for staff without a roster, and the leave type absences are deducted from.",
-      "weekend": "Weekend days",
       "defaultShift": "Default hours",
       "absenceType": "Leave type for absences",
       "leaveInMail": "Show leave requests in Correspondence",
@@ -1879,7 +1898,9 @@
         "Off": "Interim setting until the Authority sets the rule. The request stays with the approver until the stage deadline escalates it."
       },
       "none": "Not set",
-      "holidays": "Public holidays"
+      "holidays": "Public holidays",
+      "weekendOf": "Weekly days off: {{category}}",
+      "weekendHint": "Interim, until the authority sets the rule. Whoever is on a published shift roster is counted by the roster, not by these days."
     },
     "week": {
       "Sunday": "Sunday",
@@ -2110,7 +2131,8 @@
       "suggestReplacement": "Cost passed the replacement threshold: replacement suggested",
       "documents": "Documents",
       "dispose": "Write off",
-      "printLabel": "Print label"
+      "printLabel": "Print label",
+      "noValue": "Not set"
     },
     "doc": {
       "title": "Documents",
@@ -2161,7 +2183,12 @@
       "barcodeAuto": "Generated if left empty",
       "fromEmployee": "From an employee's custody",
       "fromUnit": "or from a unit's custody",
-      "addAll": "Add all"
+      "addAll": "Add all",
+      "noValueReason": "Why it has no value (e.g. a gift)",
+      "refuseReturn": "Not received",
+      "refuseReason": "Reason (required)",
+      "refuseReasonRequired": "A reason is required",
+      "refused": "Return refused; the pieces stay in their holder's custody"
     },
     "req": {
       "title": "Issue requests",
@@ -2223,7 +2250,9 @@
         "close": "Request closed with what was issued",
         "suspend": "Suspended; shortage alert sent"
       },
-      "issuedBy": "Issue documents"
+      "issuedBy": "Issue documents",
+      "justifyAsset": "Required: the request includes a fixed asset",
+      "overStock": "More than in stock. It can be requested; only what is in stock is issued"
     },
     "custody": {
       "title": "Custody",
@@ -2233,7 +2262,12 @@
       "print": "Print custody sheet",
       "summary": "{{count}} assets — value {{value}}",
       "consumption": "Consumption this month: {{qty}}",
-      "none": "No custody"
+      "none": "No custody",
+      "return": "Return",
+      "send": "Send to the keeper",
+      "returned": "Return {{number}} recorded; waiting for the keeper",
+      "returnPending": "Returned in {{number}}, waiting for the keeper",
+      "returnHint": "The piece stays in your custody until the keeper confirms receiving it."
     },
     "count": {
       "title": "Stock count",
@@ -2384,7 +2418,9 @@
       "countOverdueDays": "Asset not counted for (days)",
       "quotasHelp": "A monthly consumable quota per department: one automatic request a month needing approval only.",
       "monthlyQty": "Monthly quantity",
-      "confirmRemoveQuota": "Remove the quota?"
+      "confirmRemoveQuota": "Remove the quota?",
+      "quotaPath": "Monthly quota",
+      "sameAsRequests": "— the issue requests path —"
     }
   },
   "hrProgress": {
@@ -2400,7 +2436,8 @@
       "ChangesRequested": "returned for changes",
       "Returned": "returned to the previous step",
       "Withdrawn": "withdrew the request"
-    }
+    },
+    "inPlaceOf": "(in place of {{name}}, on leave)"
   },
   "wfc": {
     "quorum": "Committee · {{count}} of {{size}}",

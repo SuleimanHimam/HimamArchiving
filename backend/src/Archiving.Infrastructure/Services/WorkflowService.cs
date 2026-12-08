@@ -207,6 +207,7 @@ public sealed class WorkflowService(
                 ReturnResume = s.ReturnResume,
                 MinimumApprovals = s.Type == StageType.Parallel ? s.MinimumApprovals : null,
                 Color = NormalizeColor(s.Color),
+                IsHrAudit = s.IsHrAudit,
             });
         }
     }
@@ -491,11 +492,14 @@ public sealed class WorkflowService(
         // timeline reads «أُرسلت إلى —».
         var userIds = tasks.Select(t => t.CompletedByUserId)
             .Concat(tasks.Select(t => t.AssignedToUserId))
+            .Concat(tasks.Select(t => t.StandInForUserId))
             .Concat([instance.InitiatedByUserId])
             .Where(u => u is not null).Select(u => u!.Value).Distinct().ToList();
         var names = await db.Users.Where(u => userIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         string? NameOf(long? id) => id is { } v && names.TryGetValue(v, out var n) ? n : null;
+        string? ActingName(long? id, WorkflowTask t) => id == t.AssignedToUserId && NameOf(t.StandInForUserId) is { } absent
+            ? $"{NameOf(id)} (بدلاً من {absent}، إجازة)" : NameOf(id);
 
         var entries = new List<WorkflowTimelineEntry>
         {
@@ -506,7 +510,7 @@ public sealed class WorkflowService(
         foreach (var t in tasks)
         {
             entries.Add(new WorkflowTimelineEntry(t.CreatedAt, "Sent", t.Stage.Name,
-                NameOf(t.AssignedToUserId), null, t.InternalMailId));
+                ActingName(t.AssignedToUserId, t), null, t.InternalMailId));
 
             if (t.CompletedAt is not { } done) continue;
             var kind = t.ActionTaken switch
@@ -518,7 +522,7 @@ public sealed class WorkflowService(
                 _ => t.ActionTaken.ToString(),
             };
             entries.Add(new WorkflowTimelineEntry(done, kind, t.Stage.Name,
-                NameOf(t.CompletedByUserId), t.Note, t.InternalMailId));
+                ActingName(t.CompletedByUserId, t), t.Note, t.InternalMailId));
         }
 
         if (instance.CompletedAt is { } end)
@@ -786,6 +790,10 @@ public sealed class WorkflowService(
         if (approvalOutcomes is not null && instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType)
             await approvalOutcomes.HandleAsync(instance.EntityId, instance.Status, r.Note, ct);
 
+        if (IsApprovalRequest(instance) && instance.Status == WorkflowStatus.Running
+            && r.Action is WorkflowActionType.Approve or WorkflowActionType.Forward)
+            await NotifyProgressAsync(instance, task, ct);
+
         await db.SaveChangesAsync(ct);
 
         // Correspondence is generated only now, against committed state: the next approver's message
@@ -1034,6 +1042,7 @@ public sealed class WorkflowService(
 
     private async Task OpenTaskCoreAsync(WorkflowInstance instance, WorkflowStage stage, long? positionId, long? userId, CancellationToken ct)
     {
+        var asked = userId;
         (positionId, userId) = await CoverForAbsentAsync(instance, positionId, userId, ct);
         var due = DateTime.UtcNow.AddHours(stage.ResponseHours);
         var task = new WorkflowTask
@@ -1042,6 +1051,7 @@ public sealed class WorkflowService(
             StageId = stage.Id,
             AssignedToPositionId = positionId,
             AssignedToUserId = userId,
+            StandInForUserId = asked != userId ? asked : null,
             Status = WorkflowTaskStatus.Pending,
             DueAt = due,
         };
@@ -1054,6 +1064,28 @@ public sealed class WorkflowService(
 
         // The requester sitting on his own request's path cannot act on it, so is not told to.
         if (userId is { } uid && uid != RequesterOf(instance)) await NotifyAssigneeAsync(instance, stage, uid, ct);
+    }
+
+    /// <summary>Tells the requester that a stage approved and where the request went. A vote that moved nothing on (one
+    /// member of a committee) says nothing.</summary>
+    private async Task NotifyProgressAsync(WorkflowInstance instance, WorkflowTask done, CancellationToken ct)
+    {
+        if (_pendingTaskObjects.Count == 0 || instance.InitiatedByUserId is not { } requester || requester == currentUser.UserId) return;
+        var request = await db.ApprovalRequests.Where(a => a.Id == instance.EntityId)
+            .Select(a => new { a.Number, a.Title, a.RequestType, a.SourceId }).FirstOrDefaultAsync(ct);
+        if (request is null) return;
+        var ids = _pendingTaskObjects.Select(t => t.StageId).ToList();
+        var next = await db.WorkflowStages.Where(s => ids.Contains(s.Id)).OrderBy(s => s.Order).Select(s => s.Name).ToListAsync(ct);
+        db.Notifications.Add(new Notification
+        {
+            RecipientUserId = requester,
+            Title = $"وافق «{done.Stage.Name}» على طلبك {request.Number}",
+            Body = $"{request.Title}. بانتظار: {string.Join("، ", next)}.",
+            Type = NotificationType.Info,
+            Channels = NotificationChannel.InApp,
+            EntityType = Core.ApprovalOutcomeHandler.ProgressEntityPrefix + request.RequestType,
+            EntityId = request.SourceId,
+        });
     }
 
     private async Task NotifyAssigneeAsync(WorkflowInstance instance, WorkflowStage stage, long userId, CancellationToken ct)
@@ -1235,24 +1267,27 @@ public sealed class WorkflowService(
     }
 
     /// <summary>
-    /// A general-director stage that lands on the person who just approved the step before (a department
-    /// reporting straight to its general director) is not asked twice: it is recorded as approved by them
-    /// and the run moves on. Returns that recorded task, or null when the stage opens normally.
+    /// A stage of an approval request that lands on the person who just approved the step before, however the two were
+    /// chosen (a department reporting straight to its general director, a manager standing in for an absent one), is not
+    /// asked twice: it is recorded as approved by them and the run moves on (QA 72). Elsewhere only a general-director
+    /// stage is. Returns that recorded task, or null when the stage opens normally.
     /// </summary>
     private async Task<WorkflowTask?> ApprovedAgainBySameAsync(
         WorkflowInstance instance, WorkflowStage next, WorkflowTask completedTask, CancellationToken ct)
     {
-        if (next.ParallelGroupId is not null || next.AssignmentType != DynamicAssignmentType.GeneralDirector
-            || completedTask.CompletedByUserId is not { } approver)
+        if (next.ParallelGroupId is not null || completedTask.CompletedByUserId is not { } approver
+            || (!IsApprovalRequest(instance) && next.AssignmentType != DynamicAssignmentType.GeneralDirector))
             return null;
-        var (positionId, userId) = await ResolveDynamicAssigneeAsync(instance, next, ct);
+        var (positionId, userId) = await ResolveStageAsync(instance, next, ct);
+        var asked = userId;
+        if (userId != approver) (positionId, userId) = await CoverForAbsentAsync(instance, positionId, userId, ct);
         if (userId != approver) return null;
 
         var now = DateTime.UtcNow;
         var task = new WorkflowTask
         {
             WorkflowInstanceId = instance.Id, StageId = next.Id, Stage = next,
-            AssignedToPositionId = positionId, AssignedToUserId = approver,
+            AssignedToPositionId = positionId, AssignedToUserId = approver, StandInForUserId = asked != approver ? asked : null,
             Status = WorkflowTaskStatus.Completed, ActionTaken = WorkflowActionType.Approve,
             Note = "(اعتُمدت تلقائياً — المعتمد نفسه في المرحلة السابقة)",
             DueAt = now, CompletedAt = now, CompletedByUserId = approver,
@@ -1523,7 +1558,7 @@ public sealed class WorkflowService(
             s.AllowedActions.ToString(), s.IsFinal,
             s.Type.ToString(), s.ConditionExpression, s.ParallelGroupId, s.RequiresAllParallelComplete,
             s.AssignmentType.ToString(), s.AssignmentExpression, s.RequiresCorrespondence,
-            s.RejectBehavior.ToString(), s.ReturnResume.ToString(), s.MinimumApprovals, s.Color)).ToList(),
+            s.RejectBehavior.ToString(), s.ReturnResume.ToString(), s.MinimumApprovals, s.Color, s.IsHrAudit)).ToList(),
         runCount);
 
     /// <summary>Keeps the column a palette key: anything longer, or with a character no key can

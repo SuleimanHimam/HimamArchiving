@@ -84,8 +84,15 @@ public sealed class IssueRequestService(
     {
         if (req.Status is not (IssueRequestStatus.Draft or IssueRequestStatus.Returned)) return "الطلب مقدّم مسبقاً أو مغلق";
         if (req.Lines.Count == 0) return "الطلب بلا أصناف";
+        if (req.Justification.Length == 0)
+        {
+            var ids = req.Lines.Select(l => l.ItemId).ToList();
+            if (await db.Items.AnyAsync(i => ids.Contains(i.Id) && i.Kind == ItemKind.FixedAsset, ct)) return "المبرر مطلوب لطلب أصل ثابت";
+        }
         var settings = await SupplyCommon.SettingsAsync(db, ct);
-        if (SupplyCommon.Long(settings, SupplySettingKeys.IssueRequestWorkflow) is not { } workflowId)
+        // A department's monthly quota may have a shorter path of its own.
+        if (((req.MonthlyQuotaRunId is null ? null : SupplyCommon.Long(settings, SupplySettingKeys.QuotaWorkflow))
+                ?? SupplyCommon.Long(settings, SupplySettingKeys.IssueRequestWorkflow)) is not { } workflowId)
             return "لم يُحدَّد مسار اعتماد طلبات الصرف. يحدده مدير اللوازم من إعدادات اللوازم";
         var name = await db.Employees.Where(e => e.Id == req.RequesterEmployeeId).Select(e => e.FullName).FirstAsync(ct);
         return await db.InTransactionAsync<string?>(async () =>
@@ -171,6 +178,8 @@ public sealed class IssueRequestService(
         if (!CoreGuards.IsCurrent(req.RowVersion, f.RowVersion)) return Result<IssueRequestDto>.Fail(CoreGuards.Stale);
         if (!(await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Contains(req.WarehouseId))
             return Result<IssueRequestDto>.Fail("التجهيز لأمين المستودع المختص");
+
+        if (CoreGuards.CleanOrNull(f.ReceivedByName) is null) return Result<IssueRequestDto>.Fail(SupplyDocumentService.ReceiverRequired);
 
         var items = await db.Items.AsNoTracking().Where(i => req.Lines.Select(l => l.ItemId).Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
         var pickedIds = f.Lines.SelectMany(l => l.AssetIds ?? []).ToList();

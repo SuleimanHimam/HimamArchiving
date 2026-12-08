@@ -93,13 +93,16 @@ public interface IApprovalService
 }
 
 /// <summary>One decision on a request's path, in order. Action: Approved | Rejected | ChangesRequested | Returned.</summary>
-public sealed record ApprovalStepDto(string StageName, string? ActorName, string Action, DateTime At, string? Note);
+/// <param name="InPlaceOf">Who the actor stood in for, being on leave.</param>
+/// <param name="IsHrAudit">The personnel unit's check rather than a manager's decision.</param>
+public sealed record ApprovalStepDto(string StageName, string? ActorName, string Action, DateTime At, string? Note,
+    string? InPlaceOf = null, bool IsHrAudit = false);
 
 /// <summary>A request's position on its path. Waiting* are set while it is pending; NoApprover when nobody can
 /// decide it as the structure stands (the administrators have been told).</summary>
 public sealed record ApprovalProgressDto(
     string Status, string? WaitingStage, string? WaitingWith, DateTime? WaitingSince, IReadOnlyList<ApprovalStepDto> Steps,
-    bool NoApprover = false);
+    bool NoApprover = false, string? WaitingInPlaceOf = null);
 
 /// <summary>One open approval task. Decisions go through the workflow task endpoint by <see cref="TaskId"/>.</summary>
 public sealed record ApprovalInboxItem(

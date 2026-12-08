@@ -118,8 +118,7 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
   const toast = useToast()
   const { prompt } = useConfirmDialog()
   const canManage = auth.hasPermission('SupplyMaintenance.Edit')
-  const open = w.status === 'New' || w.status === 'InProgress' || w.status === 'AwaitingParts'
-  const employees = useSupplyEmployees()
+  const employees = useSupplyEmployees(canManage)
   const parts = useItems(true).filter((i) => i.kind !== 'FixedAsset')
   const warehouses = useWarehouses()
   const stores = warehouses.filter((x) => x.kind === 'Maintenance' && x.isActive)
@@ -148,17 +147,17 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
         <dt>{t('sup.wo.cost')}</dt><dd>{money(w.laborCost)} + {t('sup.wo.parts')} {money(w.partsCost)}</dd>
         {w.outcome && <><dt>{t('sup.wo.outcome')}</dt><dd>{w.outcome}</dd></>}
       </dl>
-      {canManage && open && (
+      {w.canWork && (
         <>
           <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.updateWorkOrder(w.id, { assigneeEmployeeId: m.assignee, status: m.status, assessment: m.assessment || null, rowVersion: w.rowVersion }), 'hr.common.saved') }}>
-            <EmployeeSelect options={employees} label={t('sup.wo.assignee')} value={m.assignee} onChange={(v) => setM({ ...m, assignee: v })} />
+            {canManage && <EmployeeSelect options={employees} label={t('sup.wo.assignee')} value={m.assignee} onChange={(v) => setM({ ...m, assignee: v })} />}
             <LabeledSelect label={t('hr.common.status')} value={m.status} onChange={(e) => setM({ ...m, status: e.target.value })}>
               {['New', 'InProgress', 'AwaitingParts'].map((s) => <option key={s} value={s}>{t(`sup.woStatus.${s}`)}</option>)}
             </LabeledSelect>
             <LabeledInput label={t('sup.wo.assessment')} value={m.assessment} onChange={(e) => setM({ ...m, assessment: e.target.value })} containerClassName="field--wide" />
             <div className="form-actions"><button className="btn btn-ghost btn-sm">{t('hr.common.save')}</button></div>
           </form>
-          <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.issueParts(w.id, { warehouseId: storeId, lines: [{ itemId: part.itemId, quantity: part.quantity }], rowVersion: w.rowVersion }), 'sup.wo.partsIssued') }}>
+          {canManage && <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.issueParts(w.id, { warehouseId: storeId, lines: [{ itemId: part.itemId, quantity: part.quantity }], rowVersion: w.rowVersion }), 'sup.wo.partsIssued') }}>
             <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><PackageMinus size={15} aria-hidden /> {t('sup.wo.issueParts')}</h4>
             {warehouses.length > 0 && stores.length === 0 && <p className="muted field--wide" style={{ margin: 0 }}>{t('sup.wo.noStore')}</p>}
             <LabeledSelect label={t('sup.req.warehouse')} value={storeId || ''} onChange={(e) => setPart({ ...part, warehouseId: Number(e.target.value) })}>
@@ -169,7 +168,7 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
             </LabeledSelect>
             <LabeledInput label={t('sup.doc.qty')} type="number" min={0} step="any" dir="ltr" value={part.quantity} onChange={(e) => setPart({ ...part, quantity: Number(e.target.value) })} />
             <div className="form-actions"><button className="btn btn-ghost btn-sm" disabled={!part.itemId || !storeId}>{t('sup.wo.issue')}</button></div>
-          </form>
+          </form>}
           <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.closeWorkOrder(w.id, { repaired: close.repaired, laborHours: close.laborHours === '' ? null : Number(close.laborHours), laborCost: Number(close.laborCost), outcome: close.outcome, rowVersion: w.rowVersion }), 'sup.wo.closedDone') }}>
             <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><CheckCircle2 size={15} aria-hidden /> {t('sup.wo.close')}</h4>
             <Check label={t('sup.wo.repaired')} checked={close.repaired} onChange={(v) => setClose({ ...close, repaired: v })} />

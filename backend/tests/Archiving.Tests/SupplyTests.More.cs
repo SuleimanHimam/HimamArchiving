@@ -238,7 +238,7 @@ public partial class SupplyTests
         var laptops = await f.Db.Assets.OrderBy(a => a.Id).ToListAsync();
         await IssueAsync(f, laptops[0].Id, employee: f.Staff.Id);    // personal custody of a unit member
         await IssueAsync(f, laptops[1].Id, unit: Unit);              // departmental custody
-        var more = (await Documents(f.Db).CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-C")], supplier: "مورد"))).Value!;
+        var more = (await Documents(f.Db).CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-C", value: 3000)], supplier: "مورد"))).Value!;
         await Documents(f.Db).SubmitAsync(more.Id);
         await ApproveAsync(f.Db, more.Id);                          // a third laptop stays in the store
         var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));

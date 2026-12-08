@@ -30,7 +30,8 @@ public sealed record WorkflowStageDto(
     string ReturnResume = "ResumeAtSameStage",
     int? MinimumApprovals = null,
     /// <summary>Palette key for the stage's tile on the canvas; null = the default tile.</summary>
-    string? Color = null);
+    string? Color = null,
+    bool IsHrAudit = false);
 
 public sealed record WorkflowDefinitionDto(
     long Id,
@@ -77,7 +78,8 @@ public sealed record CreateWorkflowStageRequest(
     RejectBehavior RejectBehavior = Domain.Enums.RejectBehavior.StopAndReturnToRequester,
     ReturnResumeMode ReturnResume = ReturnResumeMode.ResumeAtSameStage,
     int? MinimumApprovals = null,
-    string? Color = null);
+    string? Color = null,
+    bool IsHrAudit = false);
 
 public sealed record CreateWorkflowDefinitionRequest(
     string Name,

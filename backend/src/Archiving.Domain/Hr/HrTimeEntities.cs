@@ -17,6 +17,8 @@ public static class HrSettingKeys
 {
     /// <summary>Comma-separated <see cref="DayOfWeek"/> names that are not working days, e.g. "Friday".</summary>
     public const string WeekendDays = "weekend_days";
+    /// <summary>The same for one category of employee, over the general one.</summary>
+    public static string WeekendOf(Core.EmployeeCategory category) => $"{WeekendDays}.{category}";
     /// <summary>Shift type id used for employees with no roster entry on a working day.</summary>
     public const string DefaultShiftTypeId = "default_shift_type_id";
     /// <summary>Leave type id an attendance exception is deducted from when resolved as "deduct from leave".</summary>

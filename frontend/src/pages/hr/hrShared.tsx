@@ -50,7 +50,7 @@ export function ApprovalSteps({ progress: data }: { progress: ApprovalProgress }
       {data.waitingStage && (
         <DetailField label={t('hrProgress.waiting')} wide>
           <strong>{data.waitingStage}</strong>
-          {data.noApprover ? <> · <strong>{t('hrProgress.noApprover')}</strong></> : data.waitingWith && <> · {data.waitingWith}</>}
+          {data.noApprover ? <> · <strong>{t('hrProgress.noApprover')}</strong></> : data.waitingWith && <> · {data.waitingWith}{data.waitingInPlaceOf && <> {t('hrProgress.inPlaceOf', { name: data.waitingInPlaceOf })}</>}</>}
           {data.waitingSince && <span className="muted"> · {t('hrProgress.since', { date: day(data.waitingSince) })}</span>}
         </DetailField>
       )}
@@ -59,7 +59,7 @@ export function ApprovalSteps({ progress: data }: { progress: ApprovalProgress }
           <ol style={{ margin: 0, paddingInlineStart: '1.1rem', display: 'grid', gap: '.35rem' }}>
             {data.steps.map((s, i) => (
               <li key={i}>
-                {s.stageName && <><strong>{s.stageName}</strong>: </>}{s.actorName ?? '—'} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
+                {s.stageName && <><strong>{s.stageName}</strong>: </>}{s.actorName ?? '—'}{s.inPlaceOf && <> {t('hrProgress.inPlaceOf', { name: s.inPlaceOf })}</>} {t(`hrProgress.steps.${s.action}`, { defaultValue: s.action })}
                 <span className="muted"> · {day(s.at)}</span>
                 {s.note && <div className="muted">{s.note}</div>}
               </li>

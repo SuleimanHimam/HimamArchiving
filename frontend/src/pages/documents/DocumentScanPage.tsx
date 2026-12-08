@@ -3,6 +3,7 @@ import { ArrowRight, Scan } from 'lucide-react'
 import { useNavigate, Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
+import { todayHebron } from '../../lib/hrtUtils'
 import { documents, type DocumentTypeDto, type OrgUnitDto } from '../../lib/documents'
 import { scanAgent } from '../../lib/scanAgent'
 import { scannerSettings } from '../../lib/scannerSettings'
@@ -96,7 +97,7 @@ export default function DocumentScanPage() {
       owningOrgUnitId: Number(form.owningOrgUnitId),
       confidentiality: Number(form.confidentiality) as Confidentiality,
       keywords: form.keywords || null,
-      documentDate: new Date().toISOString().slice(0, 10),
+      documentDate: todayHebron(),
     })
     await documents.scan(created.id, blob, `${form.title.trim()}.pdf`, 'pdf')
     toast.success('تم إنشاء الوثيقة وإرفاق المسح الضوئي')

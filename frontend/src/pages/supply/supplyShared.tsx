@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ScanLine } from 'lucide-react'
-import { supply, type AssetDto, type AssetStatus, type CountStatus, type DocStatus, type ItemKind, type RequestStatus, type WorkOrderStatus } from '../../lib/supply'
+import { supply, type AssetDto, type AssetStatus, type CountStatus, type DocStatus, type ItemKind, type RequestStatus, type WorkOrderStatus, money } from '../../lib/supply'
 import { apiError } from '../../lib/hr'
 import { useToast } from '../../components/toast'
 import { LabeledInput } from '../../components/ui/labeled-input'
@@ -77,6 +77,12 @@ export function Kpi({ icon, value, label, alert }: { icon: ReactNode; value: Rea
       <div><strong>{value}</strong><span>{label}</span></div>
     </div>
   )
+}
+
+/** What a piece is worth; one entered without a value is not worth nothing. */
+export function AssetValue({ value }: { value: number | null }) {
+  const { t } = useTranslation()
+  return value ? <>{money(value)}</> : <span className="muted">{t('sup.asset.noValue')}</span>
 }
 
 /**

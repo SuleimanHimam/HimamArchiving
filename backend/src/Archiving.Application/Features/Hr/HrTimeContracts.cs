@@ -8,9 +8,11 @@ namespace Archiving.Application.Features.Hr;
 // ---- Settings & calendar ----
 
 public sealed record HrSettingsDto(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string ApproverAbsence = "SubstituteThenUp",
-    bool LeaveInMail = true);
+    bool LeaveInMail = true,
+    /// <summary>The weekend of each category of employee, by its name.</summary>
+    IReadOnlyDictionary<string, string>? Weekends = null);
 public sealed record SaveHrSettingsRequest(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string? ApproverAbsence = null,
-    bool? LeaveInMail = null);
+    bool? LeaveInMail = null, IReadOnlyDictionary<string, string>? Weekends = null);
 
 public sealed record HolidayDto(long Id, DateOnly Date, string Name, string RowVersion);
 public sealed record SaveHolidayRequest(DateOnly Date, string Name, string? RowVersion = null);
@@ -56,7 +58,9 @@ public sealed record LeaveCheckDto(decimal Quantity, decimal? Balance, decimal? 
     IReadOnlyList<string> Problems);
 
 public sealed record LeaveBalanceDto(long LeaveTypeId, string LeaveTypeName, string Unit, int Year,
-    decimal Entitled, decimal Taken, decimal Pending, decimal Balance);
+    decimal Entitled, decimal Taken, decimal Pending, decimal Balance,
+    /// <summary>HR corrections, up and down: Balance = Entitled + Adjusted − Taken.</summary>
+    decimal Adjusted = 0);
 
 public sealed record LeaveMovementDto(long Id, long LeaveTypeId, string LeaveTypeName, int Year, decimal Quantity,
     string Kind, string SourceType, long? SourceId, string? Note, DateTime CreatedAt);
@@ -113,7 +117,8 @@ public sealed record SaveCoverageRuleRequest(long SiteId, long ShiftTypeId, int 
 
 /// <summary>Kind: Shift (with ShiftTypeId), Rest or Leave (read-only, from an approved leave).</summary>
 public sealed record RosterCellDto(long EmployeeId, DateOnly Date, string Kind, long? ShiftTypeId);
-public sealed record RosterEmployeeDto(long Id, string EmployeeNumber, string FullName);
+/// <param name="AwayDates">Days of the month the employee works at another site, by secondment.</param>
+public sealed record RosterEmployeeDto(long Id, string EmployeeNumber, string FullName, IReadOnlyList<DateOnly>? AwayDates = null);
 public sealed record CoverageCellDto(DateOnly Date, long ShiftTypeId, int Count, int MinCount);
 public sealed record RosterDto(long SiteId, int Year, int Month, string Status, DateTime? PublishedAt,
     IReadOnlyList<RosterEmployeeDto> Employees, IReadOnlyList<RosterCellDto> Cells, IReadOnlyList<CoverageCellDto> Coverage);

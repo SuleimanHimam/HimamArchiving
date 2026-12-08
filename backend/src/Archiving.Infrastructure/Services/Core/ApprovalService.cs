@@ -158,7 +158,7 @@ public sealed class ApprovalService(
             .ToListAsync(ct);
 
         var userIds = tasks.Select(t => t.CompletedByUserId).Concat(tasks.Select(t => t.AssignedToUserId))
-            .Append(request.UpdatedBy)
+            .Concat(tasks.Select(t => t.StandInForUserId)).Append(request.UpdatedBy)
             .Where(u => u is not null).Select(u => u!.Value).Distinct().ToList();
         var users = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
@@ -176,7 +176,7 @@ public sealed class ApprovalService(
                 WorkflowActionType.RequestChanges => "ChangesRequested",
                 WorkflowActionType.Return => "Returned",
                 _ => t.ActionTaken.ToString(),
-            }, t.CompletedAt!.Value, t.Note))
+            }, t.CompletedAt!.Value, t.Note, t.CompletedByUserId == t.AssignedToUserId ? UserName(t.StandInForUserId) : null, t.Stage.IsHrAudit))
             .ToList();
 
         // Withdrawn: who pulled it back, when, and why.
@@ -200,7 +200,8 @@ public sealed class ApprovalService(
             foreach (var t in open)
                 if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, request.RequesterUserId, ct)) { noApprover = false; break; }
         }
-        return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps, noApprover);
+        return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps, noApprover,
+            request.Status == ApprovalRequestStatus.Pending ? open.Select(t => UserName(t.StandInForUserId)).FirstOrDefault(n => n is not null) : null);
     }
 
     public Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default) =>
@@ -272,6 +273,9 @@ public sealed class ApprovalOutcomeHandler(
     /// <summary>Notification entity type for a request's result; the client maps the request type to
     /// the screen that lists it (e.g. "approval:hr.action" → الحركات الإدارية).</summary>
     public const string NotificationEntityPrefix = "approval:";
+
+    /// <summary>The same for a request that moved on but has not ended: in-app only, so it is no e-mail topic.</summary>
+    public const string ProgressEntityPrefix = "progress:";
 
     public async Task HandleAsync(long approvalRequestId, WorkflowStatus runStatus, string? note, CancellationToken ct)
     {

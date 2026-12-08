@@ -98,6 +98,35 @@ public sealed class ApproverAbsenceTests
     }
 
     [Fact]
+    public async Task Everyone_reading_the_request_sees_who_stands_in_for_whom()
+    {
+        await using var db = NewDb();
+        await ApproverAsync(db, new Away(new() { [SectionHead] = new(Colleague, GoUp: true) }));
+        var request = await db.ApprovalRequests.SingleAsync();
+        request.WorkflowInstanceId = (await db.WorkflowInstances.SingleAsync()).Id;
+        await db.SaveChangesAsync();
+
+        var waiting = (await ApprovalService.ProgressAsync(db, request.Id, default))!;
+        Assert.Equal(($"مستخدم {Colleague}", $"مستخدم {SectionHead}"), (waiting.WaitingWith, waiting.WaitingInPlaceOf));
+
+        var me = new MutableCurrentUser { UserId = Colleague };
+        var engine = new WorkflowService(db, me, new NoopAuditWriter(), ApprovalCommitteeTests.NoDelegations.Create(), new NoMail(),
+            new ApprovalOutcomeHandler(db, [new NoEffect()], me));
+        var acted = await engine.ActOnTaskAsync((await db.WorkflowTasks.SingleAsync()).Id, new WorkflowActionRequest(WorkflowActionType.Approve, null, null));
+        Assert.True(acted.Succeeded, acted.Error);
+        var step = Assert.Single((await ApprovalService.ProgressAsync(db, request.Id, default))!.Steps);
+        Assert.Equal(($"مستخدم {Colleague}", $"مستخدم {SectionHead}"), (step.ActorName, step.InPlaceOf));
+    }
+
+    [Fact]
+    public async Task An_approver_at_work_stands_in_for_nobody()
+    {
+        await using var db = NewDb();
+        await ApproverAsync(db, new Away([]));
+        Assert.Null((await db.WorkflowTasks.SingleAsync()).StandInForUserId);
+    }
+
+    [Fact]
     public async Task An_absent_approver_without_a_substitute_hands_it_up()
     {
         await using var db = NewDb();

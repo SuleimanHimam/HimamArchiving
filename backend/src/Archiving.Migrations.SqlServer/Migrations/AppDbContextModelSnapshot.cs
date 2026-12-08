@@ -5358,6 +5358,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<bool>("IsFinal")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsHrAudit")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("MinimumApprovals")
                         .HasColumnType("int");
 
@@ -5456,6 +5459,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<long>("StageId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("StandInForUserId")
                         .HasColumnType("bigint");
 
                     b.Property<int>("Status")

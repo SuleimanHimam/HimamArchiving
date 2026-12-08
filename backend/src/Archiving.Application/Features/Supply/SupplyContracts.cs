@@ -62,7 +62,9 @@ public sealed record AssetQuery(string? Search, string? Status, long? ItemId, lo
 public sealed record AssetDto(long Id, string AssetNumber, string Barcode, long ItemId, string ItemName, string? SerialNumber,
     string Status, string Condition, long? WarehouseId, string? WarehouseName, string? HolderType, long? HolderEmployeeId,
     long? HolderOrgUnitId, string? HolderName, DateOnly? PurchaseDate, decimal? Value, DateOnly? WarrantyEndDate,
-    DateOnly? LastCountedDate, string RowVersion);
+    DateOnly? LastCountedDate, string RowVersion,
+    /// <summary>In the holder's own list: the return waiting for the keeper to receive it.</summary>
+    string? PendingReturn = null);
 
 public sealed record AssetEventDto(DateTime At, string Kind, string? DocumentNumber, long? DocumentId, string Description);
 public sealed record AssetWorkOrderDto(long Id, string Number, string Description, string Status, decimal Cost, DateTime CreatedAt);
@@ -148,6 +150,11 @@ public sealed record SaveDocumentLine(long ItemId, decimal Quantity, long? Asset
     string? Condition, decimal? UnitValue, DateOnly? PurchaseDate, long? WarehouseId, long? HolderEmployeeId, long? HolderOrgUnitId,
     string? Note);
 
+/// <param name="Conditions">The condition each piece came back in, by line; what is not named stays as written.</param>
+public sealed record ConfirmReceiptRequest(IReadOnlyDictionary<long, string>? Conditions);
+public sealed record ReturnCustodyRequest(IReadOnlyList<long> AssetIds, long WarehouseId, string? Note);
+public sealed record RefuseReturnRequest(string? Reason);
+
 public sealed record SaveDocumentRequest(string Type, DateOnly DocDate, string Title, string? Notes, long? WarehouseId,
     long? TargetWarehouseId, long? RecipientEmployeeId, long? RecipientOrgUnitId, string? Supplier, string? InvoiceNumber,
     string? ReceivedByName, IReadOnlyList<SaveDocumentLine> Lines, string? RowVersion = null);
@@ -170,7 +177,12 @@ public interface ISupplyDocumentService
     /// <summary>Who holds the document now and who decided each level.</summary>
     Task<Result<Core.ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
     /// <summary>MOV: the receiving keeper confirms; only now does stock leave one warehouse and enter the other.</summary>
-    Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, CancellationToken ct = default);
+    /// <summary>The receiving keeper's word: a transfer arrived, or an employee's returned pieces did, as they came back.</summary>
+    Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, ConfirmReceiptRequest? request = null, CancellationToken ct = default);
+    /// <summary>The caller hands pieces of their own custody back: they stay theirs until the warehouse's keeper confirms.</summary>
+    Task<Result<string>> ReturnMineAsync(ReturnCustodyRequest request, CancellationToken ct = default);
+    /// <summary>The keeper did not receive what an employee said they returned. The custody stays as it was.</summary>
+    Task<Result<SupplyDocumentDto>> RefuseReturnAsync(long id, string reason, CancellationToken ct = default);
     /// <summary>The document on paper. Printing is audited.</summary>
     Task<Result<SupplyFile>> PrintAsync(long id, CancellationToken ct = default);
 }
@@ -263,7 +275,9 @@ public sealed record WorkOrderQuery(string? Folder, string? Search, int Page = 1
 public sealed record WorkOrderDto(long Id, string Number, long? AssetId, string? AssetNumber, string? ItemName, string? Location,
     long? SiteId, string Description, long ReporterEmployeeId, string? ReporterName, long? AssigneeEmployeeId, string? AssigneeName,
     string Status, string? Assessment, decimal? LaborHours, decimal LaborCost, decimal PartsCost, DateTime CreatedAt,
-    DateTime? ClosedAt, string? Outcome, bool SuggestReplacement, IReadOnlyList<long> DocumentIds, string RowVersion, bool CanCancel = false);
+    DateTime? ClosedAt, string? Outcome, bool SuggestReplacement, IReadOnlyList<long> DocumentIds, string RowVersion, bool CanCancel = false,
+    /// <summary>The caller may move it on and close it: maintenance, or the technician it was given to.</summary>
+    bool CanWork = false);
 /// <summary>The piece a fault is about to be reported on.</summary>
 public sealed record FaultAssetDto(string AssetNumber, string ItemName, string? HolderName);
 public sealed record CancelWorkOrderRequest(string? Reason, string? RowVersion);

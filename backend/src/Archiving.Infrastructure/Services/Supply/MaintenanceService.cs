@@ -84,6 +84,9 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         }
         db.WorkOrders.Add(w);
         await db.SaveChangesAsync(ct);
+        // The supply manager runs maintenance and gives the order to a technician.
+        await SupplyCommon.NotifyManagersAsync(db, user.UserId, "بلاغ عطل جديد", $"{w.Number}: {description}", "WorkOrder", w.Id, ct);
+        await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Reported", "WorkOrder", w.Id, w.Number, newValues: description, ct: ct);
         return Result<WorkOrderDto>.Ok((await DtosAsync([w], ct))[0]);
     }
@@ -92,13 +95,17 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     {
         var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w is null) return Result<WorkOrderDto>.Fail(NotFound);
+        if (!await WorksOnAsync(w, ct)) return Result<WorkOrderDto>.Fail(NotTheirs);
         if (!Open.Contains(w.Status)) return Result<WorkOrderDto>.Fail("أمر العمل مغلق");
         if (!CoreGuards.IsCurrent(w.RowVersion, r.RowVersion)) return Result<WorkOrderDto>.Fail(CoreGuards.Stale);
+        if (r.AssigneeEmployeeId != w.AssigneeEmployeeId && !await ManagesAsync(ct)) return Result<WorkOrderDto>.Fail("التكليف لمسؤول الصيانة");
         if (!Enum.TryParse<WorkOrderStatus>(r.Status, true, out var status) || !Open.Contains(status))
             return Result<WorkOrderDto>.Fail("الحالة غير صالحة. للإغلاق استخدم «إغلاق الأمر»");
         if (r.AssigneeEmployeeId is { } a && !await db.Employees.AnyAsync(e => e.Id == a, ct)) return Result<WorkOrderDto>.Fail("الفني غير موجود");
         var assessment = CoreGuards.CleanOrNull(r.Assessment);
         if (assessment?.Length > 1000) return Result<WorkOrderDto>.Fail("التقييم طويل");
+        if (r.AssigneeEmployeeId != w.AssigneeEmployeeId)
+            await SupplyCommon.NotifyEmployeeAsync(db, r.AssigneeEmployeeId, "كُلّفت بأمر عمل", $"{w.Number}: {w.Description}", "WorkOrder", w.Id, ct);
         w.AssigneeEmployeeId = r.AssigneeEmployeeId;
         w.Status = status;
         w.Assessment = assessment;
@@ -161,6 +168,7 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     {
         var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w is null) return Result<WorkOrderDto>.Fail(NotFound);
+        if (!await WorksOnAsync(w, ct)) return Result<WorkOrderDto>.Fail(NotTheirs);
         if (!Open.Contains(w.Status)) return Result<WorkOrderDto>.Fail("أمر العمل مغلق");
         if (!CoreGuards.IsCurrent(w.RowVersion, r.RowVersion)) return Result<WorkOrderDto>.Fail(CoreGuards.Stale);
         var outcome = CoreGuards.Clean(r.Outcome);
@@ -244,6 +252,12 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
 
     private Task<bool> ManagesAsync(CancellationToken ct) => scope.HasPermissionAsync("SupplyMaintenance.Edit", ct);
 
+    /// <summary>The technician an order was given to works on it: its state and its end, not whose it is.</summary>
+    private async Task<bool> WorksOnAsync(WorkOrder w, CancellationToken ct) => await ManagesAsync(ct)
+        || (w.AssigneeEmployeeId is { } assignee && (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id == assignee);
+
+    private const string NotTheirs = "أمر العمل لمن كُلّف به أو لمسؤول الصيانة";
+
     private static bool CanCancel(WorkOrder w, long? employeeId, bool manages) => Open.Contains(w.Status)
         && (manages || (w.Status == WorkOrderStatus.New && w.AssigneeEmployeeId is null && employeeId is not null && w.ReporterEmployeeId == employeeId));
 
@@ -251,7 +265,11 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     {
         var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id;
         var manages = await ManagesAsync(ct);
-        return (await ToDtosAsync(db, rows, ct)).Zip(rows, (dto, w) => dto with { CanCancel = CanCancel(w, me, manages) && dto.DocumentIds.Count == 0 }).ToList();
+        return (await ToDtosAsync(db, rows, ct)).Zip(rows, (dto, w) => dto with
+        {
+            CanCancel = CanCancel(w, me, manages) && dto.DocumentIds.Count == 0,
+            CanWork = Open.Contains(w.Status) && (manages || (me is not null && w.AssigneeEmployeeId == me)),
+        }).ToList();
     }
 
     /// <summary>Parts cost: issued quantities at the latest receipt value of each item (no costing method fixed yet).</summary>

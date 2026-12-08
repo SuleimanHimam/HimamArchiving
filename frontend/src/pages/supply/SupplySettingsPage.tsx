@@ -124,10 +124,10 @@ function Paths() {
   return (
     <form className="doc-card form-grid" onSubmit={save}>
       <p className="muted field--wide" style={{ margin: 0 }}>{t('sup.set.pathsHelp')}</p>
-      {[...DOC_TYPES, 'REQ'].map((k) => (
-        <LabeledSelect key={k} label={k === 'REQ' ? t('sup.set.reqPath') : t(`sup.docType.${k}`)} disabled={!canEdit} value={v.workflows[k] ?? ''}
+      {[...DOC_TYPES, 'REQ', 'QUOTA'].map((k) => (
+        <LabeledSelect key={k} label={k === 'REQ' ? t('sup.set.reqPath') : k === 'QUOTA' ? t('sup.set.quotaPath') : t(`sup.docType.${k}`)} disabled={!canEdit} value={v.workflows[k] ?? ''}
           onChange={(e) => set({ workflows: { ...v.workflows, [k]: e.target.value ? Number(e.target.value) : null } })}>
-          <option value="">{t('sup.set.noPath')}</option>
+          <option value="">{t(k === 'QUOTA' ? 'sup.set.sameAsRequests' : 'sup.set.noPath')}</option>
           {paths.filter((p) => p.isActive || p.id === v.workflows[k]).map((p) => <option key={p.id} value={p.id}>{p.isActive ? p.name : `${p.name} (${t('sup.set.pathOff')})`}</option>)}
         </LabeledSelect>
       ))}

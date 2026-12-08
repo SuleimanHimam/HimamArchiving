@@ -136,7 +136,10 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     public async Task<IReadOnlyList<AssetDto>> MyCustodyAsync(CancellationToken ct = default)
     {
         var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
-        return me is null ? [] : await EmployeeCustodyAsync(me.Id, ct);
+        if (me is null) return [];
+        var mine = await EmployeeCustodyAsync(me.Id, ct);
+        var pending = await SupplyDocumentService.PendingReturnsAsync(db, mine.Select(a => a.Id).ToList(), ct);
+        return mine.Select(a => pending.TryGetValue(a.Id, out var number) ? a with { PendingReturn = number } : a).ToList();
     }
 
     public async Task<IReadOnlyList<AssetDto>> EmployeeCustodyAsync(long employeeId, CancellationToken ct = default)

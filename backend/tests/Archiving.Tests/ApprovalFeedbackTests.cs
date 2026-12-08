@@ -102,7 +102,7 @@ public sealed class ApprovalFeedbackTests
         await ActAsync(r, ItManager, WorkflowActionType.Approve);
         await ActAsync(r, FinanceManager, WorkflowActionType.Reject, "الميزانية لا تسمح");
 
-        var n = await r.Db.Notifications.SingleAsync(x => x.RecipientUserId == Requester);
+        var n = await ResultAsync(r);
         Assert.Contains("رُفض", n.Title);
         Assert.Contains("REQ-2026-00002", n.Title);
         Assert.Contains("الميزانية لا تسمح", n.Body);
@@ -135,12 +135,20 @@ public sealed class ApprovalFeedbackTests
     {
         var r = await SetUpAsync();
         await ActAsync(r, ItManager, WorkflowActionType.Approve);
-        Assert.False(await r.Db.Notifications.AnyAsync(x => x.RecipientUserId == Requester));   // not yet: still in the path
+        // Still in the path: told it moved on, and that it is not over. Not by e-mail.
+        var onTheWay = await r.Db.Notifications.SingleAsync(x => x.RecipientUserId == Requester);
+        Assert.Equal(("progress:test.request", 42L), (onTheWay.EntityType, onTheWay.EntityId!.Value));
+        Assert.Contains("وافق", onTheWay.Title);
+        Assert.Contains("بانتظار", onTheWay.Body);
+        Assert.Null(Archiving.Infrastructure.Email.EmailTopics.Of(onTheWay.EntityType));
         await ActAsync(r, FinanceManager, WorkflowActionType.Approve);
 
-        var n = await r.Db.Notifications.SingleAsync(x => x.RecipientUserId == Requester);
-        Assert.Contains("اعتُمد", n.Title);
+        Assert.Contains("اعتُمد", (await ResultAsync(r)).Title);
+        Assert.Equal(2, await r.Db.Notifications.CountAsync(x => x.RecipientUserId == Requester));   // the last says it all
     }
+
+    private static Task<Notification> ResultAsync(Rig r) =>
+        r.Db.Notifications.SingleAsync(x => x.RecipientUserId == Requester && x.EntityType!.StartsWith("approval:"));
 
     [Fact]
     public async Task Acting_on_a_task_marks_its_notification_read()

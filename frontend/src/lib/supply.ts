@@ -54,6 +54,8 @@ export interface AssetDto {
   condition: Condition; warehouseId: number | null; warehouseName: string | null; holderType: 'Employee' | 'OrgUnit' | null
   holderEmployeeId: number | null; holderOrgUnitId: number | null; holderName: string | null; purchaseDate: string | null; value: number | null
   warrantyEndDate: string | null; lastCountedDate: string | null; rowVersion: string
+  /** In my own list: the return waiting for the keeper. */
+  pendingReturn: string | null
 }
 export interface AssetCardDto {
   asset: AssetDto; history: { at: string; kind: string; documentNumber: string | null; documentId: number | null; description: string }[]
@@ -148,6 +150,8 @@ export interface WorkOrderDto {
   assigneeName: string | null; status: WorkOrderStatus; assessment: string | null; laborHours: number | null; laborCost: number
   partsCost: number; createdAt: string; closedAt: string | null; outcome: string | null; suggestReplacement: boolean
   documentIds: number[]; rowVersion: string; canCancel: boolean
+  /** The caller may move it on and close it. */
+  canWork: boolean
 }
 
 // ---- opening ----
@@ -220,7 +224,11 @@ export const supply = {
   withdrawDocument: (id: number, reason: string) => d(api.post<DocumentDto>(`${base}/documents/${id}/withdraw`, { reason })),
   documentProgress: (id: number) => d(api.get<ApprovalProgress>(`${base}/documents/${id}/progress`)),
   cancelDocument: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/cancel`)),
-  confirmReceipt: (id: number) => d(api.post<DocumentDto>(`${base}/documents/${id}/confirm-receipt`)),
+  confirmReceipt: (id: number, conditions?: Record<number, string>) =>
+    d(api.post<DocumentDto>(`${base}/documents/${id}/confirm-receipt`, { conditions: conditions ?? null })),
+  refuseReturn: (id: number, reason: string) => d(api.post<DocumentDto>(`${base}/documents/${id}/refuse-return`, { reason })),
+  /** Hands pieces of my custody back; answers the document's number. */
+  returnMine: (b: { assetIds: number[]; warehouseId: number; note: string | null }) => d(api.post<string>(`${base}/documents/return-mine`, b)),
   /** The document as an official PDF; the server records the print. */
   documentFile: (id: number) => d(api.get<Blob>(`${base}/documents/${id}/file`, { responseType: 'blob' })),
 

@@ -385,6 +385,78 @@ public class HrPhase2Tests
         Assert.Equal(("المدير", null), (single.Direct!.StageName, single.Final?.StageName));
     }
 
+    [Fact]
+    public void The_personnel_units_check_signs_its_own_section_and_is_no_managers_decision()
+    {
+        static ApprovalStepDto At(string stage, int hour, bool audit = false) => new(stage, "موظف", "Approved", new(2026, 12, 1, hour, 0, 0), null, IsHrAudit: audit);
+        ApprovalStepDto[] steps = [At("تدقيق شؤون الموظفين", 8, audit: true), At("المدير", 9), At("المدير العام", 10)];
+        var (direct, final) = LeaveFormPdf.Decisions(LeaveRequestStatus.Approved, steps);
+        Assert.Equal(("المدير", "المدير العام", "تدقيق شؤون الموظفين"), (direct!.StageName, final!.StageName, LeaveFormPdf.HrAudit(steps)!.StageName));
+        Assert.Null(LeaveFormPdf.HrAudit(steps[1..]));
+    }
+
+    [Fact]
+    public async Task A_correction_has_its_own_column_and_leaves_entitlement_and_use_as_they_were()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        db.LeaveBalanceMovements.AddRange(
+            LeaveService.Movement(e.Id, type.Id, 2026, -4, LeaveMovementKind.Taken, "LeaveRequest", 1, null),
+            LeaveService.Movement(e.Id, type.Id, 2026, 1, LeaveMovementKind.Reversal, "LeaveRequest", 1, null),
+            LeaveService.Movement(e.Id, type.Id, 2026, 1, LeaveMovementKind.Adjustment, "Manual", null, "تصحيح"),
+            LeaveService.Movement(e.Id, type.Id, 2026, -3, LeaveMovementKind.Adjustment, "Manual", null, "تصحيح"));
+        await db.SaveChangesAsync();
+        var b = (await svc.BalancesAsync(e.Id, 2026)).Value!.Single();
+        Assert.Equal((14m, -2m, 3m, 9m), (b.Entitled, b.Adjusted, b.Taken, b.Balance));
+        Assert.Equal(b.Balance, b.Entitled + b.Adjusted - b.Taken);
+    }
+
+    // Tue 1 to Mon 7 December 2026: one Friday, one Saturday; Thursday 3rd is the holiday LeaveSetup adds.
+    [Fact]
+    public async Task Leave_days_follow_the_weekend_of_the_category_and_the_roster_before_it()
+    {
+        var db = NewDb();
+        LeaveSetup(db);
+        var site = new Site { Name = "معبر تجريبي", Code = "S1" };
+        db.Sites.Add(site);
+        db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.WeekendOf(EmployeeCategory.Military), Value = "" });
+        db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.WeekendOf(EmployeeCategory.Contract), Value = "Friday" });
+        db.SaveChanges();
+        Task<int> Days(Employee e) => HrCommon.WorkingDaysAsync(db, e, new(2026, 12, 1), new(2026, 12, 7), default);
+        var civil = AddEmployee(db, "T-1");
+        Assert.Equal(4, await Days(civil));   // the general weekend: Friday and Saturday
+        Assert.Equal(5, await Days(AddEmployee(db, "T-2", cat: EmployeeCategory.Contract)));
+        Assert.Equal(6, await Days(AddEmployee(db, "T-3", cat: EmployeeCategory.Military)));
+
+        // Rostered: works the Friday and the holiday, rests the Tuesday. Only once the roster is published.
+        void Cell(int day, RosterCellKind kind) => db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = civil.Id, Date = new(2026, 12, day), Kind = kind, SiteId = site.Id });
+        Cell(1, RosterCellKind.Rest); Cell(3, RosterCellKind.Shift); Cell(4, RosterCellKind.Shift);
+        var roster = new ShiftRoster { SiteId = site.Id, Year = 2026, Month = 12 };
+        db.ShiftRosters.Add(roster);
+        db.SaveChanges();
+        Assert.Equal(4, await Days(civil));
+        roster.Status = RosterStatus.Published;
+        db.SaveChanges();
+        Assert.Equal(5, await Days(civil));
+    }
+
+    [Fact]
+    public async Task With_no_weekend_set_friday_and_saturday_are_off_and_each_category_can_be_set()
+    {
+        var db = NewDb();
+        db.HrSettings.RemoveRange(db.HrSettings);
+        db.SaveChanges();
+        Assert.Equal(FriSat, (await HrCommon.SettingsAsync(db, default)).WeekendOf(EmployeeCategory.Civil).ToHashSet());
+        var svc = new HrCalendarService(db, new Scope(), new NoopAuditWriter());
+        var saved = await svc.SaveSettingsAsync(new SaveHrSettingsRequest("", null, null, Weekends: new Dictionary<string, string> { ["Military"] = "", ["Civil"] = "Friday" }));
+        Assert.True(saved.Succeeded, saved.Error);
+        Assert.Equal(("Friday", "", "Friday,Saturday"), (saved.Value!.Weekends!["Civil"], saved.Value.Weekends["Military"], saved.Value.Weekends["Contract"]));
+        Assert.False((await svc.SaveSettingsAsync(new SaveHrSettingsRequest("", null, null, Weekends: new Dictionary<string, string> { ["Other"] = "Friday" }))).Succeeded);
+        Assert.False((await svc.SaveSettingsAsync(new SaveHrSettingsRequest("", null, null, Weekends: new Dictionary<string, string> { ["Civil"] = "Someday" }))).Succeeded);
+    }
+
     [Theory]
     [InlineData(LeaveKind.Leave)]
     [InlineData(LeaveKind.Departure)]
@@ -558,6 +630,90 @@ public class HrPhase2Tests
         var onLeave = await svc.SaveCellsAsync(site.Id, 2026, 12, new SaveRosterCellsRequest([new(b.Id, new(2026, 12, 2), "Shift", night.Id)]));
         Assert.False(onLeave.Succeeded);
         Assert.Equal("Published", (await svc.PublishAsync(site.Id, 2026, 12)).Value!.Status);
+    }
+
+    // QA 75: an approved secondment puts the employee on the crossing's roster for its dates, and off it after.
+    [Fact]
+    public async Task A_secondment_moves_the_place_of_work_for_its_dates_only()
+    {
+        var db = NewDb();
+        var (home, crossing) = (new Site { Name = "المقر", Code = "S1" }, new Site { Name = "معبر تجريبي", Code = "S2" });
+        db.Sites.AddRange(home, crossing);
+        var second = new PersonnelActionType { Code = "SECOND", Name = "ندب", Effect = PersonnelActionEffect.Second };
+        var day = new ShiftType { Code = "D", Name = "صباحي", StartTime = new(8, 0), EndTime = new(15, 0) };
+        db.AddRange(second, day);
+        db.SaveChanges();
+        var e = AddEmployee(db, "T-1", userId: 5);
+        e.SiteId = home.Id;
+        var today = HrCommon.TodayLocal();
+        var month = new DateOnly(today.Year, today.Month, 1).AddMonths(1);
+        var (from, to) = (month.AddDays(7), month.AddDays(20));
+        var action = new PersonnelAction
+        {
+            ActionTypeId = second.Id, EmployeeId = e.Id, EffectiveDate = from, Reason = "سبب", Status = PersonnelActionStatus.Submitted,
+            PayloadJson = $"{{\"siteId\":{crossing.Id},\"toDate\":\"{to:yyyy-MM-dd}\"}}",
+        };
+        db.PersonnelActions.Add(action);
+        db.SaveChanges();
+        var svc = new ShiftService(db, new Scope(), new NoopAuditWriter());
+        Task<Result<RosterDto>> Put(long site, DateOnly d) =>
+            svc.SaveCellsAsync(site, month.Year, month.Month, new SaveRosterCellsRequest([new(e.Id, d, "Shift", day.Id)]));
+
+        // Still with the approvers: nothing has moved.
+        Assert.Empty((await svc.RosterAsync(crossing.Id, month.Year, month.Month)).Value!.Employees);
+        action.Status = PersonnelActionStatus.Executed;
+        db.SaveChanges();
+
+        var there = Assert.Single((await svc.RosterAsync(crossing.Id, month.Year, month.Month)).Value!.Employees);
+        Assert.Equal((e.Id, true, false, false, true), (there.Id, there.AwayDates!.Contains(from.AddDays(-1)), there.AwayDates.Contains(from),
+            there.AwayDates.Contains(to), there.AwayDates.Contains(to.AddDays(1))));
+        Assert.True((await Put(crossing.Id, from)).Succeeded);
+        Assert.Contains("ندب", (await Put(crossing.Id, to.AddDays(1))).Error);
+        Assert.Contains("ندب", (await Put(home.Id, to)).Error);
+        Assert.True((await Put(home.Id, to.AddDays(1))).Succeeded);
+
+        // Each roster counts its own shifts only; the next month the employee is home.
+        int Count(RosterDto r, DateOnly d) => r.Coverage.Where(c => c.Date == d && c.ShiftTypeId == day.Id).Sum(c => c.Count);
+        Assert.Equal(1, Count((await svc.RosterAsync(crossing.Id, month.Year, month.Month)).Value!, from));
+        Assert.Equal(0, Count((await svc.RosterAsync(home.Id, month.Year, month.Month)).Value!, from));
+        var after = month.AddMonths(1);
+        Assert.Empty((await svc.RosterAsync(crossing.Id, after.Year, after.Month)).Value!.Employees);
+
+        // The employee sees the shift once that crossing's roster is out.
+        var mine = new AttendanceService(db, new Scope(), new TestCurrentUser(), new NoopAuditWriter());
+        async Task<string> State(DateOnly d) => (await mine.MineAsync(month.Year, month.Month)).Value!.Single(x => x.Date == d).State;
+        var before = await State(from);
+        await svc.PublishAsync(crossing.Id, month.Year, month.Month);
+        Assert.Equal((true, "Planned"), (before != "Planned", await State(from)));
+    }
+
+    [Fact]
+    public async Task The_file_says_where_the_employee_is_seconded_today_and_whoever_runs_the_crossing_rosters_them()
+    {
+        var db = NewDb();
+        var crossing = new Site { Name = "معبر تجريبي", Code = "S2" };
+        db.Sites.Add(crossing);
+        var second = new PersonnelActionType { Code = "SECOND", Name = "ندب", Effect = PersonnelActionEffect.Second };
+        db.Add(second);
+        db.OrgUnits.Add(new OrgUnit { Id = 77, InstitutionId = 1, Name = "دائرة أخرى" });
+        db.SaveChanges();
+        var e = AddEmployee(db, "T-1");
+        e.OrgUnitId = 77;   // out of the caller's scope, which is Unit
+        var today = HrCommon.TodayLocal();
+        db.PersonnelActions.Add(new PersonnelAction
+        {
+            ActionTypeId = second.Id, EmployeeId = e.Id, EffectiveDate = today, Reason = "سبب", Status = PersonnelActionStatus.Executed,
+            PayloadJson = $"{{\"siteId\":{crossing.Id},\"toDate\":\"{today:yyyy-MM-dd}\"}}",
+        });
+        db.SaveChanges();
+        var dto = Assert.Single(await HrCommon.EmployeeDtosAsync(db, [e], default));
+        Assert.Equal((null, "معبر تجريبي", today), (dto.SiteName, dto.SecondedSiteName, dto.SecondedUntil));
+
+        var svc = new ShiftService(db, new Scope(allowed: false), new NoopAuditWriter());
+        Assert.Empty((await svc.RosterAsync(crossing.Id, today.Year, today.Month)).Value!.Employees);
+        db.OrgUnits.Find(Unit)!.SiteId = crossing.Id;
+        db.SaveChanges();
+        Assert.Single((await svc.RosterAsync(crossing.Id, today.Year, today.Month)).Value!.Employees);
     }
 
     // ================= payroll =================

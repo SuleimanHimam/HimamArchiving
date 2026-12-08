@@ -141,19 +141,33 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
   const { confirm, prompt } = useConfirmDialog()
   const { data: d, refetch } = useQuery({ queryKey: ['supply', 'document', id], queryFn: () => supply.document(id) })
   const warehouses = useWarehouses()
+  const [conditions, setConditions] = useState<Record<number, string>>({})
   if (!d) return <p className="muted">{t('hr.common.loading')}</p>
   const editable = (d.status === 'Draft' || d.status === 'Returned') && auth.hasPermission('SupplyDocuments.Create')
   const takes = d.type === 'RET' || d.type === 'TRF' || d.type === 'DSP'   // takes a piece from whoever holds it
   const canReceive = d.status === 'AwaitingReceipt' && auth.hasPermission('SupplyDocuments.Edit')
-    && warehouses.some((w) => w.id === d.targetWarehouseId && w.isMine)
+    && warehouses.some((w) => w.id === (d.type === 'RET' ? d.warehouseId : d.targetWarehouseId) && w.isMine)
+  // An employee's returned pieces: the keeper says how they came back, or that they did not.
+  const receiving = canReceive && d.type === 'RET'
 
   async function act(kind: 'submit' | 'cancel' | 'receive') {
     if (!await confirm({ message: t(`sup.doc.confirm.${kind}`), destructive: kind === 'cancel' })) return
     try {
       if (kind === 'submit') await supply.submitDocument(id)
       else if (kind === 'cancel') await supply.cancelDocument(id)
-      else await supply.confirmReceipt(id)
+      else await supply.confirmReceipt(id, conditions)
       toast.success(t(`sup.doc.done.${kind}`))
+      await refetch()
+      await onChanged()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+
+  async function refuse() {
+    const why = await prompt({ title: `${t('sup.doc.refuseReturn')}: ${d?.number ?? ''}`, label: t('sup.doc.refuseReason'), required: t('sup.doc.refuseReasonRequired') })
+    if (why === null) return
+    try {
+      await supply.refuseReturn(id, why)
+      toast.success(t('sup.doc.refused'))
       await refetch()
       await onChanged()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -179,6 +193,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
           {editable && <button className="btn btn-primary btn-sm" onClick={() => act('submit')}><Send size={14} aria-hidden /> {t('sup.doc.submit')}</button>}
           {editable && <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.doc.cancel')}</button>}
           {canWithdraw(d) && <button className="btn btn-ghost btn-sm" onClick={withdraw}><Undo2 size={14} aria-hidden /> {t('withdraw.action')}</button>}
+          {receiving && <button className="btn btn-ghost btn-sm" onClick={refuse}><Ban size={14} aria-hidden /> {t('sup.doc.refuseReturn')}</button>}
           {canReceive && <button className="btn btn-primary btn-sm" onClick={() => act('receive')}><PackageCheck size={14} aria-hidden /> {t('sup.doc.confirmReceipt')}</button>}
         </div>
       </div>
@@ -204,10 +219,14 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
           <tbody>
             {d.lines.map((l) => (
               <tr key={l.id}>
-                <td>{l.itemName}</td><td><KindPill kind={l.itemKind} /></td>
+                <td>{l.itemName}{l.note && <small className="muted" style={{ display: 'block' }}>{l.note}</small>}</td><td><KindPill kind={l.itemKind} /></td>
                 <td className="num" style={{ color: l.quantity < 0 ? 'var(--seal)' : undefined }}>{num(l.quantity)} {l.unit}</td>
                 <td dir="ltr" className="mono">{l.assetNumber ?? '—'}</td><td dir="ltr">{l.serialNumber ?? '—'}</td>
-                <td>{l.condition ? t(`sup.condition.${l.condition}`) : '—'}</td><td className="num">{money(l.unitValue)}</td>
+                <td>{receiving && l.assetId ? (
+                  <select className="input" aria-label={t('sup.asset.condition')} value={conditions[l.id] ?? l.condition ?? 'Good'} onChange={(e) => setConditions((x) => ({ ...x, [l.id]: e.target.value }))}>
+                    {CONDITIONS.map((c) => <option key={c} value={c}>{t(`sup.condition.${c}`)}</option>)}
+                  </select>
+                ) : l.condition ? t(`sup.condition.${l.condition}`) : '—'}</td><td className="num">{money(l.unitValue)}</td>
                 {takes && <td>{l.fromName ?? '—'}</td>}
               </tr>
             ))}
@@ -371,7 +390,7 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
           </>
         )}
         {(type === 'ISS' || type === 'RET') && (
-          <LabeledInput label={t('sup.doc.receivedBy')} value={f.receivedByName ?? ''} onChange={(e) => set({ receivedByName: e.target.value })} />
+          <LabeledInput label={t('sup.doc.receivedBy')} required={type === 'ISS'} value={f.receivedByName ?? ''} onChange={(e) => set({ receivedByName: e.target.value })} />
         )}
         <LabeledTextarea label={t('hr.common.notes')} value={f.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} containerClassName="field--wide" />
       </div>
@@ -421,7 +440,11 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
                           {CONDITIONS.map((c) => <option key={c} value={c}>{t(`sup.condition.${c}`)}</option>)}
                         </select>) : '—'}</td>
                       <td><input className="input" type="number" min={0} step="0.01" dir="ltr" aria-label={t('sup.doc.unitPrice')} value={l.unitValue ?? ''}
-                        onChange={(e) => patch(l.key, { unitValue: e.target.value === '' ? null : Number(e.target.value) })} /></td>
+                        onChange={(e) => patch(l.key, { unitValue: e.target.value === '' ? null : Number(e.target.value) })} />
+                        {asset && !l.unitValue && (
+                          <input className="input" style={{ marginTop: '.3rem' }} maxLength={500} required aria-label={t('sup.doc.noValueReason')} placeholder={t('sup.doc.noValueReason')}
+                            value={l.note ?? ''} onChange={(e) => patch(l.key, { note: e.target.value || null })} />
+                        )}</td>
                     </>
                   )}
                   {type === 'RET' && (

@@ -14,7 +14,7 @@ namespace Archiving.Infrastructure.Services.Supply;
 /// <summary>Settings, category tree, items, warehouses and monthly quotas. All values the Authority sets are data.</summary>
 public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, ICurrentUser user, IAuditWriter audit) : ISupplyCatalogService
 {
-    private static readonly string[] WorkflowKeys = [.. Enum.GetNames<DocumentType>(), "REQ"];
+    private static readonly string[] WorkflowKeys = [.. Enum.GetNames<DocumentType>(), "REQ", "QUOTA"];
 
     // ---- settings ----
 

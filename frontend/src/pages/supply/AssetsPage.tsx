@@ -9,7 +9,7 @@ import { day } from '../../lib/hrHooks'
 import { supply, money, ASSET_STATUSES } from '../../lib/supply'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { PageHead } from '../hr/hrShared'
-import { AssetStatusPill, KindPill, Pager, WorkOrderStatusPill } from './supplyShared'
+import { AssetValue, AssetStatusPill, KindPill, Pager, WorkOrderStatusPill } from './supplyShared'
 
 /** سجل الأصول (screen 13): every piece by its barcode — where it is, with whom, last counted. */
 export default function AssetsPage() {
@@ -106,7 +106,7 @@ export function AssetCardPage() {
               <dt>{t('sup.asset.serial')}</dt><dd dir="ltr">{a.serialNumber ?? '—'}</dd>
               <dt>{t('sup.asset.condition')}</dt><dd>{t(`sup.condition.${a.condition}`)}</dd>
               <dt>{t('sup.asset.purchaseDate')}</dt><dd dir="ltr">{day(a.purchaseDate)}</dd>
-              <dt>{t('sup.asset.value')}</dt><dd>{money(a.value)}</dd>
+              <dt>{t('sup.asset.value')}</dt><dd><AssetValue value={a.value} /></dd>
               <dt>{t('sup.asset.warrantyEnd')}</dt><dd dir="ltr">{day(a.warrantyEndDate)}</dd>
               <dt>{t('sup.asset.lastCounted')}</dt><dd dir="ltr">{day(a.lastCountedDate)}</dd>
             </dl>

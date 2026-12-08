@@ -20,7 +20,7 @@ public sealed class MutableCurrentUser : ICurrentUser
     public long? UserId { get; set; } = 5;
     public string? Email => "u@x";
     public bool IsAuthenticated => true;
-    public ConfidentialityLevel Clearance => ConfidentialityLevel.HighlyConfidential;
+    public ConfidentialityLevel Clearance { get; set; } = ConfidentialityLevel.HighlyConfidential;
     public string? IpAddress => null;
     public string? UserAgent => null;
 }
