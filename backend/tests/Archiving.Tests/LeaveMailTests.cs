@@ -131,6 +131,33 @@ public sealed class LeaveMailTests
         return new Rig(db, me, files, engine, new LeaveService(db, new Scope(true), me, audit, approvals, router), approvals, type, employee);
     }
 
+    // QA 74: the test accounts were cleared for «عام» only, and a letter is «داخلي» unless marked otherwise.
+    [Fact]
+    public async Task Everyone_on_the_path_reads_it_whatever_their_clearance_and_nobody_else_does()
+    {
+        var r = await NewAsync();
+        r.Me.Clearance = ConfidentialityLevel.Public;
+        await r.SubmitAsync();
+        await r.ActAsync(SectionHead);
+        await r.ActAsync(Head);
+
+        Assert.True(await r.SeesAsync(Clerk) > 0);
+        Assert.True(await r.SeesAsync(SectionHead, heads: Section) > 0);
+        Assert.True(await r.SeesAsync(Head, heads: Top) > 0);
+        Assert.Equal(0, await r.SeesAsync(Hr));
+
+        // Any other letter keeps to the reader's clearance, its addressee included.
+        r.Db.InternalMails.Add(new InternalMail
+        {
+            InstitutionId = 1, Subject = "كتاب", SenderUserId = Head, Status = CorrespondenceStatus.Sent,
+            Reads = { new InternalRead { UserId = Hr } },
+        });
+        await r.Db.SaveChangesAsync();
+        Assert.Equal(0, await r.SeesAsync(Hr));
+        r.Me.Clearance = ConfidentialityLevel.Internal;
+        Assert.Equal(1, await r.SeesAsync(Hr));
+    }
+
     [Fact]
     public async Task Each_step_is_a_message_in_one_thread_with_the_form_attached()
     {

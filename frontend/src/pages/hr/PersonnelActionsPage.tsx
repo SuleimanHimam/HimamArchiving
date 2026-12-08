@@ -16,9 +16,9 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ActionStatusPill, ApprovalTrail, PageHead } from './hrShared'
 import { day, useLookups, useSites, useUnitOptions } from '../../lib/hrHooks'
+import { todayHebron } from '../../lib/hrtUtils'
 
 const PAGE_SIZE = 25
-const today = () => new Date().toISOString().slice(0, 10)
 
 /** الحركات الإدارية (operations sequence §8.3): draft → submit to the type's approval path → executed on approval. */
 export default function PersonnelActionsPage() {
@@ -46,6 +46,9 @@ export default function PersonnelActionsPage() {
   // a falsy check left the form open and filled after saving (QA H03), inviting a duplicate.
   const closeForm = () => { setEditing(null); if (newEffect !== null) setParams({}) }
   const refresh = () => qc.invalidateQueries({ queryKey: ['hr', 'actions'] })
+
+  const detail = (field: string, value: string | null) => value === null ? '—'
+    : field === 'category' ? t(`hr.category.${value}`) : field === 'status' ? t(`hr.employeeStatus.${value}`) : value
 
   async function act(a: PersonnelActionDto, kind: 'submit' | 'cancel') {
     // Cancelling (or withdrawing a request still with the approvers) needs a reason, like a rejection.
@@ -134,8 +137,11 @@ export default function PersonnelActionsPage() {
                       <DetailFields>
                         <DetailField label={t('hr.actions.reason')} wide>{a.reason}</DetailField>
                         {a.decisionNote && <DetailField label={t('hr.actions.decisionNote')} wide>{a.decisionNote}</DetailField>}
-                        {a.beforeJson && <DetailField label={t('hr.actions.before')}><code dir="ltr">{a.beforeJson}</code></DetailField>}
-                        {a.afterJson && <DetailField label={t('hr.actions.after')}><code dir="ltr">{a.afterJson}</code></DetailField>}
+                        {a.details.map((d) => (
+                          <DetailField key={d.field} label={t(`hr.actions.fields.${d.field}`)} wide={d.field === 'notes'}>
+                            {d.before ? t('hr.actions.changed', { from: detail(d.field, d.before), to: detail(d.field, d.after) }) : detail(d.field, d.after)}
+                          </DetailField>
+                        ))}
                       </DetailFields>
                       {open && a.status !== 'Draft' && <ApprovalTrail queryKey={['hr', 'actions', a.id, 'progress']} load={() => hrApi.actionProgress(a.id)} />}
                     </ExpandedRow>
@@ -177,7 +183,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
   const preset = presetEffect ? types.find((x) => x.effect === presetEffect) : undefined
   const [f, setF] = useState<SavePersonnelAction>(() => existing
     ? { actionTypeId: existing.actionTypeId, employeeId: existing.employeeId, effectiveDate: existing.effectiveDate, reason: existing.reason, payload: existing.payload, rowVersion: existing.rowVersion }
-    : { actionTypeId: preset?.id ?? 0, employeeId: null, effectiveDate: today(), reason: '', payload: {} })
+    : { actionTypeId: preset?.id ?? 0, employeeId: null, effectiveDate: todayHebron(), reason: '', payload: {} })
   const [busy, setBusy] = useState(false)
   // Empty lists while the server is unreachable read as "no departments" (QA bug 19): say so, and hold the save.
   const offline = useSyncExternalStore(connection.subscribe, connection.isLost)
@@ -297,7 +303,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
         )}
         {effect && ['Second', 'Allowance', 'Penalty', 'Suspend', 'EndService'].includes(effect) && (
           <LabeledTextarea label={t('hr.common.notes')} containerClassName="field--wide" value={p.notes ?? ''}
-            hint={['Second', 'Allowance', 'Penalty'].includes(effect) ? t('hr.actions.recordOnly') : undefined}
+            hint={['Allowance', 'Penalty'].includes(effect) ? t('hr.actions.recordOnly') : undefined}
             onChange={(e) => setP({ notes: e.target.value || null })} />
         )}
         {type && !type.workflowDefinitionId && <p className="muted field--wide">{t('hr.actions.noPathHint')}</p>}

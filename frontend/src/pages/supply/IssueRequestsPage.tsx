@@ -258,7 +258,7 @@ function FulfilForm({ r, onDone, onCancel }: { r: IssueRequestDto; onDone: () =>
         </table>
       </div>
       <div className="form-grid" style={{ marginTop: '.6rem' }}>
-        <LabeledInput label={t('sup.doc.receivedBy')} value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
+        <LabeledInput label={t('sup.doc.receivedBy')} required value={receivedBy} onChange={(e) => setReceivedBy(e.target.value)} />
         <div className="form-actions">
           <button className="btn btn-success"><PackageCheck size={15} aria-hidden /> {t('sup.req.issueDoc')}</button>
           <button type="button" className="btn btn-ghost" onClick={onCancel}>{t('hr.common.cancel')}</button>
@@ -282,6 +282,8 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
   const set = (p: Partial<SaveIssueRequest>) => setF((x) => ({ ...x, ...p }))
   const warehouseId = f.warehouseId || warehouses[0]?.id || 0
   const available = useQuery({ queryKey: ['supply', 'available', warehouseId], queryFn: () => supply.available(warehouseId), enabled: warehouseId > 0 }).data ?? {}
+
+  const hasAsset = f.lines.some((l) => isAssetKind(items.find((x) => x.id === l.itemId)?.kind))
 
   async function submit(e: FormEvent, andSubmit: boolean) {
     e.preventDefault()
@@ -332,7 +334,10 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
                       value={l.quantity} onChange={(e) => set({ lines: f.lines.map((x, j) => (j === i ? { ...x, quantity: Number(e.target.value) } : x)) })} />
                     <span>{item?.unit}</span>
                   </td>
-                  <td className="num">{item ? num(available[item.id] ?? 0) : '—'}</td>
+                  <td className="num">
+                    {item ? num(available[item.id] ?? 0) : '—'}
+                    {item && l.quantity > (available[item.id] ?? 0) && <small style={{ display: 'block', color: 'var(--seal)' }}>{t('sup.req.overStock')}</small>}
+                  </td>
                   <td className="row-actions">
                     <button type="button" className="btn btn-ghost btn-sm" title={t('sup.common.remove')} aria-label={t('sup.common.remove')}
                       onClick={() => set({ lines: f.lines.filter((_, j) => j !== i) })}><Trash2 size={14} aria-hidden /></button>
@@ -346,7 +351,7 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
       <button type="button" className="btn btn-ghost" style={{ marginTop: '.5rem' }} onClick={() => set({ lines: [...f.lines, { itemId: 0, quantity: 1 }] })}>
         <Plus size={14} aria-hidden /> {t('sup.doc.addItem')}
       </button>
-      <LabeledTextarea label={t('sup.req.justification')} placeholder={t('sup.req.justificationHint')} value={f.justification}
+      <LabeledTextarea label={t('sup.req.justification')} required={hasAsset} hint={hasAsset ? t('sup.req.justifyAsset') : undefined} placeholder={t('sup.req.justificationHint')} value={f.justification}
         onChange={(e) => set({ justification: e.target.value })} containerClassName="field--wide" />
     </form>
   )

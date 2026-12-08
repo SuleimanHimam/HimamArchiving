@@ -18,7 +18,9 @@ public sealed record SaveSiteLocationRequest(
 public sealed record EmployeeDto(
     long Id, string EmployeeNumber, string FullName, string? FullNameEn, string Category, string Status,
     long OrgUnitId, string? OrgUnitName, long? PositionId, string JobTitle, long? SiteId, string? SiteName,
-    DateOnly? HireDate, long? UserId, string RowVersion, string? UserName = null);
+    DateOnly? HireDate, long? UserId, string RowVersion, string? UserName = null,
+    /// <summary>Where they are seconded today, and until when.</summary>
+    string? SecondedSiteName = null, DateOnly? SecondedUntil = null);
 
 /// <summary>Links the employee to a login account (or unlinks it with a null <see cref="UserId"/>). The account
 /// is what self-service, approvals and "my requests" use to find the employee behind the signed-in user.</summary>

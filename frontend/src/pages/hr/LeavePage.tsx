@@ -399,13 +399,14 @@ export function BalanceTable({ rows, loading }: { rows: import('../../lib/hrTime
   return (
     <div className="table-scroll">
       <table className="reg-table">
-        <thead><tr><th>{t('hrt.leave.type')}</th><th>{t('hrt.leave.entitled')}</th><th>{t('hrt.leave.taken')}</th><th>{t('hrt.leave.pending')}</th><th>{t('hrt.leave.balance')}</th></tr></thead>
+        <thead><tr><th>{t('hrt.leave.type')}</th><th>{t('hrt.leave.entitled')}</th><th>{t('hrt.leave.adjusted')}</th><th>{t('hrt.leave.taken')}</th><th>{t('hrt.leave.pending')}</th><th>{t('hrt.leave.balance')}</th></tr></thead>
         <tbody>
-          {loading && <tr><td colSpan={5} className="reg-empty">{t('hr.common.loading')}</td></tr>}
-          {rows?.length === 0 && <tr><td colSpan={5} className="reg-empty">{t('hrt.leave.noBalances')}</td></tr>}
+          {loading && <tr><td colSpan={6} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+          {rows?.length === 0 && <tr><td colSpan={6} className="reg-empty">{t('hrt.leave.noBalances')}</td></tr>}
           {rows?.map((b) => (
             <tr key={b.leaveTypeId} className="reg-row">
-              <td>{b.leaveTypeName}</td><td>{b.entitled}</td><td>{b.taken}</td><td>{b.pending}</td>
+              <td>{b.leaveTypeName}</td><td>{b.entitled}</td>
+              <td dir="ltr">{b.adjusted > 0 ? `+${b.adjusted}` : b.adjusted}</td><td>{b.taken}</td><td>{b.pending}</td>
               <td><strong>{b.balance}</strong> {t(`hrt.unit.${b.unit}`)}</td>
             </tr>
           ))}

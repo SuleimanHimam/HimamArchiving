@@ -25,7 +25,12 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         var query = await ScopedAsync(ct);
 
         if (q.OrgUnitId is { } unitId) query = query.Where(e => e.OrgUnitId == unitId);
-        if (q.SiteId is { } siteId) query = query.Where(e => e.SiteId == siteId);
+        if (q.SiteId is { } siteId)
+        {
+            var today = Hr.HrCommon.TodayLocal();
+            var visitors = (await Hr.Secondments.LoadAsync(db, today, today, ct)).To(siteId);
+            query = query.Where(e => e.SiteId == siteId || visitors.Contains(e.Id));
+        }
         if (Enum.TryParse<EmployeeCategory>(q.Category, ignoreCase: true, out var category))
             query = query.Where(e => e.Category == category);
         if (Enum.TryParse<EmployeeStatus>(q.Status, ignoreCase: true, out var status))
@@ -225,7 +230,10 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
     internal static async Task<IReadOnlyList<EmployeeDto>> DtosAsync(AppDbContext db, IReadOnlyList<Employee> rows, CancellationToken ct)
     {
         var unitIds = rows.Select(e => e.OrgUnitId).Distinct().ToList();
-        var siteIds = rows.Where(e => e.SiteId is not null).Select(e => e.SiteId!.Value).Distinct().ToList();
+        var today = Hr.HrCommon.TodayLocal();
+        var away = await Hr.Secondments.LoadAsync(db, today, today, ct);
+        var stays = rows.ToDictionary(e => e.Id, e => away.On(e.Id, today));
+        var siteIds = rows.Select(e => e.SiteId).Concat(stays.Values.Select(s => s?.SiteId)).OfType<long>().Distinct().ToList();
         var userIds = rows.Where(e => e.UserId is not null).Select(e => e.UserId!.Value).Distinct().ToList();
 
         var units = await db.OrgUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id))
@@ -240,6 +248,7 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
             e.OrgUnitId, units.GetValueOrDefault(e.OrgUnitId), e.PositionId, e.JobTitle,
             e.SiteId, e.SiteId is { } sid ? sites.GetValueOrDefault(sid) : null,
             e.HireDate, e.UserId, Convert.ToBase64String(e.RowVersion),
-            e.UserId is { } uid ? users.GetValueOrDefault(uid) : null)).ToList();
+            e.UserId is { } uid ? users.GetValueOrDefault(uid) : null,
+            stays[e.Id] is { } stay ? sites.GetValueOrDefault(stay.SiteId) : null, stays[e.Id]?.To)).ToList();
     }
 }

@@ -1,3 +1,4 @@
+using Archiving.Domain.Core;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Core;
@@ -16,16 +17,25 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
     {
         var s = await HrCommon.SettingsAsync(db, ct);
         return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId,
-            s.ApproverAbsence.ToString(), s.LeaveInMail);
+            s.ApproverAbsence.ToString(), s.LeaveInMail,
+            Enum.GetValues<EmployeeCategory>().ToDictionary(c => c.ToString(), c => string.Join(',', s.WeekendOf(c).Order())));
     }
 
     public async Task<Result<HrSettingsDto>> SaveSettingsAsync(SaveHrSettingsRequest r, CancellationToken ct = default)
     {
-        var weekendNames = (r.WeekendDays ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (weekendNames.Any(n => !Enum.TryParse<DayOfWeek>(n, ignoreCase: true, out _)))
-            return Result<HrSettingsDto>.Fail("أيام العطلة الأسبوعية غير صالحة");
+        var weekends = new Dictionary<EmployeeCategory, string>();
+        foreach (var (name, value) in r.Weekends ?? new Dictionary<string, string>())
+        {
+            if (!Enum.TryParse<EmployeeCategory>(name, out var category) || !Enum.IsDefined(category)) return Result<HrSettingsDto>.Fail("فئة الموظف غير صالحة");
+            weekends[category] = value;
+        }
+        foreach (var csv in weekends.Values.Append(r.WeekendDays))
+        {
+            var names = (csv ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (names.Any(n => !Enum.TryParse<DayOfWeek>(n, ignoreCase: true, out _))) return Result<HrSettingsDto>.Fail("أيام العطلة الأسبوعية غير صالحة");
+            if (WorkCalendar.ParseWeekend(csv).Count >= 7) return Result<HrSettingsDto>.Fail("لا يمكن أن تكون كل أيام الأسبوع عطلة");
+        }
         var weekend = WorkCalendar.ParseWeekend(r.WeekendDays);
-        if (weekend.Count >= 7) return Result<HrSettingsDto>.Fail("لا يمكن أن تكون كل أيام الأسبوع عطلة");
         if (r.DefaultShiftTypeId is { } st && !await db.ShiftTypes.AnyAsync(x => x.Id == st && x.IsActive, ct))
             return Result<HrSettingsDto>.Fail("المناوبة الافتراضية غير موجودة أو غير مفعّلة");
         if (r.AbsenceLeaveTypeId is { } lt && !await db.LeaveTypes.AnyAsync(x => x.Id == lt && x.IsActive && x.Kind == LeaveKind.Leave, ct))
@@ -40,6 +50,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
 
         var before = await GetSettingsAsync(ct);
         await SetAsync(HrSettingKeys.WeekendDays, string.Join(',', weekend.Order()), ct);
+        foreach (var (category, csv) in weekends)
+            await SetAsync(HrSettingKeys.WeekendOf(category), string.Join(',', WorkCalendar.ParseWeekend(csv).Order()), ct);
         await SetAsync(HrSettingKeys.DefaultShiftTypeId, r.DefaultShiftTypeId?.ToString() ?? string.Empty, ct);
         await SetAsync(HrSettingKeys.AbsenceLeaveTypeId, r.AbsenceLeaveTypeId?.ToString() ?? string.Empty, ct);
         if (absence is { } mode) await SetAsync(HrSettingKeys.ApproverAbsence, mode.ToString(), ct);

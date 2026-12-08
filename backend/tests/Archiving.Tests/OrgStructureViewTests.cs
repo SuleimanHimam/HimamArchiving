@@ -118,6 +118,24 @@ public sealed class OrgStructureViewTests
         Assert.Equal("موظف أ", seats.Single(s => s.CurrentOccupantUserId == 50).CurrentOccupantName);
     }
 
+    [Fact]
+    public async Task A_seat_is_emptied_before_it_is_switched_off()
+    {
+        await using var db = await ImportedAsync();
+        var seat = await db.Positions.FirstAsync();
+        db.Users.Add(new User { Id = 50, FullName = "مستخدم", Email = "u50@test.invalid" });
+        seat.CurrentOccupantUserId = 50;
+        await db.SaveChangesAsync();
+        var org = new OrganizationService(db, new NoopAuditWriter(), new TestCurrentUser());
+        var off = new UpdatePositionRequest("اسم جديد", null, seat.OrgUnitId, seat.Rank, IsActive: false);
+
+        Assert.Contains("المقعد مشغول", (await org.UpdatePositionAsync(seat.Id, off)).Error);
+        Assert.True((await org.UpdatePositionAsync(seat.Id, off with { IsActive = true })).Succeeded);   // the rest of it may change
+        seat.CurrentOccupantUserId = null;
+        await db.SaveChangesAsync();
+        Assert.True((await org.UpdatePositionAsync(seat.Id, off)).Succeeded);
+    }
+
     [Theory]
     [InlineData(nameof(OrganizationController.Tree), "Organization.View")]
     [InlineData(nameof(OrganizationController.ExportStructure), "Organization.Edit")]

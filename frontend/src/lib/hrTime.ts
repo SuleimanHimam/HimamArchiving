@@ -14,6 +14,8 @@ export interface HrSettingsDto {
   approverAbsence: ApproverAbsenceMode
   /** Whether a leave request also goes through المراسلات with its form attached. */
   leaveInMail: boolean
+  /** The weekly days off of each category of employee. */
+  weekends: Record<string, string>
 }
 export interface HolidayDto { id: number; date: string; name: string; rowVersion: string }
 
@@ -47,6 +49,8 @@ export interface SaveLeave {
 export interface LeaveCheckDto { quantity: number; balance: number | null; balanceAfter: number | null; sufficient: boolean; problems: string[] }
 export interface LeaveBalanceDto {
   leaveTypeId: number; leaveTypeName: string; unit: string; year: number; entitled: number; taken: number; pending: number; balance: number
+  /** HR corrections: balance = entitled + adjusted − taken. */
+  adjusted: number
 }
 export interface LeaveMovementDto {
   id: number; leaveTypeId: number; leaveTypeName: string; year: number; quantity: number; kind: string
@@ -64,7 +68,7 @@ export type CellKind = 'Shift' | 'Rest' | 'Leave'
 export interface RosterCellDto { employeeId: number; date: string; kind: CellKind; shiftTypeId: number | null }
 export interface RosterDto {
   siteId: number; year: number; month: number; status: 'Draft' | 'Published'; publishedAt: string | null
-  employees: { id: number; employeeNumber: string; fullName: string }[]; cells: RosterCellDto[]
+  employees: { id: number; employeeNumber: string; fullName: string; awayDates: string[] | null }[]; cells: RosterCellDto[]
   coverage: { date: string; shiftTypeId: number; count: number; minCount: number }[]
 }
 export interface RosterChange { employeeId: number; date: string; kind: 'Shift' | 'Rest' | 'Clear'; shiftTypeId: number | null }

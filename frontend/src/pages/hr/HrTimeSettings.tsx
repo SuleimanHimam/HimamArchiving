@@ -99,6 +99,8 @@ export function LeaveTypesSettings() {
   )
 }
 
+const CATEGORIES = ['Civil', 'Contract', 'Military'] as const
+
 /** الأسبوع والعطل: weekend days, default shift, leave type for absences, and the holiday calendar. */
 export function WorkCalendarSettings() {
   const { t } = useTranslation()
@@ -112,12 +114,12 @@ export function WorkCalendarSettings() {
   const [year, setYear] = useState(new Date().getFullYear())
   const holidays = useQuery({ queryKey: ['hr', 'holidays', year], queryFn: () => hrTime.holidays(year) })
   const loaded = settings.data
-  const [weekend, setWeekend] = useState<string[] | null>(null)
+  const [weekends, setWeekends] = useState<Record<string, string[]>>({})
   const [defaultShift, setDefaultShift] = useState<number | null | undefined>(undefined)
   const [absenceType, setAbsenceType] = useState<number | null | undefined>(undefined)
   const [approverAbsence, setApproverAbsence] = useState<ApproverAbsenceMode | undefined>(undefined)
   // Edits win; until the user touches a field it shows what the server holds.
-  const weekendNow = weekend ?? (loaded?.weekendDays ? loaded.weekendDays.split(',') : [])
+  const weekendOf = (c: string) => weekends[c] ?? (loaded?.weekends[c] ? loaded.weekends[c].split(',') : [])
   const defaultShiftNow = defaultShift === undefined ? loaded?.defaultShiftTypeId ?? null : defaultShift
   const absenceTypeNow = absenceType === undefined ? loaded?.absenceLeaveTypeId ?? null : absenceType
   const [leaveInMail, setLeaveInMail] = useState<boolean | undefined>(undefined)
@@ -128,7 +130,7 @@ export function WorkCalendarSettings() {
   async function saveSettings(e: FormEvent) {
     e.preventDefault()
     try {
-      await hrTime.saveSettings({ weekendDays: weekendNow.join(','), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
+      await hrTime.saveSettings({ weekendDays: loaded?.weekendDays ?? '', weekends: Object.fromEntries(CATEGORIES.map((c) => [c, weekendOf(c).join(',')])), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
         approverAbsence: approverAbsenceNow, leaveInMail: leaveInMailNow })
       toast.success(t('hr.common.saved'))
       await qc.invalidateQueries({ queryKey: ['hr', 'calendarSettings'] })
@@ -154,13 +156,16 @@ export function WorkCalendarSettings() {
     <>
       <form className="doc-card form-grid" onSubmit={saveSettings}>
         <p className="muted field--wide">{t('hrt.cal.hint')}</p>
-        <fieldset className="field--wide" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', border: 0, padding: 0 }}>
-          <legend className="muted" style={{ fontSize: '.8rem' }}>{t('hrt.cal.weekend')}</legend>
-          {WEEK.map((d) => (
-            <Check key={d} label={t(`hrt.week.${d}`)} checked={weekendNow.includes(d)}
-              onChange={(v) => setWeekend(v ? [...weekendNow, d] : weekendNow.filter((x) => x !== d))} />
-          ))}
-        </fieldset>
+        {CATEGORIES.map((c) => (
+          <fieldset key={c} className="field--wide" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', border: 0, padding: 0 }}>
+            <legend className="muted" style={{ fontSize: '.8rem' }}>{t('hrt.cal.weekendOf', { category: t(`hr.category.${c}`) })}</legend>
+            {WEEK.map((d) => (
+              <Check key={d} label={t(`hrt.week.${d}`)} checked={weekendOf(c).includes(d)}
+                onChange={(v) => setWeekends((x) => ({ ...x, [c]: v ? [...weekendOf(c), d] : weekendOf(c).filter((y) => y !== d) }))} />
+            ))}
+          </fieldset>
+        ))}
+        <p className="muted field--wide" style={{ margin: 0 }}>{t('hrt.cal.weekendHint')}</p>
         <LabeledSelect label={t('hrt.cal.defaultShift')} value={defaultShiftNow ?? ''} onChange={(e) => setDefaultShift(e.target.value ? Number(e.target.value) : null)}>
           <option value="">{t('hrt.cal.none')}</option>
           {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.startTime}–{s.endTime})</option>)}

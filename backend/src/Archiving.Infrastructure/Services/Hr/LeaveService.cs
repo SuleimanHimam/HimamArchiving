@@ -205,9 +205,12 @@ public sealed class LeaveService(
         IReadOnlyList<LeaveBalanceDto> list = types.Select(t =>
         {
             var mine = moves.Where(m => m.LeaveTypeId == t.Id).ToList();
-            return new LeaveBalanceDto(t.Id, t.Name, t.Unit.ToString(), year,
-                mine.Where(m => m.Quantity > 0).Sum(m => m.Quantity), -mine.Where(m => m.Quantity < 0).Sum(m => m.Quantity),
-                pending.GetValueOrDefault(t.Id), mine.Sum(m => m.Quantity));
+            // A correction is neither entitlement nor leave taken; a reversed leave was not taken after all.
+            var adjusted = mine.Where(m => m.Kind == LeaveMovementKind.Adjustment).Sum(m => m.Quantity);
+            var entitled = mine.Where(m => m.Quantity > 0 && m.Kind is not (LeaveMovementKind.Adjustment or LeaveMovementKind.Reversal)).Sum(m => m.Quantity);
+            var balance = mine.Sum(m => m.Quantity);
+            return new LeaveBalanceDto(t.Id, t.Name, t.Unit.ToString(), year, entitled, entitled + adjusted - balance,
+                pending.GetValueOrDefault(t.Id), balance, adjusted);
         }).ToList();
         return Result<IReadOnlyList<LeaveBalanceDto>>.Ok(list);
     }
@@ -340,11 +343,8 @@ public sealed class LeaveService(
         {
             if (type.Kind == LeaveKind.Departure) qty = WorkCalendar.Hours(fromTime, toTime);
             else
-            {
-                var settings = await HrCommon.SettingsAsync(db, ct);
-                var holidays = await HrCommon.HolidaysAsync(db, r.FromDate, r.ToDate, ct);
-                qty = WorkCalendar.CountDays(r.FromDate, r.ToDate, type.CountWorkingDaysOnly, settings.Weekend, holidays);
-            }
+                qty = type.CountWorkingDaysOnly ? await HrCommon.WorkingDaysAsync(db, employee, r.FromDate, r.ToDate, ct)
+                    : r.ToDate.DayNumber - r.FromDate.DayNumber + 1;
             if (qty <= 0) problems.Add("لا توجد أيام عمل في الفترة المختارة");
         }
 
@@ -492,10 +492,11 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
         {
             var cells = await db.ShiftAssignments.Where(a => a.EmployeeId == l.EmployeeId && a.Date >= l.FromDate && a.Date <= l.ToDate)
                 .ToDictionaryAsync(a => a.Date, ct);
+            var away = await Secondments.LoadAsync(db, l.FromDate, l.ToDate, ct);
             for (var d = l.FromDate; d <= l.ToDate; d = d.AddDays(1))
             {
                 if (!cells.TryGetValue(d, out var cell))
-                    db.ShiftAssignments.Add(cell = new ShiftAssignment { EmployeeId = l.EmployeeId, Date = d, SiteId = employee.SiteId });
+                    db.ShiftAssignments.Add(cell = new ShiftAssignment { EmployeeId = l.EmployeeId, Date = d, SiteId = away.SiteOn(employee, d) });
                 cell.Kind = RosterCellKind.Leave;
                 cell.ShiftTypeId = null;
                 cell.LeaveRequestId = l.Id;

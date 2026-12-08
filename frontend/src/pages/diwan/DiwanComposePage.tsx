@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { todayHebron } from '../../lib/hrtUtils'
 import { useDateFormat } from '../../lib/useCalendar'
 import { Inbox, Send, X, Eye, Plus, PenLine, Paperclip, LayoutTemplate, Scan } from 'lucide-react'
 import DesignPickerDialog from '../../components/DesignPickerDialog'
@@ -46,7 +47,7 @@ export default function DiwanComposePage() {
   const [addresseeName, setAddresseeName] = useState('')
   const [addresseeTitle, setAddresseeTitle] = useState('')
   const [classification, setClassification] = useState(1)
-  const [mailDate, setMailDate] = useState(new Date().toISOString().slice(0, 10))
+  const [mailDate, setMailDate] = useState(todayHebron)
   const [issueDate, setIssueDate] = useState('')
   const [sentDate, setSentDate] = useState('')
   const [replyDueDate, setReplyDueDate] = useState('')

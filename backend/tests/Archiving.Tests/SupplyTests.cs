@@ -109,7 +109,7 @@ public partial class SupplyTests
 
     private static SaveDocumentRequest Doc(DocumentType type, IReadOnlyList<SaveDocumentLine> lines, long? wh = W1, long? target = null,
         long? employee = null, long? unit = null, string? supplier = null) =>
-        new(type.ToString(), new DateOnly(2026, 11, 18), $"محضر {type}", null, wh, target, employee, unit, supplier, null, null, lines);
+        new(type.ToString(), new DateOnly(2026, 11, 18), $"محضر {type}", null, wh, target, employee, unit, supplier, null, type == DocumentType.ISS ? "مستلم تجريبي" : null, lines);
 
     private static SaveDocumentLine L(long item, decimal qty, long? asset = null, string? serial = null, string? condition = null, decimal? value = null) =>
         new(item, qty, asset, serial, null, condition, value, null, null, null, null, null);
@@ -274,8 +274,8 @@ public partial class SupplyTests
         var docs = Documents(f.Db);
         var laptop = await f.Db.Assets.FirstAsync();
 
-        Assert.Contains(laptop.AssetNumber, (await docs.CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-A")], supplier: "مورد"))).Error);
-        Assert.True((await docs.CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-C")], supplier: "مورد"))).Succeeded);
+        Assert.Contains(laptop.AssetNumber, (await docs.CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-A", value: 3000)], supplier: "مورد"))).Error);
+        Assert.True((await docs.CreateAsync(Doc(DocumentType.RCV, [L(f.Laptop.Id, 1, serial: "SN-C", value: 3000)], supplier: "مورد"))).Succeeded);
         Assert.Contains("الرصيد لا يكفي", (await docs.CreateAsync(Doc(DocumentType.DSP, [L(f.Paper.Id, 12), L(f.Paper.Id, 9)]))).Error);
         Assert.Contains("ليس في عهدة", (await docs.CreateAsync(Doc(DocumentType.RET, [L(f.Laptop.Id, 1, laptop.Id)]))).Error);
         Assert.Contains("ليس في عهدة", (await docs.CreateAsync(Doc(DocumentType.TRF, [L(f.Laptop.Id, 1, laptop.Id)], wh: null, employee: f.Staff.Id))).Error);

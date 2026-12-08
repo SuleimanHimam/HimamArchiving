@@ -14,6 +14,8 @@ export interface EmployeeDto {
   category: EmployeeCategory; status: EmployeeStatus
   orgUnitId: number; orgUnitName: string | null; positionId: number | null; jobTitle: string
   siteId: number | null; siteName: string | null; hireDate: string | null; userId: number | null; rowVersion: string
+  /** Where they are seconded today, and until when. */
+  secondedSiteName: string | null; secondedUntil: string | null
   /** Name of the linked login account. */
   userName?: string | null
 }
@@ -88,16 +90,18 @@ export interface ApprovalProgress {
   status: string
   waitingStage: string | null
   waitingWith: string | null
+  /** Who the one it is waiting with stands in for, being on leave. */
+  waitingInPlaceOf: string | null
   waitingSince: string | null
   /** Nobody can decide it as the structure stands; the administrators have been told. */
   noApprover?: boolean
-  steps: { stageName: string; actorName: string | null; action: 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | string; at: string; note: string | null }[]
+  steps: { stageName: string; actorName: string | null; action: 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | string; at: string; note: string | null; inPlaceOf: string | null }[]
 }
 
 export interface PersonnelActionDto {
   id: number; number: string | null; actionTypeId: number; actionTypeName: string; effect: ActionEffect
   employeeId: number | null; employeeName: string | null; status: ActionStatus; effectiveDate: string
-  reason: string; payload: ActionPayload; beforeJson: string | null; afterJson: string | null
+  reason: string; payload: ActionPayload; details: { field: string; before: string | null; after: string | null }[]
   approvalRequestId: number | null; executedAt: string | null; decisionNote: string | null
   createdAt: string; rowVersion: string
 }

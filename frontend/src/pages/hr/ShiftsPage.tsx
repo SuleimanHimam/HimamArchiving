@@ -143,6 +143,8 @@ function Roster() {
                   <th className="roster-name" scope="row">{e.fullName}</th>
                   {days.map((d) => {
                     const v = valueOf(e.id, d)
+                    // Seconded: that day belongs to another site's roster.
+                    if (e.awayDates?.includes(d)) return <td key={d} className="roster-leave" title={t('hrt.shifts.away')}>—</td>
                     if (v === 'L') return <td key={d} className="roster-leave" title={t('hrt.shifts.leaveLocked')}>{t('hrt.shifts.leaveShort')}</td>
                     return (
                       <td key={d} className={changes[`${e.id}|${d}`] ? 'roster-dirty' : undefined}>

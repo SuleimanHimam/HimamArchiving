@@ -12,6 +12,6 @@ export function useItems(activeOnly = true) {
 }
 
 /** Employees custody may be given to: everyone for whoever keeps a warehouse (the HR list is the caller's own unit). */
-export function useSupplyEmployees() {
-  return useQuery({ queryKey: ['supply', 'employees'], queryFn: supply.employees, staleTime: 60_000 }).data ?? []
+export function useSupplyEmployees(enabled = true) {
+  return useQuery({ queryKey: ['supply', 'employees'], queryFn: supply.employees, staleTime: 60_000, enabled }).data ?? []
 }

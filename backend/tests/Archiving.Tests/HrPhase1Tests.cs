@@ -550,6 +550,72 @@ public class HrPhase1Tests
         Assert.Null((await c.Db.Positions.FirstAsync(x => x.Id == seat)).CurrentOccupantUserId);
     }
 
+    // The seat was given on the departments screen, so the file never had it (QA 42): it empties all the same.
+    [Theory]
+    [InlineData(PersonnelActionEffect.Transfer)]
+    [InlineData(PersonnelActionEffect.EndService)]
+    [InlineData(PersonnelActionEffect.Suspend)]
+    public async Task Leaving_empties_a_seat_that_is_not_on_the_file(PersonnelActionEffect effect)
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c, occupant: UserOne);
+        var e = AddEmployee(c.Db);
+        var id = await DraftAsync(c, effect, e.Id, effect == PersonnelActionEffect.Transfer ? new PersonnelActionPayload(OrgUnitId: UnitB) : new PersonnelActionPayload());
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Null((await c.Db.Positions.FirstAsync(x => x.Id == seat)).CurrentOccupantUserId);
+    }
+
+    [Fact]
+    public async Task A_transfer_inside_the_unit_keeps_the_seat_and_puts_it_on_the_file()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c, occupant: UserOne);
+        var e = AddEmployee(c.Db);
+        var id = await DraftAsync(c, PersonnelActionEffect.Transfer, e.Id, new PersonnelActionPayload(OrgUnitId: UnitA, JobTitle: "مسمى جديد"));
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Equal(seat, (await c.Db.Employees.FirstAsync(x => x.Id == e.Id)).PositionId);
+        Assert.Equal(UserOne, (await c.Db.Positions.FirstAsync(x => x.Id == seat)).CurrentOccupantUserId);
+
+        // The place of work alone may change too; nothing at all may not.
+        var site = new Site { Name = "معبر تجريبي", Code = "S1" };
+        c.Db.Sites.Add(site);
+        await c.Db.SaveChangesAsync();
+        var move = await DraftAsync(c, PersonnelActionEffect.Transfer, e.Id, new PersonnelActionPayload(OrgUnitId: UnitA, SiteId: site.Id));
+        await DecideAsync(c, move, WorkflowStatus.Completed);
+        Assert.Equal(site.Id, (await c.Db.Employees.FirstAsync(x => x.Id == e.Id)).SiteId);
+        var nothing = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Transfer], e.Id,
+            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload(OrgUnitId: UnitA, PositionId: seat, SiteId: site.Id)));
+        Assert.Equal("الموظف في هذه الوحدة أصلاً", nothing.Error);
+    }
+
+    [Fact]
+    public async Task An_action_reads_as_names_before_and_after_not_as_what_was_stored()
+    {
+        var c = NewCtx();
+        var site = new Site { Name = "معبر تجريبي", Code = "S1" };
+        c.Db.Sites.Add(site);
+        await c.Db.SaveChangesAsync();
+        var e = AddEmployee(c.Db);
+
+        var second = await DraftAsync(c, PersonnelActionEffect.Second, e.Id, new PersonnelActionPayload(SiteId: site.Id, ToDate: new(2026, 12, 31)));
+        ActionDetailDto[] expected = [new("site", null, "معبر تجريبي"), new("toDate", null, "2026-12-31")];
+        Assert.Equal(expected, (await Actions(c).GetAsync(second)).Value!.Details);   // as asked for
+        await DecideAsync(c, second, WorkflowStatus.Completed);
+        Assert.Equal(expected, (await Actions(c).GetAsync(second)).Value!.Details);   // and as done
+
+        var transfer = await DraftAsync(c, PersonnelActionEffect.Transfer, e.Id, new PersonnelActionPayload(OrgUnitId: UnitB));
+        await DecideAsync(c, transfer, WorkflowStatus.Completed);
+        Assert.Equal([new ActionDetailDto("orgUnit", "دائرة أ", "دائرة ب")], (await Actions(c).GetAsync(transfer)).Value!.Details);
+
+        var end = await DraftAsync(c, PersonnelActionEffect.EndService, e.Id, new PersonnelActionPayload());
+        await DecideAsync(c, end, WorkflowStatus.Completed);
+        Assert.Contains(new ActionDetailDto("status", "Active", "Terminated"), (await Actions(c).GetAsync(end)).Value!.Details!);
+    }
+
     [Fact]
     public async Task A_seat_outside_the_target_unit_is_refused()
     {

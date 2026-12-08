@@ -96,7 +96,8 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
         if (!ValidMonth(year, month)) return Result<RosterDto>.Fail("الشهر غير صالح");
         if (r.Cells is null || r.Cells.Count is 0 or > 5000) return Result<RosterDto>.Fail("لا توجد تغييرات أو العدد كبير");
         var (first, last) = MonthRange(year, month);
-        var staff = (await SiteStaffAsync(siteId, ct)).Select(e => e.Id).ToHashSet();
+        var away = await Secondments.LoadAsync(db, first, last, ct);
+        var staff = (await SiteStaffAsync(siteId, first, last, away, ct)).ToDictionary(e => e.Id);
         var types = await db.ShiftTypes.AsNoTracking().Where(t => t.IsActive).Select(t => t.Id).ToListAsync(ct);
         var empIds = r.Cells.Select(c => c.EmployeeId).Distinct().ToList();
         var existing = await db.ShiftAssignments.Where(a => empIds.Contains(a.EmployeeId) && a.Date >= first && a.Date <= last)
@@ -104,8 +105,10 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
 
         foreach (var c in r.Cells)
         {
-            if (!staff.Contains(c.EmployeeId)) return Result<RosterDto>.Fail("موظف خارج هذا الموقع أو خارج نطاقك");
+            if (!staff.TryGetValue(c.EmployeeId, out var employee)) return Result<RosterDto>.Fail("موظف خارج هذا الموقع أو خارج نطاقك");
             if (c.Date < first || c.Date > last) return Result<RosterDto>.Fail("تاريخ خارج الشهر");
+            if (away.SiteOn(employee, c.Date) != siteId)
+                return Result<RosterDto>.Fail($"{employee.FullName} ليس في هذا الموقع يوم {c.Date:yyyy-MM-dd} (ندب)");
             existing.TryGetValue((c.EmployeeId, c.Date), out var cell);
             if (cell?.Kind == RosterCellKind.Leave) return Result<RosterDto>.Fail("خلية الإجازة مقفلة: تتغير بإلغاء الإجازة فقط");
 
@@ -152,7 +155,7 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
         roster.PublishedAt = DateTime.UtcNow;
 
         var (first, last) = MonthRange(year, month);
-        var staff = await SiteStaffAsync(siteId, ct);
+        var staff = await SiteStaffAsync(siteId, first, last, await Secondments.LoadAsync(db, first, last, ct), ct);
         var onRoster = await db.ShiftAssignments.AsNoTracking()
             .Where(a => a.SiteId == siteId && a.Date >= first && a.Date <= last).Select(a => a.EmployeeId).Distinct().ToListAsync(ct);
         foreach (var e in staff.Where(e => e.UserId is not null && onRoster.Contains(e.Id)))
@@ -165,7 +168,8 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
     private async Task<RosterDto> BuildAsync(long siteId, int year, int month, CancellationToken ct)
     {
         var (first, last) = MonthRange(year, month);
-        var staff = await SiteStaffAsync(siteId, ct);
+        var away = await Secondments.LoadAsync(db, first, last, ct);
+        var staff = await SiteStaffAsync(siteId, first, last, away, ct);
         var ids = staff.Select(e => e.Id).ToList();
         var cells = await db.ShiftAssignments.AsNoTracking()
             .Where(a => ids.Contains(a.EmployeeId) && a.Date >= first && a.Date <= last).ToListAsync(ct);
@@ -178,20 +182,41 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
         for (var d = first; d <= last; d = d.AddDays(1))
             foreach (var t in typeIds)
                 coverage.Add(new CoverageCellDto(d, t,
-                    cells.Count(c => c.Date == d && c.Kind == RosterCellKind.Shift && c.ShiftTypeId == t),
+                    cells.Count(c => c.Date == d && c.Kind == RosterCellKind.Shift && c.ShiftTypeId == t && c.SiteId == siteId),
                     rules.FirstOrDefault(r => r.ShiftTypeId == t)?.MinCount ?? 0));
 
         return new RosterDto(siteId, year, month, (roster?.Status ?? RosterStatus.Draft).ToString(), roster?.PublishedAt,
-            staff.Select(e => new RosterEmployeeDto(e.Id, e.EmployeeNumber, e.FullName)).ToList(),
+            staff.Select(e => new RosterEmployeeDto(e.Id, e.EmployeeNumber, e.FullName,
+                Days(first, last).Where(d => away.SiteOn(e, d) != siteId).ToList())).ToList(),
             cells.Select(c => new RosterCellDto(c.EmployeeId, c.Date, c.Kind.ToString(), c.ShiftTypeId)).ToList(),
             coverage);
     }
 
-    /// <summary>Active employees whose place of work is the site, inside the caller's scope.</summary>
-    private async Task<List<Employee>> SiteStaffAsync(long siteId, CancellationToken ct) =>
-        await (await EmployeeService.ScopedQueryAsync(db, scope, ct))
-            .Where(e => e.SiteId == siteId && e.Status == EmployeeStatus.Active)
-            .OrderBy(e => e.FullName).ToListAsync(ct);
+    /// <summary>
+    /// Active employees who work at the site on some day of the period, inside the caller's scope: its own, less those
+    /// seconded away throughout, and those seconded to it. Whoever runs a unit at the site rosters the latter too,
+    /// although the employee's own unit is elsewhere.
+    /// </summary>
+    private async Task<List<Employee>> SiteStaffAsync(long siteId, DateOnly first, DateOnly last, Secondments away, CancellationToken ct)
+    {
+        var visitors = away.To(siteId);
+        var mine = await EmployeeService.ScopedQueryAsync(db, scope, ct);
+        var units = (await scope.OrgUnitIdsAsync(ct)).Concat(await scope.ManagedOrgUnitIdsAsync(ct)).ToList();
+        var runsSite = visitors.Count > 0 && await db.OrgUnits.AnyAsync(u => u.SiteId == siteId && units.Contains(u.Id), ct);
+        var all = await mine.Where(e => e.Status == EmployeeStatus.Active && (e.SiteId == siteId || visitors.Contains(e.Id))).ToListAsync(ct);
+        if (runsSite)
+        {
+            var seen = all.Select(e => e.Id).ToList();
+            all.AddRange(await db.Employees.AsNoTracking()
+                .Where(e => e.Status == EmployeeStatus.Active && visitors.Contains(e.Id) && !seen.Contains(e.Id)).ToListAsync(ct));
+        }
+        return all.Where(e => Days(first, last).Any(d => away.SiteOn(e, d) == siteId)).OrderBy(e => e.FullName).ToList();
+    }
+
+    private static IEnumerable<DateOnly> Days(DateOnly first, DateOnly last)
+    {
+        for (var d = first; d <= last; d = d.AddDays(1)) yield return d;
+    }
 
     internal static bool ValidMonth(int year, int month) => year is >= 2000 and <= 2100 && month is >= 1 and <= 12;
 

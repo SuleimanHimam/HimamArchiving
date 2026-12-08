@@ -203,7 +203,17 @@ public sealed class SupplyDocumentsController(ISupplyDocumentService documents) 
 
     [HttpPost("{id:long}/confirm-receipt")]
     [HasPermission("SupplyDocuments.Edit")]
-    public async Task<IActionResult> ConfirmReceipt(long id, CancellationToken ct) => this.From(await documents.ConfirmReceiptAsync(id, ct));
+    public async Task<IActionResult> ConfirmReceipt(long id, [FromBody] ConfirmReceiptRequest? r, CancellationToken ct) => this.From(await documents.ConfirmReceiptAsync(id, r, ct));
+
+    [HttpPost("{id:long}/refuse-return")]
+    [HasPermission("SupplyDocuments.Edit")]
+    public async Task<IActionResult> RefuseReturn(long id, [FromBody] RefuseReturnRequest r, CancellationToken ct) =>
+        this.From(await documents.RefuseReturnAsync(id, r.Reason ?? string.Empty, ct));
+
+    /// <summary>«عهدتي»: an employee hands pieces back.</summary>
+    [HttpPost("return-mine")]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> ReturnMine([FromBody] ReturnCustodyRequest r, CancellationToken ct) => this.From(await documents.ReturnMineAsync(r, ct));
 
     /// <summary>The document as an official PDF; the print is audited.</summary>
     [HttpGet("{id:long}/file")]
@@ -356,7 +366,7 @@ public sealed class SupplyMaintenanceController(IMaintenanceService maintenance)
     public async Task<IActionResult> Report([FromBody] ReportFaultRequest r, CancellationToken ct) => this.From(await maintenance.ReportAsync(r, ct));
 
     [HttpPut("{id:long}")]
-    [HasPermission("SupplyMaintenance.Edit")]
+    [HasPermission("SupplyMaintenance.Create")]   // the service checks: maintenance, or the technician it was given to
     public async Task<IActionResult> Update(long id, [FromBody] UpdateWorkOrderRequest r, CancellationToken ct) => this.From(await maintenance.UpdateAsync(id, r, ct));
 
     [HttpPost("{id:long}/parts")]
@@ -364,7 +374,7 @@ public sealed class SupplyMaintenanceController(IMaintenanceService maintenance)
     public async Task<IActionResult> Parts(long id, [FromBody] WorkOrderPartsRequest r, CancellationToken ct) => this.From(await maintenance.IssuePartsAsync(id, r, ct));
 
     [HttpPost("{id:long}/close")]
-    [HasPermission("SupplyMaintenance.Edit")]
+    [HasPermission("SupplyMaintenance.Create")]   // the service checks: maintenance, or the technician it was given to
     public async Task<IActionResult> Close(long id, [FromBody] CloseWorkOrderRequest r, CancellationToken ct) => this.From(await maintenance.CloseAsync(id, r, ct));
 
     /// <summary>The service decides who may: the reporter at first, maintenance after.</summary>

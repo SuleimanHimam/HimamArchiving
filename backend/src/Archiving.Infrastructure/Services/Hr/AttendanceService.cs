@@ -95,6 +95,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
     private sealed class DayContext
     {
         public required HrCommon.Settings Settings { get; init; }
+        public required Dictionary<long, EmployeeCategory> Categories { get; init; }
         public required IReadOnlySet<DateOnly> Holidays { get; init; }
         public required Dictionary<long, ShiftType> Types { get; init; }
         public required Dictionary<(long, DateOnly), ShiftAssignment> Cells { get; init; }
@@ -113,7 +114,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                     _ => cell.ShiftTypeId is { } st && Types.TryGetValue(st, out var t) ? new(t, "Shift") : new(null, "NoShift"),
                 };
             if (Holidays.Contains(d)) return new(null, "Holiday");
-            if (Settings.Weekend.Contains(d.DayOfWeek)) return new(null, "Rest");
+            if (Settings.WeekendOf(Categories.GetValueOrDefault(employeeId, EmployeeCategory.Civil)).Contains(d.DayOfWeek)) return new(null, "Rest");
             return Settings.DefaultShiftTypeId is { } def && Types.TryGetValue(def, out var dt) ? new(dt, "Shift") : new(null, "NoShift");
         }
 
@@ -130,6 +131,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         return new DayContext
         {
             Settings = await HrCommon.SettingsAsync(db, ct),
+            Categories = await db.Employees.AsNoTracking().Where(e => employeeIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.Category, ct),
             Holidays = await HrCommon.HolidaysAsync(db, from, to, ct),
             Types = await db.ShiftTypes.AsNoTracking().ToDictionaryAsync(t => t.Id, ct),
             Cells = await db.ShiftAssignments.AsNoTracking()
@@ -202,7 +204,13 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
     public async Task<IReadOnlyList<AttendanceDayDto>> DayAsync(DateOnly date, long? siteId, CancellationToken ct = default)
     {
         var q = (await EmployeeService.ScopedQueryAsync(db, scope, ct)).Where(e => e.Status == EmployeeStatus.Active);
-        if (siteId is { } s) q = q.Where(e => e.SiteId == s);
+        if (siteId is { } s)
+        {
+            var away = await Secondments.LoadAsync(db, date, date, ct);
+            var visitors = away.To(s);
+            var here = await q.Where(e => e.SiteId == s || visitors.Contains(e.Id)).OrderBy(e => e.FullName).Take(1000).ToListAsync(ct);
+            return await DaysAsync(here.Where(e => away.SiteOn(e, date) == s).ToList(), date, date, ct);
+        }
         var employees = await q.OrderBy(e => e.FullName).Take(1000).ToListAsync(ct);
         return await DaysAsync(employees, date, date, ct);
     }
@@ -214,17 +222,19 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         if (me is null) return Result<IReadOnlyList<AttendanceDayDto>>.Fail("حسابك غير مرتبط بسجل موظف");
         var (first, last) = ShiftService.MonthRange(year, month);
         // The days to come as planned; a roster still being drawn up is not yet the employee's plan.
-        var published = await db.ShiftRosters.AnyAsync(r => r.SiteId == me.SiteId && r.Year == year && r.Month == month && r.Status == RosterStatus.Published, ct);
-        return Result<IReadOnlyList<AttendanceDayDto>>.Ok(await DaysAsync([me], first, last, ct, hidePlan: !published));
+        var published = await db.ShiftRosters.Where(r => r.Year == year && r.Month == month && r.Status == RosterStatus.Published).Select(r => r.SiteId).ToListAsync(ct);
+        var away = await Secondments.LoadAsync(db, first, last, ct);
+        return Result<IReadOnlyList<AttendanceDayDto>>.Ok(await DaysAsync([me], first, last, ct,
+            planned: d => away.SiteOn(me, d) is { } site && published.Contains(site)));
     }
 
     private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct,
-        bool hidePlan = false)
+        Func<DateOnly, bool>? planned = null)
     {
         var today = HrCommon.TodayLocal();
         var ids = employees.Select(e => e.Id).ToList();
         var ctx = await ContextAsync(ids, from, to, ct);
-        if (hidePlan) foreach (var cell in ctx.Cells.Keys.Where(k => k.Item2 > today).ToList()) ctx.Cells.Remove(cell);
+        if (planned is not null) foreach (var cell in ctx.Cells.Keys.Where(k => k.Item2 > today && !planned(k.Item2)).ToList()) ctx.Cells.Remove(cell);
         var exceptions = (await db.AttendanceExceptions.AsNoTracking()
             .Where(x => ids.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct));
         var names = employees.ToDictionary(e => e.Id, e => e.FullName);

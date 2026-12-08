@@ -22,6 +22,7 @@ public sealed class SupplyDocumentService(
 {
     public const string RequestType = "supply.document";
     private const string NotFound = "المحضر غير موجود";
+    internal const string ReceiverRequired = "اسم المستلم الموقّع مطلوب عند الصرف";
 
     public async Task<PagedResult<SupplyDocumentDto>> ListAsync(DocumentQuery q, CancellationToken ct = default)
     {
@@ -165,14 +166,94 @@ public sealed class SupplyDocumentService(
             ?? new ApprovalProgressDto("NotSubmitted", null, null, null, []));
     }
 
-    public async Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, CancellationToken ct = default)
+    private const string KeepersWord = "التأكيد لأمين المستودع المستلم";
+
+    public async Task<Result<string>> ReturnMineAsync(ReturnCustodyRequest r, CancellationToken ct = default)
+    {
+        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
+        if (me is null) return Result<string>.Fail("حسابك غير مرتبط بسجل موظف");
+        var ids = (r.AssetIds ?? []).Distinct().ToList();
+        if (ids.Count is 0 or > 100) return Result<string>.Fail("اختر القطع المُرجَعة");
+        var note = CoreGuards.CleanOrNull(r.Note);
+        if (note?.Length > 500) return Result<string>.Fail("الملاحظة أطول من 500 حرف");
+        var warehouse = await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.Id == r.WarehouseId && w.IsActive, ct);
+        if (warehouse is null) return Result<string>.Fail("المستودع غير موجود");
+
+        // One return per piece, however often the button is pressed.
+        return await db.InTransactionAsync(async () =>
+        {
+            await DbTransactions.LockAsync(db, $"supply.return:{me.Id}", ct);
+            var assets = await db.Assets.AsNoTracking().Where(a => ids.Contains(a.Id)).OrderBy(a => a.AssetNumber).ToListAsync(ct);
+            var held = await db.Custodies.Where(c => ids.Contains(c.AssetId) && c.EmployeeId == me.Id && c.ToDate == null).Select(c => c.AssetId).ToListAsync(ct);
+            var pending = await PendingReturnsAsync(db, ids, ct);
+            foreach (var id in ids)
+            {
+                var a = assets.FirstOrDefault(x => x.Id == id);
+                if (a is null || !held.Contains(id)) return Result<string>.Fail("القطعة ليست في عهدتك");
+                if (a.Status != AssetStatus.InCustody) return Result<string>.Fail($"الأصل {a.AssetNumber} في الصيانة. أرجعه بعد انتهائها");
+                if (pending.TryGetValue(id, out var number)) return Result<string>.Fail($"الأصل {a.AssetNumber} مُرجَع في {number} وبانتظار أمين المستودع");
+            }
+            var doc = new SupplyDocument
+            {
+                Type = DocumentType.RET, DocDate = SupplyCommon.Today(), WarehouseId = warehouse.Id, Notes = note,
+                Title = $"إرجاع عهدة: {me.FullName}", Status = DocumentStatus.AwaitingReceipt,
+                Number = await SupplyCommon.NumberAsync(numbering, SupplyCommon.DocumentNumbering(DocumentType.RET), "المحاضر", ct),
+            };
+            foreach (var a in assets)
+                doc.Lines.Add(new SupplyDocumentLine { ItemId = a.ItemId, Quantity = 1, AssetId = a.Id, SerialNumber = a.SerialNumber, Condition = a.Condition, UnitValue = a.Value });
+            db.SupplyDocuments.Add(doc);
+            await db.SaveChangesAsync(ct);
+            await SupplyCommon.NotifyKeeperAsync(db, warehouse.Id, "عهدة مُرجَعة بانتظار استلامك",
+                $"{doc.Number}: {me.FullName}، {string.Join("، ", assets.Select(a => a.AssetNumber))}", "SupplyDocument", doc.Id, ct);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Created", "SupplyDocument", doc.Id, doc.Number, ct: ct);
+            return Result<string>.Ok(doc.Number!);
+        }, x => x.Succeeded, ct);
+    }
+
+    public async Task<Result<SupplyDocumentDto>> RefuseReturnAsync(long id, string reason, CancellationToken ct = default)
     {
         var d = await FindTrackedAsync(id, ct);
         if (d is null) return Result<SupplyDocumentDto>.Fail(NotFound);
-        if (d.Type != DocumentType.MOV || d.Status != DocumentStatus.AwaitingReceipt)
+        if (d.Type != DocumentType.RET || d.Status != DocumentStatus.AwaitingReceipt) return Result<SupplyDocumentDto>.Fail("المحضر ليس بانتظار تأكيد الاستلام");
+        if (!(await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Contains(d.WarehouseId!.Value)) return Result<SupplyDocumentDto>.Fail(KeepersWord);
+        var why = CoreGuards.Clean(reason);
+        if (why.Length is 0 or > 1000) return Result<SupplyDocumentDto>.Fail("سبب الرفض مطلوب");
+        d.Status = DocumentStatus.Rejected;
+        d.DecisionNote = why;
+        await SupplyCommon.NotifyEmployeeAsync(db, await CreatorEmployeeAsync(d, ct), "لم تُستلم العهدة المُرجَعة", $"{d.Number}: {why}", SupplyCommon.CustodyNotice, d.Id, ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<SupplyDocumentDto>.Fail(CoreGuards.Stale); }
+        await audit.WriteAsync("Rejected", "SupplyDocument", d.Id, d.Number, newValues: why, ct: ct);
+        return await GetAsync(d.Id, ct);
+    }
+
+    /// <summary>The pieces already on their way back, and the number of the return each is on.</summary>
+    internal static async Task<Dictionary<long, string>> PendingReturnsAsync(AppDbContext db, IReadOnlyCollection<long> assetIds, CancellationToken ct) =>
+        (await (from l in db.SupplyDocumentLines.AsNoTracking()
+                join d in db.SupplyDocuments.AsNoTracking() on l.DocumentId equals d.Id
+                where l.AssetId != null && assetIds.Contains(l.AssetId.Value) && d.Type == DocumentType.RET
+                    && (d.Status == DocumentStatus.AwaitingReceipt || d.Status == DocumentStatus.Submitted)
+                select new { Asset = l.AssetId!.Value, d.Number }).ToListAsync(ct))
+        .GroupBy(x => x.Asset).ToDictionary(g => g.Key, g => g.First().Number ?? string.Empty);
+
+    public async Task<Result<SupplyDocumentDto>> ConfirmReceiptAsync(long id, ConfirmReceiptRequest? r = null, CancellationToken ct = default)
+    {
+        var d = await FindTrackedAsync(id, ct);
+        if (d is null) return Result<SupplyDocumentDto>.Fail(NotFound);
+        if (d.Type is not (DocumentType.MOV or DocumentType.RET) || d.Status != DocumentStatus.AwaitingReceipt)
             return Result<SupplyDocumentDto>.Fail("المحضر ليس بانتظار تأكيد الاستلام");
         var mine = await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct);
-        if (!mine.Contains(d.TargetWarehouseId!.Value)) return Result<SupplyDocumentDto>.Fail("التأكيد لأمين المستودع المستلم");
+        if (!mine.Contains((d.Type == DocumentType.MOV ? d.TargetWarehouseId : d.WarehouseId)!.Value)) return Result<SupplyDocumentDto>.Fail(KeepersWord);
+        // Nobody receives their own return: the keeper's custody goes back to somebody else.
+        if (d.Type == DocumentType.RET && d.CreatedBy == user.UserId) return Result<SupplyDocumentDto>.Fail("لا تستلم عهدة أرجعتها بنفسك. يستلمها مدير اللوازم");
+        if (d.Type == DocumentType.RET)
+            foreach (var line in d.Lines)
+                if (r?.Conditions is not null && r.Conditions.TryGetValue(line.Id, out var name))
+                {
+                    if (!Enum.TryParse<AssetCondition>(name, true, out var condition) || !Enum.IsDefined(condition)) return Result<SupplyDocumentDto>.Fail("الحالة غير صالحة");
+                    line.Condition = condition;
+                }
         try
         {
             await db.InTransactionAsync(async () =>
@@ -183,7 +264,8 @@ public sealed class SupplyDocumentService(
             }, _ => true, ct);
         }
         catch (DomainException ex) { db.ChangeTracker.Clear(); return Result<SupplyDocumentDto>.Fail(ex.Message); }
-        await SupplyCommon.NotifyEmployeeAsync(db, await CreatorEmployeeAsync(d, ct), "تم استلام النقل", d.Number ?? string.Empty, "SupplyDocument", d.Id, ct);
+        // Whoever returned a piece is told it left their custody.
+        if (d.Type == DocumentType.MOV) await SupplyCommon.NotifyEmployeeAsync(db, await CreatorEmployeeAsync(d, ct), "تم استلام النقل", d.Number ?? string.Empty, "SupplyDocument", d.Id, ct);
         await db.SaveChangesAsync(ct);
         return await GetAsync(d.Id, ct);
     }
@@ -255,6 +337,7 @@ public sealed class SupplyDocumentService(
                 DocumentType.MOV when a.WarehouseId != warehouseId || a.Status is AssetStatus.InCustody or AssetStatus.Disposed => "ليس في المستودع المرسل",
                 DocumentType.TRF or DocumentType.RET when a.Status != AssetStatus.InCustody => "ليس في عهدة",
                 DocumentType.DSP when a.Status == AssetStatus.Disposed => "مشطوب مسبقاً",
+                DocumentType.DSP when await SupplyCommon.IsHeldAsync(db, a.Id, ct) => SupplyCommon.StillHeld,
                 _ => null,
             };
             if (wrong is not null) return $"الأصل {a.AssetNumber} {wrong}";
@@ -277,6 +360,7 @@ public sealed class SupplyDocumentService(
         var header = new DocumentRules.Header(d.Type, r.WarehouseId, r.TargetWarehouseId, r.RecipientEmployeeId, r.RecipientOrgUnitId, r.Supplier, title);
         if (DocumentRules.Validate(header) is { } headerError) return headerError;
         if (r.DocDate == default) return "تاريخ المحضر مطلوب";
+        if (d.Type == DocumentType.ISS && CoreGuards.CleanOrNull(r.ReceivedByName) is null) return ReceiverRequired;
         if (r.Lines.Count is 0 or > 500) return "أضف صنفاً واحداً على الأقل (500 سطر كحد أقصى)";
 
         var mine = await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct);
@@ -335,6 +419,8 @@ public sealed class SupplyDocumentService(
             if (barcode?.Length > 64) return $"السطر {i}: الباركود طويل";
             var note = CoreGuards.CleanOrNull(l.Note);
             if (note?.Length > 500) return $"السطر {i}: الملاحظة طويلة";
+            if (isAsset && d.Type == DocumentType.RCV && l.UnitValue is null or 0 && note is null)
+                return $"السطر {i}: أدخل قيمة {item.Name}، أو سبب عدم وجود قيمة (مثل: هبة)";
             // An existing piece is described on the document as it is now; a return defaults to "good", as it is carried out.
             var piece = isAsset && d.Type != DocumentType.RCV ? assets[l.AssetId!.Value] : null;
             lines.Add(new SupplyDocumentLine

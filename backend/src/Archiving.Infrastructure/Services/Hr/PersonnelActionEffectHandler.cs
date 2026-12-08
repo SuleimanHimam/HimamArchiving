@@ -32,8 +32,10 @@ public sealed class PersonnelActionEffectHandler(
         var employee = a.EmployeeId is { } e ? await db.Employees.Where(x => x.Id == e).Select(x => x.FullName).FirstOrDefaultAsync(ct) : p.FullName;
         var unit = p.OrgUnitId is { } u ? await db.OrgUnits.Where(x => x.Id == u).Select(x => x.Name).FirstOrDefaultAsync(ct) : null;
         var seat = p.PositionId is { } s ? await db.Positions.Where(x => x.Id == s).Select(x => x.Title).FirstOrDefaultAsync(ct) : null;
+        var site = p.SiteId is { } st ? await db.Sites.Where(x => x.Id == st).Select(x => x.Name).FirstOrDefaultAsync(ct) : null;
         return new ApprovalDescription(ApprovalDescription.Facts(("action", a.ActionType.Name), ("employee", employee),
-            ("effectiveDate", $"{a.EffectiveDate:yyyy-MM-dd}"), ("orgUnit", unit), ("position", seat), ("jobTitle", p.JobTitle), ("reason", a.Reason)), [], []);
+            ("effectiveDate", $"{a.EffectiveDate:yyyy-MM-dd}"), ("orgUnit", unit), ("position", seat), ("jobTitle", p.JobTitle), ("site", site),
+            ("to", p.ToDate is { } to ? $"{to:yyyy-MM-dd}" : null), ("reason", a.Reason)), [], []);
     }
 
     public async Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) =>
@@ -73,13 +75,15 @@ public sealed class PersonnelActionEffectHandler(
             case PersonnelActionEffect.Transfer:
             {
                 var e = await EmployeeAsync(a, ct);
-                if (p.PositionId is { } seat && seat != e.PositionId
+                // A seat given on the departments screen is the employee's without being on their file.
+                var oldSeat = e.PositionId ?? (e.UserId is { } login
+                    ? await db.Positions.Where(x => x.CurrentOccupantUserId == login).OrderBy(x => x.Id).Select(x => (long?)x.Id).FirstOrDefaultAsync(ct) : null);
+                if (p.PositionId is { } seat && seat != oldSeat
                     && await PersonnelActionService.SeatTakenAsync(db, seat, e.Id, e.UserId, ct) is { } taken)
                     throw new DomainException(taken + ". أعد الحركة لتصحيحها");
-                before = new { e.OrgUnitId, e.PositionId, e.JobTitle, e.SiteId };
-                var oldSeat = e.PositionId;
+                before = new { e.OrgUnitId, PositionId = oldSeat, e.JobTitle, e.SiteId };
                 // Moving to another unit without a new seat leaves the old seat behind: it belongs to the old unit.
-                e.PositionId = p.PositionId ?? (p.OrgUnitId == e.OrgUnitId ? e.PositionId : null);
+                e.PositionId = p.PositionId ?? (p.OrgUnitId == e.OrgUnitId ? oldSeat : null);
                 e.OrgUnitId = p.OrgUnitId!.Value;
                 e.JobTitle = p.JobTitle ?? e.JobTitle;
                 e.SiteId = p.SiteId ?? e.SiteId;
@@ -116,8 +120,9 @@ public sealed class PersonnelActionEffectHandler(
                 break;
             }
 
-            // Recorded on the file; the payroll and permissions consequences are built with those modules.
+            // The executed action itself moves the place of work, between its dates (Secondments).
             case PersonnelActionEffect.Second:
+            // Recorded on the file; the payroll consequences are built with that module.
             case PersonnelActionEffect.Allowance:
             case PersonnelActionEffect.Penalty:
                 after = p;

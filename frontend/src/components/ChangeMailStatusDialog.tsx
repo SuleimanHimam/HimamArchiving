@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Save } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { todayHebron } from '../lib/hrtUtils'
 import { Dialog, DialogContent } from './ui/dialog'
 import SearchSelect, { type SSOption } from './SearchSelect'
 import DatePicker from './DatePicker'
@@ -38,7 +39,7 @@ export default function ChangeMailStatusDialog({
     const current = STATUS_NAMES.indexOf(item.status as (typeof STATUS_NAMES)[number])
     setStatus(current === -1 ? null : current)
     setStatusLabel(current === -1 ? '' : t(`corr.status.${STATUS_NAMES[current]}`, { defaultValue: item.status }))
-    setDate(new Date().toISOString().slice(0, 10))
+    setDate(todayHebron())
     setNote('')
     setError('')
   }, [item?.id, open, t])

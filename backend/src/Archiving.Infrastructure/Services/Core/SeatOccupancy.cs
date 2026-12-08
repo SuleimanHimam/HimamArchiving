@@ -33,9 +33,11 @@ internal static class SeatOccupancy
         // Only when the occupant is this employee's login, so a seat someone else holds is never cleared.
         var stale = new[] { previousSeatId, seatId }.Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
         var logins = new[] { previousUserId, employee.UserId }.Where(id => id is not null).Select(id => id!.Value).Distinct().ToList();
-        if (stale.Count > 0 && logins.Count > 0)
+        // Out of service leaves every seat, those given on the departments screen and never put on the file included.
+        var gone = employee.Status != EmployeeStatus.Active;
+        if ((stale.Count > 0 || gone) && logins.Count > 0)
         {
-            var held = await db.Positions.Where(p => stale.Contains(p.Id) && p.CurrentOccupantUserId != null
+            var held = await db.Positions.Where(p => (gone || stale.Contains(p.Id)) && p.CurrentOccupantUserId != null
                 && logins.Contains(p.CurrentOccupantUserId!.Value)).ToListAsync(ct);
             foreach (var p in held.Where(p => p.Id != seatId || p.CurrentOccupantUserId != holder))
                 await SetAsync(db, p, null, ct);

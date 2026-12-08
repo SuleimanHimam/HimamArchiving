@@ -75,6 +75,10 @@ public class WorkflowStage : BaseEntity
     /// </summary>
     public string? Color { get; set; }
 
+    /// <summary>The personnel unit's check (تدقيق شؤون الموظفين): printed in that unit's section of a request's paper
+    /// form rather than as a manager's decision.</summary>
+    public bool IsHrAudit { get; set; }
+
     public WorkflowDefinition WorkflowDefinition { get; set; } = null!;
 }
 
@@ -115,6 +119,8 @@ public class WorkflowTask : BaseEntity
     public long StageId { get; set; }
     public long? AssignedToPositionId { get; set; }
     public long? AssignedToUserId { get; set; }                // resolved occupant at assignment time
+    /// <summary>Whose decision it was to make, when they were on leave and the assignee stands in for them.</summary>
+    public long? StandInForUserId { get; set; }
     public WorkflowTaskStatus Status { get; set; } = WorkflowTaskStatus.Pending;
     public DateTime DueAt { get; set; }
     public WorkflowActionType ActionTaken { get; set; } = WorkflowActionType.None;

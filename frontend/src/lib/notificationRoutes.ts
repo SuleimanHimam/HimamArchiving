@@ -11,6 +11,8 @@ type Route = (id: number, can: (perm: string) => boolean) => string
 
 /** An approval's result is sent as "approval:<request type>" with the source record's id. */
 export const APPROVAL_RESULT_PREFIX = 'approval:'
+/** One stage approved and it moved on: the same screens. */
+const PROGRESS_PREFIX = 'progress:'
 
 /** A leave request: HR staff see it on the leave screen (they may have filed it for someone); everyone else in self-service. */
 const leave: Route = (id, can) => (can('HrLeave.View') ? `/app/hr-leave?leave=${id}` : `/app/me?leave=${id}`)
@@ -54,7 +56,8 @@ const ROUTES: Record<string, Route> = {
 export function notificationRoute(n: NotificationTarget, can: (perm: string) => boolean): string | null {
   // A zero id is "no record" (e.g. a mail filed without a document).
   if (!n.entityType || !n.entityId) return null
-  return ROUTES[n.entityType]?.(n.entityId, can) ?? null
+  const type = n.entityType.startsWith(PROGRESS_PREFIX) ? APPROVAL_RESULT_PREFIX + n.entityType.slice(PROGRESS_PREFIX.length) : n.entityType
+  return ROUTES[type]?.(n.entityId, can) ?? null
 }
 
 /** The records an entry of «نشاطي الأخير» opens. The rest have no screen of their own, or are named only by their module. */

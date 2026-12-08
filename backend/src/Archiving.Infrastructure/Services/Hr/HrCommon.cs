@@ -24,19 +24,53 @@ internal static class HrCommon
     public static DateOnly TodayLocal() => DateOnly.FromDateTime(ToLocal(DateTime.UtcNow));
 
     public sealed record Settings(IReadOnlySet<DayOfWeek> Weekend, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId,
-        ApproverAbsenceMode ApproverAbsence, bool LeaveInMail);
+        ApproverAbsenceMode ApproverAbsence, bool LeaveInMail)
+    {
+        public required IReadOnlyDictionary<EmployeeCategory, IReadOnlySet<DayOfWeek>> Weekends { private get; init; }
+
+        /// <summary>The weekly days off of this category. Whoever is on a published roster goes by the roster instead.</summary>
+        public IReadOnlySet<DayOfWeek> WeekendOf(EmployeeCategory category) => Weekends[category];
+    }
+
+    /// <summary>Interim, until the authority says: Friday and Saturday where nothing was set.</summary>
+    private static readonly IReadOnlySet<DayOfWeek> UsualWeekend = new HashSet<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Saturday };
 
     public static async Task<Settings> SettingsAsync(AppDbContext db, CancellationToken ct)
     {
         var rows = await db.HrSettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        var general = WorkCalendar.ParseWeekend(rows.GetValueOrDefault(HrSettingKeys.WeekendDays));
+        if (general.Count == 0) general = UsualWeekend;
         return new Settings(
-            WorkCalendar.ParseWeekend(rows.GetValueOrDefault(HrSettingKeys.WeekendDays)),
+            general,
             long.TryParse(rows.GetValueOrDefault(HrSettingKeys.DefaultShiftTypeId), out var s) ? s : null,
             long.TryParse(rows.GetValueOrDefault(HrSettingKeys.AbsenceLeaveTypeId), out var l) ? l : null,
             // Unset or unreadable: the interim default.
             Enum.TryParse<ApproverAbsenceMode>(rows.GetValueOrDefault(HrSettingKeys.ApproverAbsence), out var m) && Enum.IsDefined(m)
                 ? m : ApproverAbsenceMode.SubstituteThenUp,
-            rows.GetValueOrDefault(HrSettingKeys.LeaveInMail) != "false");
+            rows.GetValueOrDefault(HrSettingKeys.LeaveInMail) != "false")
+        {
+            Weekends = Enum.GetValues<EmployeeCategory>().ToDictionary(c => c,
+                c => rows.TryGetValue(HrSettingKeys.WeekendOf(c), out var own) ? WorkCalendar.ParseWeekend(own) : general),
+        };
+    }
+
+    /// <summary>
+    /// The days of the period the employee works: by the published roster on the days they are on one, by their
+    /// category's weekend and the official holidays on the rest.
+    /// </summary>
+    public static async Task<int> WorkingDaysAsync(AppDbContext db, Employee e, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var weekend = (await SettingsAsync(db, ct)).WeekendOf(e.Category);
+        var holidays = await HolidaysAsync(db, from, to, ct);
+        var published = (await db.ShiftRosters.AsNoTracking().Where(r => r.Status == RosterStatus.Published)
+            .Select(r => new { r.SiteId, r.Year, r.Month }).ToListAsync(ct)).Select(r => (r.SiteId, r.Year, r.Month)).ToHashSet();
+        var cells = (await db.ShiftAssignments.AsNoTracking()
+                .Where(a => a.EmployeeId == e.Id && a.Date >= from && a.Date <= to && a.Kind != RosterCellKind.Leave && a.SiteId != null).ToListAsync(ct))
+            .Where(a => published.Contains((a.SiteId!.Value, a.Date.Year, a.Date.Month))).ToDictionary(a => a.Date, a => a.Kind);
+        var days = 0;
+        for (var d = from; d <= to; d = d.AddDays(1))
+            if (cells.TryGetValue(d, out var cell) ? cell == RosterCellKind.Shift : WorkCalendar.IsWorkingDay(d, weekend, holidays)) days++;
+        return days;
     }
 
     public static async Task<IReadOnlySet<DateOnly>> HolidaysAsync(AppDbContext db, DateOnly from, DateOnly to, CancellationToken ct) =>

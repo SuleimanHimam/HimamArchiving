@@ -19,6 +19,8 @@ public static class SupplySettingKeys
     /// <summary>Approval path for a document type: "workflow.RCV", "workflow.ISS", … and "workflow.REQ" for issue requests.</summary>
     public static string Workflow(string type) => $"workflow.{type}";
     public const string IssueRequestWorkflow = "workflow.REQ";
+    /// <summary>The path of the monthly quota's requests; without one they take <see cref="IssueRequestWorkflow"/>.</summary>
+    public const string QuotaWorkflow = "workflow.QUOTA";
     /// <summary>Accumulated maintenance cost as % of asset value above which replacement is suggested. Empty = never.</summary>
     public const string ReplacementCostPercent = "replacement_cost_percent";
     /// <summary>Days before warranty end to raise an alert.</summary>

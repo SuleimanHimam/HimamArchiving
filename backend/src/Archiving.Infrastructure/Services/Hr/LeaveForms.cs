@@ -52,10 +52,10 @@ public sealed class LeaveForms(AppDbContext db) : IRequestForm
         }
 
         // Back on the first working day after the leave, on the calendar its days were counted by.
-        var settings = await HrCommon.SettingsAsync(db, ct);
+        var weekend = (await HrCommon.SettingsAsync(db, ct)).WeekendOf(e.Category);
         var holidays = await HrCommon.HolidaysAsync(db, l.ToDate, l.ToDate.AddDays(60), ct);
         var back = l.ToDate.AddDays(1);
-        for (var i = 0; i < 60 && !WorkCalendar.IsWorkingDay(back, settings.Weekend, holidays); i++) back = back.AddDays(1);
+        for (var i = 0; i < 60 && !WorkCalendar.IsWorkingDay(back, weekend, holidays); i++) back = back.AddDays(1);
 
         return new LeaveForm(head.Name, head.NameEn, head.Logo, l.LeaveType.Kind, l.LeaveType.Name,
             l.Number ?? request?.Number ?? $"#{l.Id}", l.Status, e.EmployeeNumber, e.FullName, e.JobTitle, unit, l.LeaveType.Unit, l.FromDate, l.ToDate,

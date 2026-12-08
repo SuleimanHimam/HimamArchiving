@@ -164,6 +164,10 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         if (e is null) return Result<PositionDto>.Fail("المنصب غير موجود");
         var unit = await db.OrgUnits.FirstOrDefaultAsync(u => u.Id == r.OrgUnitId, ct);
         if (unit is null) return Result<PositionDto>.Fail("الوحدة التنظيمية غير موجودة");
+        // Switched off, it would keep its holder and the requests that reach them (QA, 8 December).
+        if (e.IsActive && !r.IsActive && (e.CurrentOccupantUserId is not null
+                || await db.Employees.AnyAsync(x => x.PositionId == id && x.Status != Archiving.Domain.Core.EmployeeStatus.Terminated, ct)))
+            return Result<PositionDto>.Fail("المقعد مشغول. فرّغه أولاً بحركة نقل أو انتهاء خدمة لشاغله");
 
         e.Title = r.Title;
         e.Code = r.Code;

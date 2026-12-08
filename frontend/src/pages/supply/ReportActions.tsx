@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileSpreadsheet, Printer } from 'lucide-react'
+import { todayHebron } from '../../lib/hrtUtils'
 import { openFile } from '../../lib/openFile'
 import { blobError, printPdf } from '../../lib/printPdf'
 import { supply, type ReportName } from '../../lib/supply'
@@ -19,7 +20,7 @@ export default function ReportActions({ report, params, disabled }: {
     try {
       const file = await supply.reportFile(report, format, params)
       if (format === 'pdf') printPdf(file)
-      else openFile(file, `${report}-${params.to ?? new Date().toISOString().slice(0, 10)}.xlsx`)
+      else openFile(file, `${report}-${params.to ?? todayHebron()}.xlsx`)
     } catch (err) { toast.error(await blobError(err, t('hrt.print.failed'))) }
     finally { setBusy(false) }
   }

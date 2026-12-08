@@ -241,7 +241,9 @@ public sealed class PersonnelActionService(
         string? error = type.Effect switch
         {
             PersonnelActionEffect.Transfer when p.OrgUnitId is not { } unit => "الوحدة التنظيمية الجديدة مطلوبة",
-            PersonnelActionEffect.Transfer when p.OrgUnitId == employee.OrgUnitId && p.PositionId == employee.PositionId
+            // Within the unit it may still change the seat, the title or the place of work; left empty, each stays as it is.
+            PersonnelActionEffect.Transfer when p.OrgUnitId == employee.OrgUnitId && (p.PositionId ?? employee.PositionId) == employee.PositionId
+                    && (p.JobTitle ?? employee.JobTitle) == employee.JobTitle && (p.SiteId ?? employee.SiteId) == employee.SiteId
                 => "الموظف في هذه الوحدة أصلاً",
             PersonnelActionEffect.Promote when p.GradeId is null => "الدرجة الجديدة مطلوبة",
             PersonnelActionEffect.Confirm when p.AppointmentTypeId is null => "نوع التعيين الجديد مطلوب",
@@ -322,6 +324,7 @@ public sealed class PersonnelActionService(
     {
         var ids = rows.Where(r => r.EmployeeId is not null).Select(r => r.EmployeeId!.Value).Distinct().ToList();
         var names = await db.Employees.AsNoTracking().Where(e => ids.Contains(e.Id)).ToDictionaryAsync(e => e.Id, e => e.FullName, ct);
+        var details = await ActionDetails.LoadAsync(db, rows, ct);
         return rows.Select(a =>
         {
             var payload = Payload(a);
@@ -329,7 +332,7 @@ public sealed class PersonnelActionService(
                 a.ActionType?.Effect.ToString() ?? string.Empty, a.EmployeeId,
                 a.EmployeeId is { } e ? names.GetValueOrDefault(e) : payload.FullName,
                 a.Status.ToString(), a.EffectiveDate, a.Reason, payload, a.BeforeJson, a.AfterJson,
-                a.ApprovalRequestId, a.ExecutedAt, a.DecisionNote, a.CreatedAt, Convert.ToBase64String(a.RowVersion));
+                a.ApprovalRequestId, a.ExecutedAt, a.DecisionNote, a.CreatedAt, Convert.ToBase64String(a.RowVersion), details[a.Id]);
         }).ToList();
     }
 }

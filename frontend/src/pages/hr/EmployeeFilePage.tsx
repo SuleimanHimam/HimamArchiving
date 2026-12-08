@@ -284,7 +284,9 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
         <Field label={t('hr.employees.unit')}>{e.orgUnitName ?? '—'}</Field>
         <Field label={t('hr.employees.jobTitle')}>{e.jobTitle}</Field>
         <Field label={t('hr.file.seat')}>{seat?.title ?? '—'}</Field>
-        <Field label={t('hr.employees.site')}>{e.siteName ?? '—'}</Field>
+        <Field label={t('hr.employees.site')}>
+          {e.secondedSiteName ? t('hr.file.seconded', { site: e.secondedSiteName, until: e.secondedUntil, home: e.siteName ?? '—' }) : e.siteName ?? '—'}
+        </Field>
         <Field label={t('hrt.org.directManager')}>{manager ? manager.fullName : t('hrt.org.noManagerFound')}</Field>
         <Field label={t('hr.account.label')}><AccountLink file={file} /></Field>
         <Field label={t('hr.file.grade')}>{lookupName(grades, file.profile.gradeId) ?? '—'}</Field>

@@ -56,6 +56,17 @@ public sealed class InternalMailService(
                         && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))))));
     }
 
+    /// <summary>What the caller's clearance lets them read. An approval request's messages are always open to those on
+    /// its path: whoever asked for a leave or has to decide it reads it, whatever their clearance (QA 74).</summary>
+    private IQueryable<InternalMail> Cleared(IQueryable<InternalMail> q)
+    {
+        const string approval = Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType;
+        var (me, clearance) = (Uid, currentUser.Clearance);
+        return q.Where(x => x.Classification <= clearance
+            || ((x.SenderUserId == me || x.Reads.Any(rd => rd.UserId == me))
+                && db.WorkflowInstances.Any(i => i.Id == x.WorkflowInstanceId && i.EntityType == approval)));
+    }
+
     // ── Create ────────────────────────────────────────────────────────────────
 
     public async Task<Result<InternalDetailDto>> ComposeAsync(ComposeInternalRequest r, CancellationToken ct = default)
@@ -181,14 +192,13 @@ public sealed class InternalMailService(
 
     public async Task<Result<InternalDetailDto>> GetByIdAsync(long id, CancellationToken ct = default)
     {
-        var allowed = await (await MineAsync(db.InternalMails.AsNoTracking(), ct))
-            .AnyAsync(x => x.Id == id && x.Classification <= currentUser.Clearance, ct);
+        var allowed = await Cleared(await MineAsync(db.InternalMails.AsNoTracking(), ct)).AnyAsync(x => x.Id == id, ct);
         return allowed ? Ok(await LoadDetailAsync(id, ct)) : Fail("المراسلة غير موجودة أو لا تملك صلاحية الوصول");
     }
 
     public async Task<PagedResult<InternalListItemDto>> ListAsync(InternalListFilter f, CancellationToken ct = default)
     {
-        var q = db.InternalMails.AsNoTracking().Where(x => x.Classification <= currentUser.Clearance);
+        var q = Cleared(db.InternalMails.AsNoTracking());
         q = f.Folder switch
         {
             /* وارد — messages addressed to me that somebody else wrote.
@@ -283,7 +293,7 @@ public sealed class InternalMailService(
     {
         var term = (query ?? string.Empty).Trim();
         if (term.Length == 0) return new PagedResult<InternalListItemDto> { Items = [], Page = 1, PageSize = pageSize, TotalCount = 0 };
-        var q = db.InternalMails.AsNoTracking().Where(x => x.Classification <= currentUser.Clearance)
+        var q = Cleared(db.InternalMails.AsNoTracking())
             .Where(x => EF.Functions.Like(x.Subject, $"%{term}%")
                      || (x.Body != null && EF.Functions.Like(x.Body, $"%{term}%"))
                      || (x.Keywords != null && EF.Functions.Like(x.Keywords, $"%{term}%"))
@@ -310,14 +320,14 @@ public sealed class InternalMailService(
 
     public async Task<IReadOnlyList<InternalThreadNodeDto>> GetThreadAsync(long id, CancellationToken ct = default)
     {
-        var root = await (await MineAsync(db.InternalMails.AsNoTracking(), ct))
-            .Where(x => x.Id == id && x.Classification <= currentUser.Clearance)
+        var root = await Cleared(await MineAsync(db.InternalMails.AsNoTracking(), ct))
+            .Where(x => x.Id == id)
             .Select(x => new { x.Id, x.ParentId }).FirstOrDefaultAsync(ct);
         if (root is null) return [];
         var rootId = root.ParentId ?? root.Id;
 
-        var members = await (await MineAsync(db.InternalMails.AsNoTracking(), ct))
-            .Where(x => (x.Id == rootId || x.ParentId == rootId) && x.Classification <= currentUser.Clearance)
+        var members = await Cleared(await MineAsync(db.InternalMails.AsNoTracking(), ct))
+            .Where(x => x.Id == rootId || x.ParentId == rootId)
             .Select(x => new { x.Id, x.MailNumber, x.Subject, x.Status, x.MailDate, x.ReplyToId, x.SenderName, x.Body })
             .ToListAsync(ct);
 
@@ -331,8 +341,7 @@ public sealed class InternalMailService(
 
     public async Task<IReadOnlyList<InternalReadDto>> GetReadStatusAsync(long id, CancellationToken ct = default)
     {
-        var allowed = await (await MineAsync(db.InternalMails.AsNoTracking(), ct))
-            .AnyAsync(x => x.Id == id && x.Classification <= currentUser.Clearance, ct);
+        var allowed = await Cleared(await MineAsync(db.InternalMails.AsNoTracking(), ct)).AnyAsync(x => x.Id == id, ct);
         if (!allowed) return [];
         var reads = await db.InternalReads.AsNoTracking().Where(r => r.InternalMailId == id).ToListAsync(ct);
         var userIds = reads.Select(r => r.UserId).Distinct().ToList();
@@ -351,7 +360,7 @@ public sealed class InternalMailService(
         var now = DateTime.UtcNow;
         if (row is null)
         {
-            if (!await (await MineAsync(db.InternalMails, ct)).AnyAsync(x => x.Id == id && x.Classification <= currentUser.Clearance, ct))
+            if (!await Cleared(await MineAsync(db.InternalMails, ct)).AnyAsync(x => x.Id == id, ct))
                 return FailBool("المراسلة غير موجودة");
             db.InternalReads.Add(new InternalRead
             {
@@ -562,8 +571,7 @@ public sealed class InternalMailService(
     }
 
     private async Task<InternalMail?> LoadForActionAsync(long id, CancellationToken ct) =>
-        await (await MineAsync(db.InternalMails.Include(x => x.Recipients), ct))
-            .FirstOrDefaultAsync(x => x.Id == id && x.Classification <= currentUser.Clearance, ct);
+        await Cleared(await MineAsync(db.InternalMails.Include(x => x.Recipients), ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
 
     private async Task<InternalDetailDto> LoadDetailAsync(long id, CancellationToken ct)
     {

@@ -9,7 +9,7 @@ import { LabeledSelect } from '../../components/ui/labeled-input'
 import { PageHead } from '../hr/hrShared'
 import { EmployeeSelect } from '../hr/hrtShared'
 import ReportActions from './ReportActions'
-import { AssetStatusPill, Folders } from './supplyShared'
+import { AssetValue, AssetStatusPill, Folders } from './supplyShared'
 
 type Mode = 'employee' | 'unit'
 
@@ -68,7 +68,7 @@ export default function CustodyPage() {
                 {data?.assets.map((a) => (
                   <tr key={a.id} className="reg-row" onClick={() => navigate(`/app/supply-assets/${a.id}`)}>
                     <td dir="ltr" className="mono">{a.assetNumber}</td><td>{a.itemName}</td><td dir="ltr">{a.serialNumber ?? '—'}</td>
-                    <td>{a.holderName}</td><td><AssetStatusPill status={a.status} /></td><td className="num">{money(a.value)}</td><td dir="ltr">{day(a.lastCountedDate)}</td>
+                    <td>{a.holderName}</td><td><AssetStatusPill status={a.status} /></td><td className="num"><AssetValue value={a.value} /></td><td dir="ltr">{day(a.lastCountedDate)}</td>
                   </tr>
                 ))}
               </tbody>
