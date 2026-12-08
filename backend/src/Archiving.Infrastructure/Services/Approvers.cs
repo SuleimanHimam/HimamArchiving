@@ -7,7 +7,7 @@ namespace Archiving.Infrastructure.Services;
 internal static class Approvers
 {
     /// <summary>
-    /// True when the task's person, its seat's occupant or that seat's delegate can act: an account that is
+    /// True when the task's person, its seat's occupant (or whoever acts on it) or that seat's delegate can act: an account that is
     /// not switched off or deleted, and not the requester (<paramref name="requester"/>), who never decides
     /// his own request.
     /// </summary>
@@ -19,9 +19,9 @@ internal static class Approvers
         {
             var now = DateTime.UtcNow;
             people.AddRange(await db.Positions
-                .Where(p => p.CurrentOccupantUserId != null && (p.Id == seat || db.PositionDelegations.Any(d =>
+                .Where(p => (p.CurrentOccupantUserId ?? p.ActingUserId) != null && (p.Id == seat || db.PositionDelegations.Any(d =>
                     d.FromPositionId == seat && d.ToPositionId == p.Id && d.IsActive && d.StartDate <= now && d.EndDate >= now)))
-                .Select(p => p.CurrentOccupantUserId!.Value).ToListAsync(ct));
+                .Select(p => (p.CurrentOccupantUserId ?? p.ActingUserId)!.Value).ToListAsync(ct));
         }
         people = people.Where(p => p != requester).Distinct().ToList();
         if (people.Count == 0) return false;

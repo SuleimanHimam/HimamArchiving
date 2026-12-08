@@ -41,7 +41,7 @@ public sealed class LeavePathRoutingTests
 
     private sealed record Rig(AppDbContext Db, MutableCurrentUser Me, WorkflowService Engine, long InstanceId);
 
-    private static async Task<Rig> StartAsync(long requester, bool directorVacant = false, WorkflowStage? second = null)
+    private static async Task<Rig> StartAsync(long requester, bool directorVacant = false, WorkflowStage? second = null, long? actingDirector = null)
     {
         var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         db.Institutions.Add(new Institution { Id = 1, Name = "مؤسسة الاختبار" });
@@ -53,7 +53,7 @@ public sealed class LeavePathRoutingTests
             new OrgUnit { Id = Office, InstitutionId = 1, ParentId = Presidency, Name = "مكتب تجريبي", Type = OrgUnitType.Office, ManagerPositionId = 104 });
         db.Positions.AddRange(
             new Position { Id = 100, Title = "الرئيس", OrgUnitId = Presidency, CurrentOccupantUserId = President },
-            new Position { Id = 101, Title = "المدير العام", OrgUnitId = Directorate, CurrentOccupantUserId = directorVacant ? null : GeneralDirector },
+            new Position { Id = 101, Title = "المدير العام", OrgUnitId = Directorate, CurrentOccupantUserId = directorVacant ? null : GeneralDirector, ActingUserId = actingDirector },
             new Position { Id = 102, Title = "مدير الدائرة", OrgUnitId = Department, CurrentOccupantUserId = DepartmentHead },
             new Position { Id = 103, Title = "رئيس القسم", OrgUnitId = Section, CurrentOccupantUserId = SectionHead },
             new Position { Id = 104, Title = "مدير المكتب", OrgUnitId = Office, CurrentOccupantUserId = OfficeHead });
@@ -199,5 +199,35 @@ public sealed class LeavePathRoutingTests
         Assert.True(acted.Succeeded, acted.Error);
         Assert.Equal(WorkflowStatus.Rejected, await StatusAsync(r));
         Assert.False(await r.Db.WorkflowTasks.AnyAsync(t => t.WorkflowInstanceId == r.InstanceId && t.AssignedToUserId == GeneralDirector));
+    }
+
+    [Fact]
+    public async Task Whoever_acts_on_a_vacant_seat_receives_its_requests()
+    {
+        var r = await StartAsync(Clerk, directorVacant: true, actingDirector: DepartmentHead);
+
+        await ApproveAsAsync(r, SectionHead);
+        await ApproveAsAsync(r, DepartmentHead);
+
+        Assert.Equal(WorkflowStatus.Completed, await StatusAsync(r));
+    }
+
+    [Fact]
+    public async Task Whoever_acts_on_the_seat_above_them_never_decides_their_own_request()
+    {
+        var r = await StartAsync(DepartmentHead, directorVacant: true, actingDirector: DepartmentHead);
+
+        await ApproveAsAsync(r, President);
+
+        Assert.Equal(WorkflowStatus.Completed, await StatusAsync(r));
+    }
+
+    [Fact]
+    public async Task An_occupied_seat_is_its_occupants_whoever_was_acting_on_it()
+    {
+        var r = await StartAsync(Clerk, actingDirector: DepartmentHead);
+
+        await ApproveAsAsync(r, SectionHead);
+        await ApproveAsAsync(r, GeneralDirector);
     }
 }

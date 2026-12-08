@@ -20,7 +20,9 @@ public sealed record OrgTreeNodeDto(
     int VacantSeats,
     int Employees,
     long? SiteId,
-    string? SiteName);
+    string? SiteName,
+    string? ActingManagerName = null,
+    DateOnly? ActingManagerUntil = null);
 
 /// <summary>
 /// Read side of the structure: the whole tree in one call for the table and chart views, and the

@@ -342,7 +342,7 @@ public sealed class IssueRequestService(
         // screen has no seat on the employee record.
         return await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.PositionId == s && e.Status == EmployeeStatus.Active, ct)
             ?? await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Status == EmployeeStatus.Active && e.UserId != null
-                && db.Positions.Any(p => p.Id == s && p.CurrentOccupantUserId == e.UserId), ct);
+                && db.Positions.Any(p => p.Id == s && (p.CurrentOccupantUserId ?? p.ActingUserId) == e.UserId), ct);
     }
 
     /// <summary>Own requests; with SupplyRequests.View also the units in scope and the caller's warehouses.</summary>

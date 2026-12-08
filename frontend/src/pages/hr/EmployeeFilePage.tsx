@@ -269,12 +269,14 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
   // Computed from the org structure (unit manager seat, walking up), never stored on the employee.
   const manager = useQuery({ queryKey: ['hr', 'manager', e.id], queryFn: () => hrTime.manager(e.id) }).data
   // The seat, by title (QA bug 26: a hire's seat was saved but not shown anywhere).
-  const seat = useQuery({
+  const seats = useQuery({
     queryKey: ['hr', 'positions', 'all'],
     queryFn: () => organization.positions(),
     enabled: e.positionId != null || e.userId != null,
+  }).data ?? []
   // A seat given on the departments screen names its holder's account, and may be in another unit.
-  }).data?.find((p) => (e.positionId != null ? p.id === e.positionId : p.currentOccupantUserId === e.userId))
+  const seat = seats.find((p) => (e.positionId != null ? p.id === e.positionId : p.currentOccupantUserId === e.userId))
+  const acting = e.userId == null ? [] : seats.filter((p) => p.actingUserId === e.userId)
   return (
     <section className="doc-card">
       <div className="form-grid">
@@ -284,6 +286,13 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
         <Field label={t('hr.employees.unit')}>{e.orgUnitName ?? '—'}</Field>
         <Field label={t('hr.employees.jobTitle')}>{e.jobTitle}</Field>
         <Field label={t('hr.file.seat')}>{seat?.title ?? '—'}</Field>
+        {acting.length > 0 && (
+          <Field label={t('hr.file.acting')}>
+            {acting.map((p) => (
+              <div key={p.id}>{t(p.actingUntil ? 'hr.file.actingSeatUntil' : 'hr.file.actingSeat', { seat: p.title, unit: p.orgUnitName, until: p.actingUntil })}</div>
+            ))}
+          </Field>
+        )}
         <Field label={t('hr.employees.site')}>
           {e.secondedSiteName ? t('hr.file.seconded', { site: e.secondedSiteName, until: e.secondedUntil, home: e.siteName ?? '—' }) : e.siteName ?? '—'}
         </Field>

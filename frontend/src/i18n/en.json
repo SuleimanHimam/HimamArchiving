@@ -1243,7 +1243,10 @@
       "laterPhase": "Built in a later phase",
       "noProfile": "No data entered yet",
       "seat": "Seat",
-      "seconded": "{{site}} (seconded until {{until}}) · home: {{home}}"
+      "seconded": "{{site}} (seconded until {{until}}) · home: {{home}}",
+      "acting": "Acting as",
+      "actingSeat": "{{seat}} · {{unit}}",
+      "actingSeatUntil": "{{seat}} · {{unit}} (until {{until}})"
     },
     "actionStatus": {
       "Draft": "Draft",
@@ -1259,6 +1262,7 @@
       "Promote": "Promotion",
       "Transfer": "Transfer",
       "Second": "Secondment",
+      "Act": "Acting appointment",
       "Allowance": "Allowance or fixed deduction",
       "Penalty": "Penalty",
       "Suspend": "Suspension",
@@ -1315,7 +1319,13 @@
         "status": "Status",
         "clearanceNumber": "Clearance number",
         "notes": "Notes"
-      }
+      },
+      "actingUnit": "Vacant seat's unit",
+      "vacantSeat": "Vacant seat",
+      "noVacantSeat": "No vacant seat in this unit",
+      "seatActing": "{{title}} (acting: {{name}})",
+      "actingTo": "Until (optional)",
+      "actingHint": "The employee keeps their own seat and receives the vacant seat's requests from the effective date. It ends by itself on its end date, or when somebody is appointed to the seat. To end one with no date, record another acting appointment on the same seat with an end date."
     },
     "clearance": {
       "title": "Clearances",
@@ -2528,7 +2538,9 @@
       "employees": "Staff",
       "shown": "Shown"
     },
-    "occupantHint": "The seat holder follows the employee: it changes by hire or transfer (personnel action), or by placing the employee on the seat and linking their account in their file."
+    "occupantHint": "The seat holder follows the employee: it changes by hire or transfer (personnel action), or by placing the employee on the seat and linking their account in their file.",
+    "acting": "Vacant · acting: {{name}}",
+    "actingUntil": "Vacant · acting: {{name}} until {{until}}"
   },
   "orgAdmin": {
     "title": "Units and seats",

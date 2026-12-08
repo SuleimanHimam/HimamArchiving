@@ -858,6 +858,155 @@ public class HrPhase1Tests
             Assert.Equal("nvarchar(max)", entity.FindProperty(name)!.GetColumnType());
     }
 
+    // ---- acting on a vacant seat (تكليف) ----
+
+    private static DateOnly Today => HrCommon.TodayLocal();
+
+    private static Task<Result<PersonnelActionDto>> ActAsync(Ctx c, long? employee, long? seat, DateOnly from, DateOnly? to = null) =>
+        Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Act], employee, from, "سبب تجريبي",
+            new PersonnelActionPayload(OrgUnitId: UnitA, PositionId: seat, ToDate: to)));
+
+    private static async Task ActingAsync(Ctx c, long employee, long seat, DateOnly from, DateOnly? to = null)
+    {
+        var r = await ActAsync(c, employee, seat, from, to);
+        Assert.True(r.Succeeded, r.Error);
+        await DecideAsync(c, r.Value!.Id, WorkflowStatus.Completed);
+    }
+
+    private static async Task<long?> ActingOnAsync(Ctx c, long seat, DateOnly? day = null)
+    {
+        await ActingAppointments.ApplyAsync(c.Db, new NoopAuditWriter(), day ?? Today, default);
+        return await c.Db.Positions.Where(p => p.Id == seat).Select(p => p.ActingUserId).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Acting_gives_the_vacant_seat_to_the_employee_who_keeps_their_own()
+    {
+        var c = NewCtx();
+        long own = AddSeat(c, occupant: UserOne), vacant = AddSeat(c);
+        var e = AddEmployee(c.Db);
+        e.PositionId = own;
+        await c.Db.SaveChangesAsync();
+
+        await ActingAsync(c, e.Id, vacant, Today);
+
+        var seats = await c.Db.Positions.AsNoTracking().ToDictionaryAsync(p => p.Id);
+        Assert.Equal((UserOne, null), (seats[own].CurrentOccupantUserId, seats[own].ActingUserId));
+        Assert.Equal((null, UserOne), (seats[vacant].CurrentOccupantUserId, seats[vacant].ActingUserId));
+        Assert.Equal(own, e.PositionId);
+        var told = Assert.Single(await c.Db.Notifications.Where(n => n.EntityType == "ActingAppointment").ToListAsync());
+        Assert.Equal(UserOne, told.RecipientUserId);
+    }
+
+    [Fact]
+    public async Task Acting_begins_and_ends_on_its_own_dates()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        var e = AddEmployee(c.Db);
+
+        await ActingAsync(c, e.Id, seat, Today.AddDays(3), Today.AddDays(5));
+
+        Assert.Null(await ActingOnAsync(c, seat));
+        Assert.Equal(UserOne, await ActingOnAsync(c, seat, Today.AddDays(3)));
+        Assert.Equal(UserOne, await ActingOnAsync(c, seat, Today.AddDays(5)));   // the last day counts
+        Assert.Null(await ActingOnAsync(c, seat, Today.AddDays(6)));
+        Assert.Equal(["كُلِّفت بأعمال مقعد شاغر", "انتهى تكليفك"],
+            await c.Db.Notifications.OrderBy(n => n.Id).Select(n => n.Title).ToListAsync());
+    }
+
+    [Fact]
+    public async Task Open_ended_acting_is_ended_by_another_action_on_the_seat()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        var e = AddEmployee(c.Db);
+        await ActingAsync(c, e.Id, seat, Today.AddDays(-30));
+        Assert.Equal(UserOne, await ActingOnAsync(c, seat, Today.AddYears(1)));
+
+        await ActingAsync(c, e.Id, seat, Today, Today.AddDays(1));
+
+        Assert.Equal(UserOne, await ActingOnAsync(c, seat));
+        Assert.Null(await ActingOnAsync(c, seat, Today.AddDays(2)));
+    }
+
+    [Fact]
+    public async Task Appointing_somebody_ends_the_acting_for_good()
+    {
+        var c = NewCtx();
+        c.Db.Users.Add(new User { Id = 101, FullName = "مستخدم ثان", Email = "two@test.invalid", OrgUnitId = UnitA });
+        var seat = AddSeat(c);
+        await ActingAsync(c, AddEmployee(c.Db).Id, seat, Today);
+        var other = AddEmployee(c.Db, "T-0002", UnitB, 101);
+
+        var transfer = await DraftAsync(c, PersonnelActionEffect.Transfer, other.Id, new PersonnelActionPayload(OrgUnitId: UnitA, PositionId: seat));
+        await DecideAsync(c, transfer, WorkflowStatus.Completed);
+        Assert.Null(await ActingOnAsync(c, seat));
+
+        var away = await DraftAsync(c, PersonnelActionEffect.Transfer, other.Id, new PersonnelActionPayload(OrgUnitId: UnitB));
+        await DecideAsync(c, away, WorkflowStatus.Completed);
+        Assert.Null(await c.Db.Positions.Where(p => p.Id == seat).Select(p => p.CurrentOccupantUserId).SingleAsync());
+        Assert.Null(await ActingOnAsync(c, seat));
+    }
+
+    [Fact]
+    public async Task An_appointee_without_an_account_ends_the_acting_too()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        await ActingAsync(c, AddEmployee(c.Db).Id, seat, Today);
+
+        var hire = await DraftAsync(c, PersonnelActionEffect.Hire, null,
+            new PersonnelActionPayload("T-0300", "موظف جديد", null, "Civil", UnitA, seat, "مدقق"));
+        await DecideAsync(c, hire, WorkflowStatus.Completed);
+
+        Assert.Null(await c.Db.Positions.Where(p => p.Id == seat).Select(p => p.ActingUserId).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Whoever_is_suspended_stops_acting()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        var e = AddEmployee(c.Db);
+        await ActingAsync(c, e.Id, seat, Today);
+
+        await DecideAsync(c, await DraftAsync(c, PersonnelActionEffect.Suspend, e.Id, new PersonnelActionPayload()), WorkflowStatus.Completed);
+
+        Assert.Null(await ActingOnAsync(c, seat));
+    }
+
+    [Fact]
+    public async Task Acting_is_refused_where_nobody_could_do_the_seats_work()
+    {
+        var c = NewCtx();
+        long taken = AddSeat(c, occupant: 999), off = AddSeat(c), free = AddSeat(c);
+        (await c.Db.Positions.SingleAsync(p => p.Id == off)).IsActive = false;
+        await c.Db.SaveChangesAsync();
+        var e = AddEmployee(c.Db);
+        var noAccount = AddEmployee(c.Db, "T-0002", user: null);
+
+        Assert.Contains("مشغول", (await ActAsync(c, e.Id, taken, Today)).Error);
+        Assert.Contains("غير مفعّل", (await ActAsync(c, e.Id, off, Today)).Error);
+        Assert.Contains("بلا حساب", (await ActAsync(c, noAccount.Id, free, Today)).Error);
+        Assert.Contains("قبل تاريخ النفاذ", (await ActAsync(c, e.Id, free, Today, Today.AddDays(-1))).Error);
+        Assert.Contains("مطلوب", (await ActAsync(c, e.Id, null, Today)).Error);
+    }
+
+    [Fact]
+    public async Task Acting_on_a_seat_filled_while_it_waited_for_approval_is_not_executed()
+    {
+        var c = NewCtx();
+        var seat = AddSeat(c);
+        var draft = await ActAsync(c, AddEmployee(c.Db).Id, seat, Today);
+        (await c.Db.Positions.SingleAsync(p => p.Id == seat)).CurrentOccupantUserId = 999;
+        await c.Db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() => DecideAsync(c, draft.Value!.Id, WorkflowStatus.Completed));
+
+        Assert.Contains("مشغول", ex.Message);
+    }
+
     [Fact]
     public async Task Inbox_lists_only_pending_approval_tasks_with_request_details()
     {

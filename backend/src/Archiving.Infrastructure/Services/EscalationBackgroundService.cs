@@ -33,6 +33,7 @@ public sealed class EscalationBackgroundService(
             try
             {
                 if (!await lease.HoldAsync("escalation", stoppingToken)) continue;
+                await RefreshActingAsync(stoppingToken);
                 await RerouteStrandedAsync(stoppingToken);
                 await EscalateOverdueWorkflowAsync(stoppingToken);
                 await NotifyUnansweredCorrespondenceAsync(stoppingToken);
@@ -43,7 +44,21 @@ public sealed class EscalationBackgroundService(
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    /// <summary>First in the sweep, so a request that has just found its approver is not escalated past them.
+    /// <summary>Acting appointments begin and end on their dates. Before the rest, so a request waiting on a vacant seat
+    /// finds whoever acts on it from today. Its own failure must not stop the escalations.</summary>
+    private async Task RefreshActingAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            var changed = await Core.ActingAppointments.ApplyAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+                scope.ServiceProvider.GetRequiredService<IAuditWriter>(), Hr.HrCommon.TodayLocal(), ct);
+            if (changed > 0) logger.LogInformation("Acting appointments: {Count} seat(s) changed", changed);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogError(ex, "Refreshing acting appointments failed"); }
+    }
+
+    /// <summary>Before the escalations, so a request that has just found its approver is not escalated past them.
     /// Its own failure must not stop the escalations.</summary>
     private async Task RerouteStrandedAsync(CancellationToken ct)
     {
@@ -279,7 +294,7 @@ public sealed class EscalationBackgroundService(
     }
 
     private static Task<long?> OccupantAsync(AppDbContext db, long positionId, CancellationToken ct) =>
-        db.Positions.Where(p => p.Id == positionId).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+        db.Positions.Where(p => p.Id == positionId).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
 
     private static async Task NotifyPositionAsync(AppDbContext db, long positionId, WorkflowTask task, CancellationToken ct)
     {

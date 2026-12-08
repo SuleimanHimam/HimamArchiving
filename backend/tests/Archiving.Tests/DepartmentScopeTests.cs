@@ -71,6 +71,20 @@ public class DepartmentScopeTests
     }
 
     [Fact]
+    public async Task Whoever_acts_on_a_vacant_managers_seat_manages_that_department_until_it_is_filled()
+    {
+        var db = NewDb();
+        var seat = await db.Positions.SingleAsync(p => p.Id == 2);
+        (seat.CurrentOccupantUserId, seat.ActingUserId) = (null, HeadA);
+        await db.SaveChangesAsync();
+        Assert.Equal([DeptA, DeptB], await ScopeFor(db, HeadA).Scope.ManagedOrgUnitIdsAsync());
+
+        seat.CurrentOccupantUserId = HeadB;
+        await db.SaveChangesAsync();
+        Assert.Equal([DeptA], await ScopeFor(db, HeadA).Scope.ManagedOrgUnitIdsAsync());
+    }
+
+    [Fact]
     public async Task A_granted_department_is_reached_and_managed_alongside_the_users_own()
     {
         var db = NewDb();

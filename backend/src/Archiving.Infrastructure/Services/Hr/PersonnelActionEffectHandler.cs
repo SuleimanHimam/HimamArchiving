@@ -120,6 +120,15 @@ public sealed class PersonnelActionEffectHandler(
                 break;
             }
 
+            case PersonnelActionEffect.Act:
+            {
+                // Re-checked at execution: the seat may have been filled while the request was in the path.
+                if (await PersonnelActionService.CannotActAsync(db, p.PositionId!.Value, await EmployeeAsync(a, ct), ct) is { } why)
+                    throw new DomainException(why + ". أعد الحركة لتصحيحها");
+                after = p;
+                break;
+            }
+
             // The executed action itself moves the place of work, between its dates (Secondments).
             case PersonnelActionEffect.Second:
             // Recorded on the file; the payroll consequences are built with that module.
@@ -140,6 +149,9 @@ public sealed class PersonnelActionEffectHandler(
         a.AfterJson = after is null ? null : JsonSerializer.Serialize(after, PersonnelActionService.Json);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Executed", "PersonnelAction", a.Id, a.Number, a.BeforeJson, a.AfterJson, ct);
+
+        // An acting appointment in force today starts now; any action may have filled the seat somebody was acting on.
+        await Core.ActingAppointments.ApplyAsync(db, audit, HrCommon.TodayLocal(), ct);
     }
 
     public async Task OnRejectedAsync(ApprovalRequest request, string reason, CancellationToken ct)

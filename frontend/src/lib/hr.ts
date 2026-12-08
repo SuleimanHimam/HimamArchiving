@@ -40,7 +40,7 @@ export interface LookupDto {
 export type SaveLookup = Omit<LookupDto, 'id' | 'rowVersion'> & { rowVersion?: string | null }
 
 export const ACTION_EFFECTS = [
-  'Hire', 'Confirm', 'Promote', 'Transfer', 'Second', 'Allowance', 'Penalty', 'Suspend', 'EndService',
+  'Hire', 'Confirm', 'Promote', 'Transfer', 'Second', 'Act', 'Allowance', 'Penalty', 'Suspend', 'EndService',
 ] as const
 export type ActionEffect = (typeof ACTION_EFFECTS)[number]
 

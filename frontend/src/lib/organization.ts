@@ -45,6 +45,9 @@ export interface OrgTreeNodeDto {
   employees: number
   siteId: number | null
   siteName: string | null
+  /** Who does the work of the vacant manager seat, and until when (null = open-ended). */
+  actingManagerName: string | null
+  actingManagerUntil: string | null
 }
 
 export interface InstitutionDto {
@@ -81,6 +84,10 @@ export interface PositionDto {
   currentOccupantUserId: number | null
   currentOccupantName: string | null
   isActive: boolean
+  /** Who does the work of the seat while it is vacant, and until when (null = open-ended). */
+  actingUserId: number | null
+  actingName: string | null
+  actingUntil: string | null
 }
 
 export interface UserLookupDto {

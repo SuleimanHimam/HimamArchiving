@@ -89,13 +89,17 @@ public static class DbSeeder
             ("CONFIRM", "تثبيت", Archiving.Domain.Hr.PersonnelActionEffect.Confirm),
             ("PROMOTE", "ترقية أو تعديل درجة", Archiving.Domain.Hr.PersonnelActionEffect.Promote),
             ("TRANSFER", "نقل لدائرة أخرى", Archiving.Domain.Hr.PersonnelActionEffect.Transfer),
-            ("SECOND", "ندب أو تكليف", Archiving.Domain.Hr.PersonnelActionEffect.Second),
+            ("SECOND", "ندب", Archiving.Domain.Hr.PersonnelActionEffect.Second),
+            ("ACTING", "تكليف بأعمال مقعد شاغر", Archiving.Domain.Hr.PersonnelActionEffect.Act),
             ("ALLOWANCE", "علاوة أو خصم ثابت", Archiving.Domain.Hr.PersonnelActionEffect.Allowance),
             ("PENALTY", "عقوبة", Archiving.Domain.Hr.PersonnelActionEffect.Penalty),
             ("SUSPEND", "إيقاف عن العمل", Archiving.Domain.Hr.PersonnelActionEffect.Suspend),
             ("END_SERVICE", "انتهاء خدمة", Archiving.Domain.Hr.PersonnelActionEffect.EndService),
         ];
         var existingTypes = await db.PersonnelActionTypes.IgnoreQueryFilters().Select(t => t.Code).ToListAsync(ct);
+        // Seeded as «ندب أو تكليف» before التكليف had a type of its own. A name the administrator chose is left alone.
+        if (await db.PersonnelActionTypes.FirstOrDefaultAsync(t => t.Code == "SECOND" && t.Name == "ندب أو تكليف", ct) is { } secondment)
+            secondment.Name = "ندب";
         foreach (var (code, name, effect) in actionTypes.Where(t => !existingTypes.Contains(t.Code)))
             db.PersonnelActionTypes.Add(new Archiving.Domain.Hr.PersonnelActionType { Code = code, Name = name, Effect = effect });
 

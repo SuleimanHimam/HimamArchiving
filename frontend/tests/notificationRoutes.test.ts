@@ -19,6 +19,10 @@ test("a request with no approver opens the structure, where it is corrected", ()
   assert.equal(notificationRoute({ entityType: "StrandedRequest", entityId: 7 }, employee), "/app/departments");
 });
 
+test("an acting appointment opens the inbox its requests come to", () => {
+  assert.equal(notificationRoute({ entityType: "ActingAppointment", entityId: 7 }, employee), "/app/approvals");
+});
+
 test("an approval task opens the inbox on that request", () => {
   assert.equal(notificationRoute({ entityType: "ApprovalRequest", entityId: 7 }, employee), "/app/approvals?request=7");
 });

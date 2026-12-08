@@ -250,9 +250,12 @@ public sealed class PersonnelActionService(
             PersonnelActionEffect.Second when p.SiteId is null || p.ToDate is null => "مكان الندب وتاريخ انتهائه مطلوبان",
             PersonnelActionEffect.Second when p.ToDate < r.EffectiveDate => "تاريخ انتهاء الندب قبل تاريخ النفاذ",
             PersonnelActionEffect.Suspend when employee.Status == EmployeeStatus.Suspended => "الموظف موقوف أصلاً",
+            PersonnelActionEffect.Act when p.OrgUnitId is null || p.PositionId is null => "المقعد الشاغر مطلوب",
+            PersonnelActionEffect.Act when p.ToDate < r.EffectiveDate => "تاريخ انتهاء التكليف قبل تاريخ النفاذ",
             _ => null,
         };
         error ??= await ValidateReferencesAsync(p, ct);
+        if (error is null && type.Effect == PersonnelActionEffect.Act) error = await CannotActAsync(db, p.PositionId!.Value, employee, ct);
         if (error is null && type.Effect == PersonnelActionEffect.Transfer && p.PositionId is { } seat && seat != employee.PositionId)
             error = await SeatTakenAsync(db, seat, employee.Id, employee.UserId, ct);
         return error is null ? (type, null) : (null, error);
@@ -280,6 +283,19 @@ public sealed class PersonnelActionService(
     /// </summary>
     internal static Task<string?> SeatTakenAsync(AppDbContext db, long positionId, long? employeeId,
         long? employeeUserId, CancellationToken ct) => Core.SeatOccupancy.TakenAsync(db, positionId, employeeId, employeeUserId, ct);
+
+    /// <summary>
+    /// Why this employee cannot act on the seat, or null. Only a vacant seat is acted on, by somebody who can receive
+    /// its requests. Checked on save, on submit, and again when the action is executed.
+    /// </summary>
+    internal static async Task<string?> CannotActAsync(AppDbContext db, long positionId, Employee employee, CancellationToken ct)
+    {
+        if (employee.Status != EmployeeStatus.Active) return "الموظف ليس على رأس عمله";
+        if (employee.UserId is null) return "الموظف بلا حساب دخول، فلا تصله طلبات المقعد. اربط حسابه من ملفه أولاً";
+        // Their own seat included: it is held too, by them.
+        if (await SeatTakenAsync(db, positionId, null, null, ct) is { } taken) return taken;
+        return await db.Positions.AnyAsync(x => x.Id == positionId && x.IsActive, ct) ? null : "المقعد الوظيفي غير مفعّل";
+    }
 
     private async Task<string?> ValidateReferencesAsync(PersonnelActionPayload p, CancellationToken ct)
     {

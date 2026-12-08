@@ -91,7 +91,7 @@ public static class ScopeFilters
         var seat = await db.OrgUnits.Where(o => o.Id == uid).Select(o => o.ManagerPositionId).FirstOrDefaultAsync(ct);
         return seat is not { } pid
             ? null
-            : await db.Positions.Where(p => p.Id == pid).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+            : await db.Positions.Where(p => p.Id == pid).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
     }
 
     /// <summary>Workflow tasks the caller is answerable for: assigned to them personally, or to a

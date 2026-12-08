@@ -60,13 +60,13 @@ public sealed class DelegationService(AppDbContext db, ICurrentUser currentUser,
     {
         var me = currentUser.UserId;
         if (me is null) return [];
-        var myPositions = await db.Positions.Where(p => p.CurrentOccupantUserId == me).Select(p => p.Id).ToListAsync(ct);
+        var myPositions = await db.Positions.Where(p => (p.CurrentOccupantUserId ?? p.ActingUserId) == me).Select(p => p.Id).ToListAsync(ct);
         return await QueryAsync(x => myPositions.Contains(x.FromPositionId) || myPositions.Contains(x.ToPositionId), ct);
     }
 
     public async Task<List<long>> GetEffectivePositionIdsForUserAsync(long userId, CancellationToken ct = default)
     {
-        var own = await db.Positions.Where(p => p.CurrentOccupantUserId == userId).Select(p => p.Id).ToListAsync(ct);
+        var own = await db.Positions.Where(p => (p.CurrentOccupantUserId ?? p.ActingUserId) == userId).Select(p => p.Id).ToListAsync(ct);
         var delegated = await GetDelegatedPositionIdsForUserAsync(userId, ct);
         return own.Concat(delegated).Distinct().ToList();
     }
@@ -74,7 +74,7 @@ public sealed class DelegationService(AppDbContext db, ICurrentUser currentUser,
     public async Task<List<long>> GetDelegatedPositionIdsForUserAsync(long userId, CancellationToken ct = default)
     {
         var now = DateTime.UtcNow;
-        var myPositions = await db.Positions.Where(p => p.CurrentOccupantUserId == userId).Select(p => p.Id).ToListAsync(ct);
+        var myPositions = await db.Positions.Where(p => (p.CurrentOccupantUserId ?? p.ActingUserId) == userId).Select(p => p.Id).ToListAsync(ct);
         if (myPositions.Count == 0) return [];
 
         return await db.PositionDelegations

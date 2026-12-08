@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type { OrgTreeNodeDto } from '../../lib/organization'
 
 /** A unit placed in the tree: its children, depth and the names above it. */
@@ -82,7 +83,7 @@ export function visibleIds(all: OrgNode[], f: OrgFilter, byId: Map<number, OrgNo
   const q = normalizeAr(f.query)
   const keep = new Set<number>()
   for (const n of all) {
-    const text = normalizeAr([n.name, n.nameEn, n.code, n.managerName, n.managerSeatTitle, n.siteName].filter(Boolean).join(' '))
+    const text = normalizeAr([n.name, n.nameEn, n.code, n.managerName, n.actingManagerName, n.managerSeatTitle, n.siteName].filter(Boolean).join(' '))
     const hit = (!q || text.includes(q)) && (!f.level || levelOf(n.type) === f.level) && (!f.vacantOnly || isHeadVacant(n))
     if (!hit) continue
     for (let cur: OrgNode | undefined = n; cur && !keep.has(cur.id); cur = cur.parentId != null ? byId.get(cur.parentId) : undefined)
@@ -91,8 +92,12 @@ export function visibleIds(all: OrgNode[], f: OrgFilter, byId: Map<number, OrgNo
   return keep
 }
 
-/** No head seat, or nobody in it: requests for this unit climb to the unit above. */
+/** No head seat, or nobody in it: requests for this unit climb to the unit above, unless somebody acts on it. */
 export const isHeadVacant = (n: OrgTreeNodeDto) => n.managerPositionId == null || !n.managerName
+
+/** What a vacant seat says: who acts on it, or that it is vacant. */
+export const vacantLabel = (t: TFunction, acting: string | null, until: string | null) =>
+  !acting ? t('orgView.vacant') : until ? t('orgView.actingUntil', { name: acting, until }) : t('orgView.acting', { name: acting })
 
 /** Units expanded by default: the top two levels. */
 export function defaultExpanded(all: OrgNode[]): Set<number> {

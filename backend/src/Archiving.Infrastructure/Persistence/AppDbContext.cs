@@ -606,6 +606,10 @@ public class AppDbContext : DbContext
             .HasOne(p => p.CurrentOccupant)
             .WithMany()
             .HasForeignKey(p => p.CurrentOccupantUserId);
+        b.Entity<Position>()
+            .HasOne(p => p.ActingUser)
+            .WithMany()
+            .HasForeignKey(p => p.ActingUserId);
 
         // Recipient's FK is RecipientUserId (doesn't match the convention "RecipientId",
         // so map it explicitly — otherwise EF adds a shadow RecipientId column).
