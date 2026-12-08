@@ -27,7 +27,7 @@ type Folder = 'all' | DocType
 
 /** المحاضر (screen 16): every stock or custody change is a numbered document; no balance is edited directly. */
 export default function DocumentsPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const [params, setParams] = useSearchParams()
   const [folder, setFolder] = useState<Folder>('all')
@@ -59,7 +59,7 @@ export default function DocumentsPage() {
     <div>
       <PageHead title={t('sup.doc.title')}>
         {canCreate && !form && (
-          <DropdownMenu>
+          <DropdownMenu dir={i18n.dir()}>
             <DropdownMenuTrigger asChild>
               <button type="button" className="btn btn-primary"><Plus size={15} aria-hidden /> {t('sup.doc.new')} <ChevronDown size={14} aria-hidden /></button>
             </DropdownMenuTrigger>
