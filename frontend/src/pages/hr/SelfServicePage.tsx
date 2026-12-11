@@ -8,6 +8,7 @@ import CustodyTable from '../supply/CustodyTable'
 import MyEmailsCard from '../../components/MyEmailsCard'
 import { PageHead } from './hrShared'
 import MyMonth from './MyMonth'
+import { MyFileSection } from './MyWork'
 import { thisMonth } from '../../lib/hrtUtils'
 import { BalanceTable, LeaveForm, LeaveTable } from './LeavePage'
 import { PayslipView } from './PayrollPage'
@@ -52,6 +53,8 @@ export default function SelfServicePage() {
         <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form} mine={leaves.data}
           onDone={async () => { setForm(null); await refresh() }} onCancel={() => setForm(null)} />
       )}
+
+      <MyFileSection />
 
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.self.balances', { year })}</h3>

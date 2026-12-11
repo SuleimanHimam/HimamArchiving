@@ -23,6 +23,7 @@ import { reports, type DashboardSummary, type OnlineUser, type AuditItem, type D
 import { admin, type AutoBackupSettings } from '../lib/admin'
 import { EventManager, type Event as CalEvent } from '@/components/ui/event-manager'
 import { lifecycle } from '../lib/lifecycle'
+import { MyWorkStrip } from './hr/MyWork'
 import './dashboard.css'
 
 /* ── helpers ─────────────────────────────────────────────────────────── */
@@ -337,6 +338,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </motion.header>
+
+      {/* ── The signed-in employee: where they work, whom they report to, and the punch ── */}
+      {auth.hasPermission('SelfService.View') && <MyWorkStrip />}
 
       {/* ── KPI row — records and correspondence on one line ──
            Previously two rows under a "المراسلات والديوان" heading. Merged on

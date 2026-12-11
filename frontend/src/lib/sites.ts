@@ -13,8 +13,9 @@ export interface SiteLocationDto {
   isActive: boolean; rowVersion: string
 }
 
-export interface SaveSite { name: string; nameEn: string | null; code: string; isActive: boolean; rowVersion?: string }
-export interface SaveSiteLocation extends SaveSite { kind: SiteLocationKind }
+interface SaveNamed { name: string; nameEn: string | null; code: string; isActive: boolean; rowVersion?: string }
+export interface SaveSite extends SaveNamed { latitude: number | null; longitude: number | null; punchRadiusMeters: number | null }
+export interface SaveSiteLocation extends SaveNamed { kind: SiteLocationKind }
 
 const d = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data)
 

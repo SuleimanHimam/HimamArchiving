@@ -1945,6 +1945,34 @@
         "holiday": "Rest or holiday",
         "exception": "Exception"
       }
+    },
+    "me": {
+      "title": "My details",
+      "all": "All my details",
+      "pay": "My pay",
+      "payHint": "As the payroll settings work it out today: basic pay, fixed allowances and deductions. What changes every month (shifts, absence, tax) is on the payslip only, and the payslip is what counts.",
+      "noPay": "Your pay has not been entered yet.",
+      "personal": "My personal details",
+      "bank": "{{bank}} account",
+      "correct": "To correct anything, contact Personnel."
+    },
+    "punch": {
+      "settings": "Punching from the site",
+      "enable": "Allow punching from the employee's phone or laptop at the work site",
+      "enableHint": "A punch is taken only when the device is within range of the site coordinates set under Crossings and work sites. The browser gives the position only over a secure connection (https).",
+      "radius": "Allowed range (m)",
+      "radiusHint": "A site may set its own range; this is for those that do not.",
+      "accuracy": "Worst location accuracy accepted (m)",
+      "accuracyHint": "A laptop is usually less accurate than a phone: it has no GPS.",
+      "off": "Punching from the site is off.",
+      "button": "Punch",
+      "locating": "Finding your location…",
+      "within": "{{site}}: within {{meters}} m",
+      "noPlace": "Your work site has no location yet. Contact Personnel.",
+      "done": "Punched at {{time}} at {{site}} ({{meters}} m away)",
+      "failed": "Could not punch",
+      "noneToday": "No punches today.",
+      "today": "Your punches today: {{list}}"
     }
   },
   "sup": {
@@ -2660,7 +2688,19 @@
       "Parking": "Yard / parking",
       "Warehouse": "Warehouse",
       "Other": "Other"
-    }
+    },
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "punchRadius": "Punch range (m)",
+    "punchRadiusDefault": "General range",
+    "useHere": "Use my current location",
+    "locating": "Finding location…",
+    "locatedHere": "Your coordinates were taken (±{{accuracy}} m). Save to keep them.",
+    "placeHint": "Coordinates for punching from the site. Leave them empty where punching from the site is not allowed.",
+    "place": "Coordinates",
+    "placeSet": "Set · {{radius}}",
+    "placeUnset": "Not set",
+    "generalRadius": "general range"
   },
   "email": {
     "title": "E-mail",
@@ -2719,5 +2759,12 @@
     "mineTo": "Your notifications go to:",
     "mineNoAddress": "No address is registered for you. Ask the system administrator.",
     "mineMuted": "E-mail notifications are stopped for your account."
+  },
+  "geo": {
+    "insecure": "The browser gives your location only over a secure connection (https). Open the system from its secure address.",
+    "unsupported": "This browser cannot find your location.",
+    "denied": "Location permission was refused. Allow it in the browser settings and try again.",
+    "unavailable": "Could not find your location. Turn location (GPS) on and try again.",
+    "timeout": "Finding your location took too long. Try again in the open."
   }
 }

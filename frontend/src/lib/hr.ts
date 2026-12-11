@@ -26,7 +26,13 @@ export interface SaveEmployee {
   hireDate: string | null; userId: number | null; rowVersion?: string | null
 }
 
-export interface SiteDto { id: number; name: string; nameEn: string | null; code: string; isActive: boolean; rowVersion: string }
+export interface SiteDto {
+  id: number; name: string; nameEn: string | null; code: string; isActive: boolean; rowVersion: string
+  /** Where the site is, for punching in from a device; unset = no location punch there. */
+  latitude: number | null; longitude: number | null
+  /** How near a punch must be; null = the general setting. */
+  punchRadiusMeters: number | null
+}
 
 export const LOOKUP_CATEGORIES = [
   'marital_status', 'appointment_type', 'grade', 'qualification_type', 'relationship', 'clearance_party',
@@ -115,6 +121,14 @@ export interface EmployeeFileDto {
   qualifications: QualificationDto[]; bankAccounts: BankAccountDto[]; actions: PersonnelActionDto[]
 }
 
+/** A standing element of one's own pay today; percent is set for one counted on the basic. */
+export interface MyPayLineDto { name: string; kind: 'Earning' | 'Deduction'; amount: number; percent: number | null }
+/** The signed-in employee's own file, everything named (self-service «بياناتي»). */
+export interface MyFileDto {
+  file: EmployeeFileDto; seatTitle: string | null; actingSeats: string[]; directManagerName: string | null
+  lookupNames: Record<string, string>; pay: MyPayLineDto[]; payGross: number | null; payDeductions: number | null
+}
+
 export interface ClearanceItemDto { id: number; partyId: number; partyName: string; isCleared: boolean; clearedAt: string | null; note: string | null }
 export interface ClearanceDto {
   id: number; number: string; employeeId: number; employeeName: string | null
@@ -154,6 +168,7 @@ export const hrApi = {
 
   // personnel file
   file: (employeeId: number) => d(api.get<EmployeeFileDto>(`/hr/employees/${employeeId}/file`)),
+  myFile: () => d(api.get<MyFileDto>('/hr/me/file')),
   saveProfile: (employeeId: number, b: SaveProfile) => d(api.put<ProfileDto>(`/hr/employees/${employeeId}/profile`, b)),
   reveal: (employeeId: number, field: SensitiveField, recordId?: number) =>
     d(api.post<{ value: string }>(`/hr/employees/${employeeId}/reveal`, { field, recordId })).then((r) => r.value),

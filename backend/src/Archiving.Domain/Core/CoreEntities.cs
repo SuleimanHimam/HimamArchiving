@@ -48,6 +48,11 @@ public class Site : CoreEntity
     public string? NameEn { get; set; }
     public string Code { get; set; } = string.Empty;    // unique short code
     public bool IsActive { get; set; } = true;
+    /// <summary>Where the site is (WGS 84), for punching in from a phone or laptop. Unset = no location punch here.</summary>
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    /// <summary>How near a punch must be, in metres; null = the general setting.</summary>
+    public int? PunchRadiusMeters { get; set; }
 
     public ICollection<SiteLocation> Locations { get; set; } = new List<SiteLocation>();
 }

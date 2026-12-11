@@ -179,7 +179,8 @@ public class HrPhase1Tests
         new(c.Db, new FakeScope(admin, units), new NoopAuditWriter(), approvals ?? new StubApprovals());
 
     private static EmployeeFileService Files(Ctx c, IAuditWriter? audit = null, bool admin = true, params long[] units) =>
-        new(c.Db, new FakeScope(admin, units), audit ?? new NoopAuditWriter(), new SensitiveDataProtector(new FakeKms()));
+        new(c.Db, new FakeScope(admin, units), audit ?? new NoopAuditWriter(), new SensitiveDataProtector(new FakeKms()),
+            new MutableCurrentUser { UserId = UserOne });
 
     /// <summary>Simulates the workflow engine finishing the request's path, then saving (as ActOnTaskAsync does).</summary>
     private static async Task DecideAsync(Ctx c, long actionId, WorkflowStatus status, string? note = null)
@@ -256,6 +257,84 @@ public class HrPhase1Tests
         var entry = Assert.Single(audit.Entries, x => x.Action == "SensitiveRevealed");
         Assert.Equal(e.Id, entry.Id);
         Assert.DoesNotContain(audit.Entries, x => x.New?.Contains("401235431") == true);
+    }
+
+    // ---- «بياناتي»: the employee's own file ----
+
+    [Fact]
+    public async Task An_employee_sees_their_own_file_whatever_their_scope_with_everything_named()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db, unit: UnitB);
+        var files = Files(c, admin: false, units: UnitA);
+        Assert.False((await files.GetAsync(e.Id)).Succeeded);   // the register stays out of reach
+        Assert.False((await files.SaveProfileAsync(e.Id, new SaveProfileRequest(null, c.Married, null, null, c.Grade1, "401235431", null))).Succeeded);
+        await Files(c).SaveProfileAsync(e.Id, new SaveProfileRequest(null, c.Married, null, null, c.Grade1, "401235431", null));
+
+        var mine = await files.MineAsync();
+
+        Assert.True(mine.Succeeded, mine.Error);
+        var m = mine.Value!;
+        Assert.Equal((e.Id, "دائرة ب"), (m.File.Employee.Id, m.File.Employee.OrgUnitName));
+        Assert.Equal("••••5431", m.File.Profile.NationalIdMasked);
+        Assert.Equal("قيمة G1", m.LookupNames[c.Grade1]);
+        Assert.Equal("قيمة M", m.LookupNames[c.Married]);
+    }
+
+    [Fact]
+    public async Task An_employee_sees_only_their_decided_actions()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        var done = await DraftAsync(c, PersonnelActionEffect.Promote, e.Id, new PersonnelActionPayload(GradeId: c.Grade2));
+        await DecideAsync(c, done, WorkflowStatus.Completed);
+        await DraftAsync(c, PersonnelActionEffect.Penalty, e.Id, new PersonnelActionPayload());
+
+        var actions = (await Files(c).MineAsync()).Value!.File.Actions;
+
+        Assert.Equal(done, Assert.Single(actions).Id);
+    }
+
+    [Fact]
+    public async Task My_pay_today_is_the_basic_the_fixed_elements_and_those_on_the_basic()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        c.Db.EmployeeProfiles.Add(new EmployeeProfile { EmployeeId = e.Id, GradeId = c.Grade1 });
+        var today = HrCommon.TodayLocal();
+        static PayElement El(string code, PayElementKind kind, PayElementMethod method, int order) =>
+            new() { Code = code, Name = $"عنصر {code}", Kind = kind, Method = method, SortOrder = order };
+        var basic = El("BASIC", PayElementKind.Earning, PayElementMethod.Basic, 1);
+        var transport = El("TRANS", PayElementKind.Earning, PayElementMethod.Fixed, 2);
+        var pension = El("PENS", PayElementKind.Deduction, PayElementMethod.PercentOfBasic, 3);
+        var nights = El("NIGHT", PayElementKind.Earning, PayElementMethod.PerUnit, 4);
+        var militaryOnly = El("MIL", PayElementKind.Earning, PayElementMethod.Fixed, 5);
+        militaryOnly.AppliesToCivil = false;
+        c.Db.PayElements.AddRange(basic, transport, pension, nights, militaryOnly);
+        await c.Db.SaveChangesAsync();
+        c.Db.SalaryScaleRates.Add(new SalaryScaleRate { GradeId = c.Grade1, EffectiveFrom = today.AddMonths(-6), BasicAmount = 3000 });
+        c.Db.SalaryScaleRates.Add(new SalaryScaleRate { GradeId = c.Grade1, EffectiveFrom = today.AddMonths(1), BasicAmount = 9999 });   // not yet
+        c.Db.PayElementRates.AddRange(
+            new PayElementRate { PayElementId = transport.Id, EffectiveFrom = today.AddMonths(-6), Value = 200 },
+            new PayElementRate { PayElementId = pension.Id, EffectiveFrom = today.AddMonths(-6), Value = 10 },
+            new PayElementRate { PayElementId = nights.Id, EffectiveFrom = today.AddMonths(-6), Value = 50 },
+            new PayElementRate { PayElementId = militaryOnly.Id, EffectiveFrom = today.AddMonths(-6), Value = 500 });
+        // The employee's own amount wins over the general rate.
+        c.Db.EmployeePayElements.Add(new EmployeePayElement { EmployeeId = e.Id, PayElementId = transport.Id, Amount = 250, FromDate = today.AddDays(-1) });
+        await c.Db.SaveChangesAsync();
+
+        var m = (await Files(c).MineAsync()).Value!;
+
+        Assert.Equal([new MyPayLineDto("عنصر BASIC", "Earning", 3000, null), new MyPayLineDto("عنصر TRANS", "Earning", 250, null),
+            new MyPayLineDto("عنصر PENS", "Deduction", 300, 10)], m.Pay);
+        Assert.Equal((3250m, 300m), (m.PayGross!.Value, m.PayDeductions!.Value));
+    }
+
+    [Fact]
+    public async Task A_login_without_an_employee_record_has_no_file()
+    {
+        var c = NewCtx();
+        Assert.Equal("حسابك غير مرتبط بسجل موظف", (await Files(c).MineAsync()).Error);
     }
 
     [Fact]

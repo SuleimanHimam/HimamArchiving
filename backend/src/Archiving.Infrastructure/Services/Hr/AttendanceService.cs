@@ -228,6 +228,90 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             planned: d => away.SiteOn(me, d) is { } site && published.Contains(site)));
     }
 
+    // ---- punching from the employee's own device ----
+
+    /// <summary>A second tap within this time is the same punch.</summary>
+    internal static readonly TimeSpan PunchRepeat = TimeSpan.FromMinutes(1);
+
+    public async Task<Result<MyPunchStatusDto>> MyPunchStatusAsync(CancellationToken ct = default)
+    {
+        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
+        if (me is null) return Result<MyPunchStatusDto>.Fail("حسابك غير مرتبط بسجل موظف");
+        var settings = await HrCommon.SettingsAsync(db, ct);
+        var sites = await PunchSitesAsync(me, settings, ct);
+        return Result<MyPunchStatusDto>.Ok(new MyPunchStatusDto(settings.LocationPunch, settings.PunchMaxAccuracyMeters,
+            sites.Select(s => new PunchSiteDto(s.Id, s.Name, s.Latitude is not null, s.PunchRadiusMeters ?? settings.PunchRadiusMeters)).ToList(),
+            await TodaysPunchesAsync(me.Id, ct)));
+    }
+
+    public async Task<Result<MyPunchDto>> PunchAsync(LocationPunchRequest r, CancellationToken ct = default)
+    {
+        static Result<MyPunchDto> Fail(string error) => Result<MyPunchDto>.Fail(error);
+        if (!Geo.IsValid(r.Latitude, r.Longitude)) return Fail("الموقع غير صالح");
+        if (r.Accuracy is <= 0 or > 100_000) return Fail("دقة الموقع غير صالحة");
+        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
+        if (me is null) return Fail("حسابك غير مرتبط بسجل موظف");
+        if (me.Status != EmployeeStatus.Active) return Fail("لا تُسجَّل بصمة لموظف ليس على رأس عمله");
+        var settings = await HrCommon.SettingsAsync(db, ct);
+        if (!settings.LocationPunch) return Fail("البصمة من الموقع غير مفعّلة");
+
+        var accuracy = (int)Math.Ceiling(r.Accuracy);
+        // A rough fix can put somebody far away inside the range, or somebody inside it far away.
+        if (accuracy > settings.PunchMaxAccuracyMeters)
+            return Fail($"دقة تحديد موقعك ضعيفة (±{accuracy} م، والمقبول {settings.PunchMaxAccuracyMeters} م). شغّل تحديد الموقع الدقيق (GPS) وحاول مجدداً");
+
+        var sites = (await PunchSitesAsync(me, settings, ct)).Where(s => s.Latitude is not null && s.Longitude is not null).ToList();
+        if (sites.Count == 0) return Fail("لم يُحدَّد موقع مكان عملك بعد، فلا تُقبل البصمة من الموقع. راجع شؤون الموظفين");
+        var (site, distance) = sites
+            .Select(s => (Site: s, Meters: Geo.DistanceMeters((double)r.Latitude, (double)r.Longitude, (double)s.Latitude!.Value, (double)s.Longitude!.Value)))
+            .MinBy(x => x.Meters);
+        var radius = site.PunchRadiusMeters ?? settings.PunchRadiusMeters;
+        var meters = (int)Math.Round(distance);
+        if (meters > radius) return Fail($"أنت على بعد {meters} م من «{site.Name}»، والبصمة مقبولة ضمن {radius} م");
+
+        var now = DateTime.UtcNow;
+        if (await db.AttendancePunches.AnyAsync(p => p.EmployeeId == me.Id && p.PunchedAt > now - PunchRepeat, ct))
+            return Fail("سُجّلت بصمتك قبل لحظات");
+
+        var punch = new AttendancePunch
+        {
+            EmployeeId = me.Id, PunchedAt = now, Source = PunchSource.Mobile, SiteId = site.Id,
+            Latitude = Math.Round(r.Latitude, 6), Longitude = Math.Round(r.Longitude, 6), AccuracyMeters = accuracy, DistanceMeters = meters,
+        };
+        db.AttendancePunches.Add(punch);
+        await db.SaveChangesAsync(ct);
+        // Where exactly stays on the punch: the journal says only at which site and how near.
+        await audit.WriteAsync("Created", "AttendancePunch", punch.Id, me.FullName,
+            newValues: CoreGuards.Json(new { Site = site.Name, DistanceMeters = meters, AccuracyMeters = accuracy }), ct: ct);
+        return Result<MyPunchDto>.Ok(new MyPunchDto(now, nameof(PunchSource.Mobile), site.Name, meters));
+    }
+
+    /// <summary>
+    /// Where the employee may punch today: the site of their roster today or yesterday (a night shift ends the next
+    /// morning), where they are seconded, and their own site. Interim until the Authority says otherwise.
+    /// </summary>
+    private async Task<List<Site>> PunchSitesAsync(Employee me, HrCommon.Settings settings, CancellationToken ct)
+    {
+        var today = HrCommon.TodayLocal();
+        var ids = await db.ShiftAssignments.AsNoTracking()
+            .Where(a => a.EmployeeId == me.Id && (a.Date == today || a.Date == today.AddDays(-1)) && a.Kind == RosterCellKind.Shift && a.SiteId != null)
+            .Select(a => a.SiteId!.Value).ToListAsync(ct);
+        if ((await Secondments.LoadAsync(db, today, today, ct)).On(me.Id, today) is { } away) ids.Add(away.SiteId);
+        if (me.SiteId is { } home) ids.Add(home);
+        ids = ids.Distinct().ToList();
+        return await db.Sites.AsNoTracking().Where(s => ids.Contains(s.Id) && s.IsActive).OrderBy(s => s.Name).ToListAsync(ct);
+    }
+
+    private async Task<IReadOnlyList<MyPunchDto>> TodaysPunchesAsync(long employeeId, CancellationToken ct)
+    {
+        var from = HrCommon.ToUtc(HrCommon.TodayLocal().ToDateTime(TimeOnly.MinValue));
+        var rows = await db.AttendancePunches.AsNoTracking().Where(p => p.EmployeeId == employeeId && p.PunchedAt >= from)
+            .OrderBy(p => p.PunchedAt).ToListAsync(ct);
+        var siteIds = rows.Where(p => p.SiteId != null).Select(p => p.SiteId!.Value).Distinct().ToList();
+        var names = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+        return rows.Select(p => new MyPunchDto(p.PunchedAt, p.Source.ToString(), p.SiteId is { } s ? names.GetValueOrDefault(s) : null, p.DistanceMeters)).ToList();
+    }
+
     private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct,
         Func<DateOnly, bool>? planned = null)
     {

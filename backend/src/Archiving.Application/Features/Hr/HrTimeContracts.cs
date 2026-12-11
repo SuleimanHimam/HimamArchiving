@@ -10,9 +10,12 @@ namespace Archiving.Application.Features.Hr;
 public sealed record HrSettingsDto(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string ApproverAbsence = "SubstituteThenUp",
     bool LeaveInMail = true,
     /// <summary>The weekend of each category of employee, by its name.</summary>
-    IReadOnlyDictionary<string, string>? Weekends = null);
+    IReadOnlyDictionary<string, string>? Weekends = null,
+    /// <summary>Punching from the employee's own device at the site: on or off, how near, and the worst accuracy taken.</summary>
+    bool LocationPunch = false, int PunchRadiusMeters = 150, int PunchMaxAccuracyMeters = 100);
 public sealed record SaveHrSettingsRequest(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string? ApproverAbsence = null,
-    bool? LeaveInMail = null, IReadOnlyDictionary<string, string>? Weekends = null);
+    bool? LeaveInMail = null, IReadOnlyDictionary<string, string>? Weekends = null,
+    bool? LocationPunch = null, int? PunchRadiusMeters = null, int? PunchMaxAccuracyMeters = null);
 
 public sealed record HolidayDto(long Id, DateOnly Date, string Name, string RowVersion);
 public sealed record SaveHolidayRequest(DateOnly Date, string Name, string? RowVersion = null);
@@ -148,6 +151,13 @@ public sealed record ImportPunchesRequest(string Source, IReadOnlyList<PunchImpo
 public sealed record ImportPunchesResult(int Imported, int Duplicates, IReadOnlyList<string> Errors);
 
 public sealed record ProcessAttendanceRequest(DateOnly From, DateOnly To);
+
+/// <summary>Where the employee's device says it is, and how sure it is (metres).</summary>
+public sealed record LocationPunchRequest(decimal Latitude, decimal Longitude, decimal Accuracy);
+/// <summary>A site the employee may punch at today; without a location set it takes no location punch.</summary>
+public sealed record PunchSiteDto(long Id, string Name, bool HasLocation, int RadiusMeters);
+public sealed record MyPunchDto(DateTime At, string Source, string? SiteName, int? DistanceMeters);
+public sealed record MyPunchStatusDto(bool Enabled, int MaxAccuracyMeters, IReadOnlyList<PunchSiteDto> Sites, IReadOnlyList<MyPunchDto> Today);
 public sealed record ProcessAttendanceResult(int Days, int Exceptions);
 
 public sealed record AttendanceDayDto(long EmployeeId, string EmployeeNumber, string EmployeeName, DateOnly Date,
@@ -174,4 +184,8 @@ public interface IAttendanceService
     Task<Result<AttendancePeriodDto>> CloseAsync(int year, int month, CancellationToken ct = default);
     /// <summary>The caller's own days in a month (self-service «دوامي»).</summary>
     Task<Result<IReadOnlyList<AttendanceDayDto>>> MineAsync(int year, int month, CancellationToken ct = default);
+    /// <summary>Whether the caller may punch from their device today, at which sites, and their punches so far today.</summary>
+    Task<Result<MyPunchStatusDto>> MyPunchStatusAsync(CancellationToken ct = default);
+    /// <summary>Records the caller's punch when their device is near enough one of today's sites.</summary>
+    Task<Result<MyPunchDto>> PunchAsync(LocationPunchRequest request, CancellationToken ct = default);
 }
