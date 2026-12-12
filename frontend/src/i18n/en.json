@@ -1720,7 +1720,7 @@
     },
     "source": {
       "Device": "Device",
-      "Mobile": "Mobile",
+      "Mobile": "At the site",
       "Import": "Import",
       "Correction": "Correction"
     },
@@ -1972,7 +1972,10 @@
       "done": "Punched at {{time}} at {{site}} ({{meters}} m away)",
       "failed": "Could not punch",
       "noneToday": "No punches today.",
-      "today": "Your punches today: {{list}}"
+      "today": "Your punches today: {{list}}",
+      "all": "All punches ({{n}})",
+      "at": "{{site}}, {{meters}} m away",
+      "mark": "Punches: {{n}}"
     }
   },
   "sup": {

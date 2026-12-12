@@ -225,7 +225,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var published = await db.ShiftRosters.Where(r => r.Year == year && r.Month == month && r.Status == RosterStatus.Published).Select(r => r.SiteId).ToListAsync(ct);
         var away = await Secondments.LoadAsync(db, first, last, ct);
         return Result<IReadOnlyList<AttendanceDayDto>>.Ok(await DaysAsync([me], first, last, ct,
-            planned: d => away.SiteOn(me, d) is { } site && published.Contains(site)));
+            planned: d => away.SiteOn(me, d) is { } site && published.Contains(site), withPunches: true));
     }
 
     // ---- punching from the employee's own device ----
@@ -307,13 +307,22 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var from = HrCommon.ToUtc(HrCommon.TodayLocal().ToDateTime(TimeOnly.MinValue));
         var rows = await db.AttendancePunches.AsNoTracking().Where(p => p.EmployeeId == employeeId && p.PunchedAt >= from)
             .OrderBy(p => p.PunchedAt).ToListAsync(ct);
-        var siteIds = rows.Where(p => p.SiteId != null).Select(p => p.SiteId!.Value).Distinct().ToList();
-        var names = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
-        return rows.Select(p => new MyPunchDto(p.PunchedAt, p.Source.ToString(), p.SiteId is { } s ? names.GetValueOrDefault(s) : null, p.DistanceMeters)).ToList();
+        var sites = await SiteNamesAsync(rows, ct);
+        return rows.Select(p => PunchDto(p, sites)).ToList();
     }
 
+    /// <summary>The sites punched at, by id. A site removed since keeps its name on the punches taken there.</summary>
+    private async Task<Dictionary<long, string>> SiteNamesAsync(IEnumerable<AttendancePunch> punches, CancellationToken ct)
+    {
+        var ids = punches.Select(p => p.SiteId).OfType<long>().Distinct().ToList();
+        return ids.Count == 0 ? [] : await db.Sites.IgnoreQueryFilters().AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+    }
+
+    private static MyPunchDto PunchDto(AttendancePunch p, IReadOnlyDictionary<long, string> sites) =>
+        new(p.PunchedAt, p.Source.ToString(), p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters);
+
     private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct,
-        Func<DateOnly, bool>? planned = null)
+        Func<DateOnly, bool>? planned = null, bool withPunches = false)
     {
         var today = HrCommon.TodayLocal();
         var ids = employees.Select(e => e.Id).ToList();
@@ -322,6 +331,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var exceptions = (await db.AttendanceExceptions.AsNoTracking()
             .Where(x => ids.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct));
         var names = employees.ToDictionary(e => e.Id, e => e.FullName);
+        var sites = withPunches ? await SiteNamesAsync(ctx.Punches.SelectMany(g => g), ct) : [];
         var result = new List<AttendanceDayDto>();
         foreach (var e in employees)
         for (var d = from; d <= to; d = d.AddDays(1))
@@ -330,7 +340,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             var window = exp.Shift is { } sh ? AttendanceClassifier.Window(d, sh.StartTime, sh.EndTime, sh.GraceMinutes) : null;
             var dayStart = window?.StartLocal - AttendanceClassifier.EarlyWindow ?? d.ToDateTime(TimeOnly.MinValue);
             var dayEnd = window?.EndLocal + AttendanceClassifier.LateWindow ?? d.AddDays(1).ToDateTime(TimeOnly.MinValue);
-            var punches = ctx.Punches[e.Id].Select(p => (Local: HrCommon.ToLocal(p.PunchedAt), p.Source))
+            var punches = ctx.Punches[e.Id].Select(p => (Local: HrCommon.ToLocal(p.PunchedAt), p.Source, Row: p))
                 .Where(p => p.Local >= dayStart && p.Local < dayEnd).OrderBy(p => p.Local).ToList();
             var mine = exceptions.Where(x => x.EmployeeId == e.Id && x.Date == d).Select(x => ExceptionDto(x, names)).ToList();
             var state = exp.State == "Shift"
@@ -339,7 +349,8 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             result.Add(new AttendanceDayDto(e.Id, e.EmployeeNumber, e.FullName, d, exp.Shift?.Name,
                 punches.Count > 0 ? punches[0].Local.ToString("HH:mm") : null,
                 punches.Count > 1 ? punches[^1].Local.ToString("HH:mm") : null,
-                punches.Select(p => p.Source.ToString()).Distinct().ToList(), state, mine));
+                punches.Select(p => p.Source.ToString()).Distinct().ToList(), state, mine,
+                withPunches ? punches.Select(p => PunchDto(p.Row, sites)).ToList() : null));
         }
         return result;
     }

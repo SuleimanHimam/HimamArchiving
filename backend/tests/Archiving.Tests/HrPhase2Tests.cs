@@ -992,6 +992,26 @@ public class HrPhase2Tests
     }
 
     [Fact]
+    public async Task My_day_lists_every_punch_with_its_site_and_the_register_does_not()
+    {
+        var (db, me, svc) = PunchRig();
+        var today = HrCommon.TodayLocal();
+        DateTime At(int hour) => HrCommon.ToUtc(today.ToDateTime(new TimeOnly(hour, 0)));
+        db.AttendancePunches.AddRange(
+            new AttendancePunch { EmployeeId = me.Id, PunchedAt = At(15), Source = PunchSource.Device, DeviceCode = "D1" },
+            new AttendancePunch { EmployeeId = me.Id, PunchedAt = At(8), Source = PunchSource.Mobile, SiteId = 40, DistanceMeters = 35 },
+            new AttendancePunch { EmployeeId = me.Id, PunchedAt = At(12), Source = PunchSource.Mobile, SiteId = 41, DistanceMeters = 60 });
+        db.SaveChanges();
+
+        var day = (await svc.MineAsync(today.Year, today.Month)).Value!.Single(d => d.Date == today);
+
+        Assert.Equal(("08:00", "15:00"), (day.FirstIn, day.LastOut));
+        Assert.Equal([("Mobile", "معبر تجريبي", 35), ("Mobile", "معبر بعيد", 60), ("Device", null, null)],
+            day.Punches!.Select(p => (p.Source, p.SiteName, p.DistanceMeters)));
+        Assert.Null((await svc.DayAsync(today, null)).Single(d => d.EmployeeId == me.Id).Punches);
+    }
+
+    [Fact]
     public async Task A_second_tap_is_the_same_punch()
     {
         var (db, _, svc) = PunchRig();

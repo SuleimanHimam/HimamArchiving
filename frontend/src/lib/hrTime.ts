@@ -86,6 +86,8 @@ export interface AttendanceExceptionDto {
 export interface AttendanceDayDto {
   employeeId: number; employeeNumber: string; employeeName: string; date: string; shiftName: string | null
   firstIn: string | null; lastOut: string | null; sources: string[]; state: string; exceptions: AttendanceExceptionDto[]
+  /** Every punch of the day, in order: on one's own days only. */
+  punches: MyPunchDto[] | null
 }
 export interface AttendancePeriodDto { year: number; month: number; isClosed: boolean; closedAt: string | null; pendingExceptions: number }
 export interface ImportResult { imported: number; duplicates: number; errors: string[] }
@@ -235,6 +237,10 @@ export const hrTime = {
 }
 
 /** Shekel amounts with two decimals, grouped. */
+/** The time of a punch on the Asia/Hebron clock, HH:mm. */
+export const punchTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Hebron' })
+
 export const money = (v: number | null | undefined) =>
   v == null ? '—' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
