@@ -366,6 +366,16 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("is_deleted");
 
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("latitude");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("longitude");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -376,6 +386,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)")
                         .HasColumnName("name_en");
+
+                    b.Property<int?>("PunchRadiusMeters")
+                        .HasColumnType("int")
+                        .HasColumnName("punch_radius_meters");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -5673,6 +5687,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<int?>("AccuracyMeters")
+                        .HasColumnType("int")
+                        .HasColumnName("accuracy_meters");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
@@ -5694,6 +5712,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(64)")
                         .HasColumnName("device_code");
 
+                    b.Property<int?>("DistanceMeters")
+                        .HasColumnType("int")
+                        .HasColumnName("distance_meters");
+
                     b.Property<long>("EmployeeId")
                         .HasColumnType("bigint")
                         .HasColumnName("employee_id");
@@ -5701,6 +5723,16 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit")
                         .HasColumnName("is_deleted");
+
+                    b.Property<decimal?>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("latitude");
+
+                    b.Property<decimal?>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)")
+                        .HasColumnName("longitude");
 
                     b.Property<string>("Note")
                         .HasMaxLength(1000)
@@ -5718,6 +5750,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("rowversion")
                         .HasColumnName("row_version");
 
+                    b.Property<long?>("SiteId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("site_id");
+
                     b.Property<int>("Source")
                         .HasColumnType("int")
                         .HasColumnName("source");
@@ -5731,6 +5767,8 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnName("updated_by");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SiteId");
 
                     b.HasIndex("EmployeeId", "PunchedAt");
 
@@ -10719,6 +10757,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Archiving.Domain.Core.Site", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Archiving.Domain.Hr.Clearance", b =>

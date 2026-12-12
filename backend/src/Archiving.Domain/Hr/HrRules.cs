@@ -73,6 +73,23 @@ public static class AttendanceClassifier
     }
 }
 
+/// <summary>Distances on the ground, for punching in at a site.</summary>
+public static class Geo
+{
+    private const double EarthRadiusMeters = 6_371_008.8;
+
+    /// <summary>Great-circle (haversine) distance between two WGS 84 points, in metres.</summary>
+    public static double DistanceMeters(double lat1, double lng1, double lat2, double lng2)
+    {
+        static double Rad(double deg) => deg * Math.PI / 180;
+        var (dLat, dLng) = (Rad(lat2 - lat1), Rad(lng2 - lng1));
+        var a = Math.Pow(Math.Sin(dLat / 2), 2) + Math.Cos(Rad(lat1)) * Math.Cos(Rad(lat2)) * Math.Pow(Math.Sin(dLng / 2), 2);
+        return 2 * EarthRadiusMeters * Math.Asin(Math.Min(1, Math.Sqrt(a)));
+    }
+
+    public static bool IsValid(decimal lat, decimal lng) => lat is >= -90 and <= 90 && lng is >= -180 and <= 180;
+}
+
 /// <summary>Picks the dated value in force on a day; a category-specific row wins over an all-categories row.</summary>
 public static class DatedRate
 {

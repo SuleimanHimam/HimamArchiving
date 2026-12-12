@@ -38,6 +38,17 @@ public sealed class HrActionTypesController(IActionTypeService types) : Controll
 }
 
 [ApiController]
+[Route("api/hr/me")]
+[Authorize]
+public sealed class HrMeController(IEmployeeFileService files) : ControllerBase
+{
+    /// <summary>The caller's own file. Nobody else's: no id is taken.</summary>
+    [HttpGet("file")]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> File(CancellationToken ct) => this.From(await files.MineAsync(ct));
+}
+
+[ApiController]
 [Route("api/hr/employees/{employeeId:long}")]
 [Authorize]
 public sealed class HrEmployeeFileController(IEmployeeFileService files) : ControllerBase

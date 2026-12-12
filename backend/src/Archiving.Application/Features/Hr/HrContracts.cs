@@ -47,6 +47,16 @@ public sealed record EmployeeFileDto(EmployeeDto Employee, ProfileDto Profile,
     IReadOnlyList<FamilyMemberDto> Family, IReadOnlyList<QualificationDto> Qualifications,
     IReadOnlyList<BankAccountDto> BankAccounts, IReadOnlyList<PersonnelActionDto> Actions);
 
+/// <summary>A standing element of the employee's pay as it stands today. Percent is set for an element counted on the basic.</summary>
+public sealed record MyPayLineDto(string Name, string Kind, decimal Amount, decimal? Percent);
+
+/// <summary>
+/// The signed-in employee's own file, with everything named: where they work, their seat and manager, and their
+/// pay as the payroll settings make it today. Sensitive values stay masked.
+/// </summary>
+public sealed record MyFileDto(EmployeeFileDto File, string? SeatTitle, IReadOnlyList<string> ActingSeats, string? DirectManagerName,
+    IReadOnlyDictionary<long, string> LookupNames, IReadOnlyList<MyPayLineDto> Pay, decimal? PayGross, decimal? PayDeductions);
+
 public static class SensitiveFields
 {
     public const string NationalId = "nationalId";
@@ -61,6 +71,8 @@ public sealed record RevealDto(string Value);
 public interface IEmployeeFileService
 {
     Task<Result<EmployeeFileDto>> GetAsync(long employeeId, CancellationToken ct = default);
+    /// <summary>The caller's own file (self-service «بياناتي»), whatever their access scope.</summary>
+    Task<Result<MyFileDto>> MineAsync(CancellationToken ct = default);
     Task<Result<ProfileDto>> SaveProfileAsync(long employeeId, SaveProfileRequest request, CancellationToken ct = default);
 
     Task<Result<FamilyMemberDto>> AddFamilyMemberAsync(long employeeId, SaveFamilyMemberRequest request, CancellationToken ct = default);

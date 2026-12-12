@@ -214,6 +214,15 @@ public sealed class HrAttendanceController(IAttendanceService attendance) : Cont
     [HasPermission("SelfService.View")]
     public async Task<IActionResult> Mine(int year, int month, CancellationToken ct) => this.From(await attendance.MineAsync(year, month, ct));
 
+    [HttpGet("mine/punch")]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> MyPunchStatus(CancellationToken ct) => this.From(await attendance.MyPunchStatusAsync(ct));
+
+    [HttpPost("mine/punch")]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> Punch([FromBody] LocationPunchRequest request, CancellationToken ct) =>
+        this.From(await attendance.PunchAsync(request, ct));
+
     [HttpGet("exceptions")]
     [HasPermission("HrAttendance.View")]
     public async Task<IActionResult> Exceptions([FromQuery] string? status, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, CancellationToken ct) =>

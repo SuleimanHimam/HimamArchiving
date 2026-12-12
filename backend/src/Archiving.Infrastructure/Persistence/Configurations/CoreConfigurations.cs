@@ -52,6 +52,8 @@ internal sealed class SiteConfiguration : IEntityTypeConfiguration<Site>
         b.Property(x => x.Name).HasMaxLength(200).IsRequired();
         b.Property(x => x.NameEn).HasMaxLength(200);
         b.Property(x => x.Code).HasMaxLength(32).IsRequired();
+        b.Property(x => x.Latitude).HasPrecision(9, 6);
+        b.Property(x => x.Longitude).HasPrecision(9, 6);
         b.HasIndex(x => x.Code).IsUnique();
         b.MapPlatformTable(PlatformTable.CoreSchema, "sites");
     }

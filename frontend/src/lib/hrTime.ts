@@ -16,7 +16,12 @@ export interface HrSettingsDto {
   leaveInMail: boolean
   /** The weekly days off of each category of employee. */
   weekends: Record<string, string>
+  /** Punching from the employee's own device at the site: on or off, how near (m), and the worst accuracy taken (m). */
+  locationPunch: boolean; punchRadiusMeters: number; punchMaxAccuracyMeters: number
 }
+export interface PunchSiteDto { id: number; name: string; hasLocation: boolean; radiusMeters: number }
+export interface MyPunchDto { at: string; source: string; siteName: string | null; distanceMeters: number | null }
+export interface MyPunchStatusDto { enabled: boolean; maxAccuracyMeters: number; sites: PunchSiteDto[]; today: MyPunchDto[] }
 export interface HolidayDto { id: number; date: string; name: string; rowVersion: string }
 
 // ---- leave ----
@@ -180,6 +185,8 @@ export const hrTime = {
   process: (from: string, to: string) => d(api.post<{ days: number; exceptions: number }>('/hr/attendance/process', { from, to })),
   day: (date: string, siteId?: number) => d(api.get<AttendanceDayDto[]>('/hr/attendance/day', { params: { date, siteId } })),
   myAttendance: (y: number, m: number) => d(api.get<AttendanceDayDto[]>(`/hr/attendance/mine/${y}/${m}`)),
+  myPunch: () => d(api.get<MyPunchStatusDto>('/hr/attendance/mine/punch')),
+  punch: (b: { latitude: number; longitude: number; accuracy: number }) => d(api.post<MyPunchDto>('/hr/attendance/mine/punch', b)),
   exceptions: (q: { status?: string; from?: string; to?: string }) => d(api.get<AttendanceExceptionDto[]>('/hr/attendance/exceptions', { params: q })),
   resolve: (id: number, b: { resolution: string; note: string; correctionTime?: string | null }) =>
     d(api.post<AttendanceExceptionDto>(`/hr/attendance/exceptions/${id}/resolve`, b)),

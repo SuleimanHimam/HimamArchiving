@@ -18,7 +18,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         var s = await HrCommon.SettingsAsync(db, ct);
         return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId,
             s.ApproverAbsence.ToString(), s.LeaveInMail,
-            Enum.GetValues<EmployeeCategory>().ToDictionary(c => c.ToString(), c => string.Join(',', s.WeekendOf(c).Order())));
+            Enum.GetValues<EmployeeCategory>().ToDictionary(c => c.ToString(), c => string.Join(',', s.WeekendOf(c).Order())),
+            s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters);
     }
 
     public async Task<Result<HrSettingsDto>> SaveSettingsAsync(SaveHrSettingsRequest r, CancellationToken ct = default)
@@ -48,6 +49,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
             absence = m;
         }
 
+        if (r.PunchRadiusMeters is < 10 or > 5000) return Result<HrSettingsDto>.Fail("مدى البصمة بين 10 و5000 متر");
+        if (r.PunchMaxAccuracyMeters is < 5 or > 5000) return Result<HrSettingsDto>.Fail("دقة الموقع المقبولة بين 5 و5000 متر");
         var before = await GetSettingsAsync(ct);
         await SetAsync(HrSettingKeys.WeekendDays, string.Join(',', weekend.Order()), ct);
         foreach (var (category, csv) in weekends)
@@ -56,6 +59,10 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         await SetAsync(HrSettingKeys.AbsenceLeaveTypeId, r.AbsenceLeaveTypeId?.ToString() ?? string.Empty, ct);
         if (absence is { } mode) await SetAsync(HrSettingKeys.ApproverAbsence, mode.ToString(), ct);
         if (r.LeaveInMail is { } inMail) await SetAsync(HrSettingKeys.LeaveInMail, inMail ? "true" : "false", ct);
+        if (r.LocationPunch is { } punch) await SetAsync(HrSettingKeys.LocationPunch, punch ? "true" : "false", ct);
+        if (r.PunchRadiusMeters is { } radius) await SetAsync(HrSettingKeys.PunchRadiusMeters, radius.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+        if (r.PunchMaxAccuracyMeters is { } accuracy)
+            await SetAsync(HrSettingKeys.PunchMaxAccuracyMeters, accuracy.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         await db.SaveChangesAsync(ct);
         var after = await GetSettingsAsync(ct);
         await audit.WriteAsync("Updated", "HrSettings", 0, "إعدادات الدوام", CoreGuards.Json(before), CoreGuards.Json(after), ct);
