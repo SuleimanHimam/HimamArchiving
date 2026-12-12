@@ -18,6 +18,7 @@ public enum PersonnelActionEffect
     Penalty = 6,     // penalty record
     Suspend = 7,     // status Suspended, login disabled
     EndService = 8,  // status Terminated, clearance opened; login disabled when it is issued
+    Act = 9,         // a vacant seat's work, beside the employee's own seat
 }
 
 /// <summary>An action type the HR administrator manages: name, code, effect and approval path.</summary>

@@ -203,7 +203,7 @@ public sealed class DiwanService(
         }
         var headIds = await db.OrgUnits.AsNoTracking()
             .Where(o => reachedUnits.Contains(o.Id) && o.ManagerPositionId != null)
-            .Join(db.Positions.AsNoTracking(), o => o.ManagerPositionId, p => (long?)p.Id, (o, p) => p.CurrentOccupantUserId)
+            .Join(db.Positions.AsNoTracking(), o => o.ManagerPositionId, p => (long?)p.Id, (o, p) => p.CurrentOccupantUserId ?? p.ActingUserId)
             .Where(uid => uid != null)
             .Select(uid => uid!.Value)
             .Distinct()

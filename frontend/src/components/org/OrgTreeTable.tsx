@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, ChevronDown, Pencil, Trash2, Users } from 'lucide-react'
-import { levelOf, isHeadVacant, unitName, type OrgNode } from './orgTree'
+import { levelOf, isHeadVacant, unitName, vacantLabel, type OrgNode } from './orgTree'
 
 interface Props {
   roots: OrgNode[]
@@ -65,7 +65,7 @@ export default function OrgTreeTable({ roots, visible, expanded, onToggle, selec
                 <td>
                   {n.managerSeatTitle ? (
                     <div className="org-tt__head">
-                      <span className={vacant ? 'org-vacant' : ''}>{n.managerName ?? t('orgView.vacant')}</span>
+                      <span className={vacant ? 'org-vacant' : ''}>{n.managerName ?? vacantLabel(t, n.actingManagerName, n.actingManagerUntil)}</span>
                       <span className="muted">{n.managerSeatTitle}</span>
                     </div>
                   ) : <span className="org-vacant">{t('orgView.noHeadSeat')}</span>}

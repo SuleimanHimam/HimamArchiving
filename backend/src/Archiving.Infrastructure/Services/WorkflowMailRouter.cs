@@ -282,7 +282,7 @@ public sealed class WorkflowMailRouter(
         if (task.AssignedToUserId is { } u) return u;
         if (task.AssignedToPositionId is not { } pos) return null;
         return await db.Positions.Where(p => p.Id == pos)
-            .Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+            .Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
     }
 
     /// <summary>Who moved the run to this point — the sender of the generated message, so the chain

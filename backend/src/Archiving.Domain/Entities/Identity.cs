@@ -215,10 +215,15 @@ public class Position : BaseEntity
     public long OrgUnitId { get; set; }
     public int Rank { get; set; }                              // seniority: higher = more senior (for escalation)
     public long? CurrentOccupantUserId { get; set; }          // who currently fills the seat (nullable = vacant)
+    /// <summary>Who does the work of the seat while it is vacant (تكليف), and until when (null = open-ended). Routing
+    /// and access scope read it after the occupant; the seat still counts as vacant. Kept by ActingAppointments.</summary>
+    public long? ActingUserId { get; set; }
+    public DateOnly? ActingUntil { get; set; }
     public bool IsActive { get; set; } = true;
 
     public OrgUnit OrgUnit { get; set; } = null!;
     public User? CurrentOccupant { get; set; }
+    public User? ActingUser { get; set; }
     public ICollection<PositionAssignment> Assignments { get; set; } = new List<PositionAssignment>();
 }
 

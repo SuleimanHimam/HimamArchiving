@@ -88,6 +88,10 @@ public sealed class AccessScope(AppDbContext db, ICurrentUser currentUser) : IAc
                         || db.PositionAssignments.Any(a => a.PositionId == p.Id && a.UserId == me && a.IsCurrent))), ct))
             managed.Add(home);
 
+        // Another department whose vacant manager seat they act on is theirs to manage for as long as they do.
+        managed.AddRange(await db.OrgUnits.Where(o => db.Positions.Any(p => p.Id == o.ManagerPositionId
+            && p.CurrentOccupantUserId == null && p.ActingUserId == me)).Select(o => o.Id).ToListAsync(ct));
+
         return _managedOrgUnitIds = managed.Distinct().ToList();
     }
 

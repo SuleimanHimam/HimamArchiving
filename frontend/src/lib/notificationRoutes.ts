@@ -36,6 +36,8 @@ const ROUTES: Record<string, Route> = {
   ApprovalRequest: (id) => `/app/approvals?request=${id}`,
   // Nobody can decide the request: where an administrator corrects the structure.
   StrandedRequest: () => '/app/departments',
+  // The reader now acts on a vacant seat, or no longer does: its requests are in the inbox.
+  ActingAppointment: () => '/app/approvals',
   LeaveRequest: leave,
   // HR staff, told of somebody else's approved leave.
   LeaveRequestNotice: leave,

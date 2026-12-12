@@ -847,7 +847,7 @@ public sealed class WorkflowService(
         if (task.AssignedToUserId == me && me is not null) return true;
         if (me is null || task.AssignedToPositionId is not { } pos) return false;
         // The seat's occupant, or whoever the seat is delegated to now: the same people whose worklist shows it.
-        return await db.Positions.AnyAsync(p => p.Id == pos && p.CurrentOccupantUserId == me, ct)
+        return await db.Positions.AnyAsync(p => p.Id == pos && (p.CurrentOccupantUserId ?? p.ActingUserId) == me, ct)
             || (await MyPositionIdsAsync(ct)).Contains(pos);
     }
 
@@ -1036,7 +1036,7 @@ public sealed class WorkflowService(
     private async Task OpenTaskForPositionAsync(WorkflowInstance instance, WorkflowStage stage, long positionId, CancellationToken ct)
     {
         var occupant = await db.Positions.Where(p => p.Id == positionId)
-            .Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+            .Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
         await OpenTaskCoreAsync(instance, stage, positionId, occupant, ct);
     }
 
@@ -1521,7 +1521,7 @@ public sealed class WorkflowService(
     }
 
     private async Task<long?> OccupantOfAsync(long positionId, CancellationToken ct) =>
-        await db.Positions.Where(p => p.Id == positionId).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+        await db.Positions.Where(p => p.Id == positionId).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
 
     private async Task NotifyAsync(long userId, string title, string body, string entityType, long entityId, CancellationToken ct)
     {

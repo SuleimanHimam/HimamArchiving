@@ -19,6 +19,7 @@ import OrgStructureView from './org/OrgStructureView'
 import '../pages/documents/documents.css'
 import '../pages/settings/settings.css'
 import { unitPathLabels } from '../lib/unitPath'
+import { vacantLabel } from './org/orgTree'
 
 const errOf = (err: unknown, fallback: string) =>
   (err as AxiosError<{ error?: string }>).response?.data?.error ?? fallback
@@ -173,7 +174,7 @@ export default function OrganizationSettings() {
     { key: 'title',    accessor: (p) => p.title },
     { key: 'code',     accessor: (p) => p.code ?? '—' },
     { key: 'rank',     accessor: (p) => String(p.rank), sortValue: (p) => p.rank },
-    { key: 'occupant', accessor: (p) => p.currentOccupantName ?? t('orgView.vacant') },
+    { key: 'occupant', accessor: (p) => p.currentOccupantName ?? vacantLabel(t, p.actingName, p.actingUntil) },
     { key: 'status',   accessor: (p) => (p.isActive ? t('orgAdmin.active') : t('orgAdmin.inactive')) },
   ], [t])
   const { viewRows: posRows, getColumnProps: posCol } = useExcelTable(positions, posCols)
@@ -261,7 +262,7 @@ export default function OrganizationSettings() {
                     <td className="mono">{p.code ?? '—'}</td>
                     <td className="mono">{p.rank}</td>
                     {/* Read-only: the holder follows the employee on the seat (hire, transfer, employee file). */}
-                    <td>{p.currentOccupantName ?? <span className="org-vacant">{t('orgView.vacant')}</span>}</td>
+                    <td>{p.currentOccupantName ?? <span className="org-vacant">{vacantLabel(t, p.actingName, p.actingUntil)}</span>}</td>
                     <td>{p.isActive ? <span className="badge internal">{t('orgAdmin.active')}</span> : <span className="badge">{t('orgAdmin.inactive')}</span>}</td>
                     <td className="row-actions">
                       {canEdit && <button className="btn btn-ghost btn-sm" title={t('orgAdmin.edit')} aria-label={t('orgAdmin.edit')} onClick={() => editPos(p)}><Pencil size={14} aria-hidden /></button>}

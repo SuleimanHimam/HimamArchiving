@@ -41,6 +41,9 @@ internal static class SeatOccupancy
                 && logins.Contains(p.CurrentOccupantUserId!.Value)).ToListAsync(ct);
             foreach (var p in held.Where(p => p.Id != seatId || p.CurrentOccupantUserId != holder))
                 await SetAsync(db, p, null, ct);
+            if (gone)
+                foreach (var p in await db.Positions.Where(p => p.ActingUserId != null && logins.Contains(p.ActingUserId!.Value)).ToListAsync(ct))
+                    ActingAppointments.End(db, p);
         }
 
         if (seatId is { } sid && holder is { } h)
@@ -87,6 +90,7 @@ internal static class SeatOccupancy
         if (userId is { } uid) db.PositionAssignments.Add(new PositionAssignment { PositionId = seat.Id, UserId = uid, IsCurrent = true });
         var previous = seat.CurrentOccupantUserId;
         seat.CurrentOccupantUserId = userId;
+        if (userId is not null) ActingAppointments.End(db, seat);
         seat.AddDomainEvent(new Archiving.Domain.Events.PositionOccupantChangedEvent(seat.Id, previous, userId));
     }
 }

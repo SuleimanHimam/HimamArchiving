@@ -3922,6 +3922,12 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<DateTime?>("ActingUntil")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("ActingUserId")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Code")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -3956,6 +3962,8 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ActingUserId");
 
                     b.HasIndex("CurrentOccupantUserId");
 
@@ -10352,6 +10360,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
             modelBuilder.Entity("Archiving.Domain.Entities.Position", b =>
                 {
+                    b.HasOne("Archiving.Domain.Entities.User", "ActingUser")
+                        .WithMany()
+                        .HasForeignKey("ActingUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Archiving.Domain.Entities.User", "CurrentOccupant")
                         .WithMany()
                         .HasForeignKey("CurrentOccupantUserId")
@@ -10362,6 +10375,8 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasForeignKey("OrgUnitId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("ActingUser");
 
                     b.Navigation("CurrentOccupant");
 

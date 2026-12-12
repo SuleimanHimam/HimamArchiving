@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Minus, Plus, Maximize2, ChevronLeft, ChevronRight } from 'lucide-react'
-import { levelOf, isHeadVacant, unitName, type OrgNode } from './orgTree'
+import { levelOf, isHeadVacant, unitName, vacantLabel, type OrgNode } from './orgTree'
 
 interface Props {
   roots: OrgNode[]
@@ -106,7 +106,7 @@ export default function OrgChart({ roots, visible, expanded, onToggle, selectedI
                     <button type="button" className="org-card__body" onClick={() => onSelect(n)} title={n.path.join(' ← ')}>
                       <span className="org-card__name">{unitName(n, i18n.language)}</span>
                       <span className={`org-card__head ${vacant ? 'org-vacant' : ''}`}>
-                        {n.managerName ?? (n.managerSeatTitle ? t('orgView.vacant') : t('orgView.noHeadSeat'))}
+                        {n.managerName ?? (n.managerSeatTitle ? vacantLabel(t, n.actingManagerName, n.actingManagerUntil) : t('orgView.noHeadSeat'))}
                       </span>
                       <span className="org-card__meta">
                         {t('orgView.cardMeta', { seats: n.seats, employees: n.employees })}

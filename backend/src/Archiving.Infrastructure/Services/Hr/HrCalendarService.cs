@@ -125,7 +125,7 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         {
             if (unit.ManagerPositionId is not { } seat) continue;
             // The seat's employee, or the employee record of the login occupying the seat.
-            var occupant = await db.Positions.AsNoTracking().Where(p => p.Id == seat).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+            var occupant = await db.Positions.AsNoTracking().Where(p => p.Id == seat).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
             var manager = await db.Employees.AsNoTracking()
                 .Where(x => (x.PositionId == seat || (occupant != null && x.UserId == occupant))
                     && x.Status == Domain.Core.EmployeeStatus.Active && x.Id != e.Id)

@@ -23,9 +23,10 @@ public sealed class OrgStructureService(AppDbContext db, IAuditWriter audit) : I
             .OrderBy(u => u.SortOrder).ThenBy(u => u.Name).ToListAsync(ct);
         var unitIds = units.Select(u => u.Id).ToList();
         var seats = await db.Positions.AsNoTracking().Where(p => unitIds.Contains(p.OrgUnitId) && p.IsActive)
-            .Select(p => new { p.Id, p.OrgUnitId, p.Title, p.CurrentOccupantUserId, Occupant = p.CurrentOccupant != null ? p.CurrentOccupant.FullName : null })
+            .Select(p => new { p.Id, p.OrgUnitId, p.Title, p.CurrentOccupantUserId, Occupant = p.CurrentOccupant != null ? p.CurrentOccupant.FullName : null,
+                p.ActingUserId, Acting = p.ActingUser != null ? p.ActingUser.FullName : null, p.ActingUntil })
             .ToListAsync(ct);
-        var people = await SeatOccupancy.EmployeeNamesAsync(db, seats.Select(s => s.CurrentOccupantUserId), ct);
+        var people = await SeatOccupancy.EmployeeNamesAsync(db, seats.SelectMany(s => new[] { s.CurrentOccupantUserId, s.ActingUserId }), ct);
         var employees = await db.Employees.AsNoTracking()
             .Where(e => unitIds.Contains(e.OrgUnitId) && e.Status == EmployeeStatus.Active)
             .GroupBy(e => e.OrgUnitId).Select(g => new { UnitId = g.Key, Count = g.Count() })
@@ -41,7 +42,8 @@ public sealed class OrgStructureService(AppDbContext db, IAuditWriter audit) : I
             return new OrgTreeNodeDto(u.Id, u.ParentId, u.Name, u.NameEn, u.Code, u.Type.ToString(), u.SortOrder, u.IsActive,
                 u.ManagerPositionId, head?.Title, head?.CurrentOccupantUserId is { } o ? people.GetValueOrDefault(o, head.Occupant ?? string.Empty) : head?.Occupant,
                 mine.Count, mine.Count(s => s.CurrentOccupantUserId is null), employees.GetValueOrDefault(u.Id),
-                u.SiteId, u.SiteId is { } sid ? sites.GetValueOrDefault(sid) : null);
+                u.SiteId, u.SiteId is { } sid ? sites.GetValueOrDefault(sid) : null,
+                head?.ActingUserId is { } acting ? people.GetValueOrDefault(acting, head.Acting ?? string.Empty) : null, head?.ActingUntil);
         }).ToList();
     }
 

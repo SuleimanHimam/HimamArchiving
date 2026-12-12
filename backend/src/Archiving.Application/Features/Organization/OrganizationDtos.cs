@@ -50,7 +50,10 @@ public sealed record PositionDto(
     int Rank,
     long? CurrentOccupantUserId,
     string? CurrentOccupantName,
-    bool IsActive);
+    bool IsActive,
+    long? ActingUserId = null,
+    string? ActingName = null,
+    DateOnly? ActingUntil = null);
 
 public sealed record CreatePositionRequest(string Title, string? Code, long OrgUnitId, int Rank);
 

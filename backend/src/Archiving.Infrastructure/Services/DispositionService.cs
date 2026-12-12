@@ -68,7 +68,7 @@ public sealed class DispositionService(
         if (orgUnitId is not { } uid) return null;
         var seat = await db.OrgUnits.Where(o => o.Id == uid).Select(o => o.ManagerPositionId).FirstOrDefaultAsync(ct);
         if (seat is not { } pid) return null;
-        return await db.Positions.Where(p => p.Id == pid).Select(p => p.CurrentOccupantUserId).FirstOrDefaultAsync(ct);
+        return await db.Positions.Where(p => p.Id == pid).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
     }
 
     /// <summary>مدير قسم الأرشيف — the seat that ratifies every destruction, whichever department

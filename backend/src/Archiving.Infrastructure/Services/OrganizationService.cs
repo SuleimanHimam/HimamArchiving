@@ -140,10 +140,15 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         if (orgUnitId is { } id) q = q.Where(p => p.OrgUnitId == id);
         var seats = await q.OrderByDescending(p => p.Rank).ThenBy(p => p.Title)
             .Select(p => new PositionDto(p.Id, p.Title, p.Code, p.OrgUnitId, p.OrgUnit.Name, p.Rank,
-                p.CurrentOccupantUserId, p.CurrentOccupant != null ? p.CurrentOccupant.FullName : null, p.IsActive))
+                p.CurrentOccupantUserId, p.CurrentOccupant != null ? p.CurrentOccupant.FullName : null, p.IsActive,
+                p.ActingUserId, p.ActingUser != null ? p.ActingUser.FullName : null, p.ActingUntil))
             .ToListAsync(ct);
-        var people = await SeatOccupancy.EmployeeNamesAsync(db, seats.Select(s => s.CurrentOccupantUserId), ct);
-        return seats.Select(s => s.CurrentOccupantUserId is { } o && people.TryGetValue(o, out var name) ? s with { CurrentOccupantName = name } : s).ToList();
+        var people = await SeatOccupancy.EmployeeNamesAsync(db, seats.SelectMany(s => new[] { s.CurrentOccupantUserId, s.ActingUserId }), ct);
+        string? Name(long? user, string? account) => user is { } u ? people.GetValueOrDefault(u, account!) : null;
+        return seats.Select(s => s with
+        {
+            CurrentOccupantName = Name(s.CurrentOccupantUserId, s.CurrentOccupantName), ActingName = Name(s.ActingUserId, s.ActingName),
+        }).ToList();
     }
 
     public async Task<Result<PositionDto>> CreatePositionAsync(CreatePositionRequest r, CancellationToken ct = default)
@@ -219,6 +224,7 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         var previousOccupant = pos.CurrentOccupantUserId;
         db.PositionAssignments.Add(new PositionAssignment { PositionId = positionId, UserId = r.UserId, IsCurrent = true });
         pos.CurrentOccupantUserId = r.UserId;
+        ActingAppointments.End(db, pos);
         pos.AddDomainEvent(new Archiving.Domain.Events.PositionOccupantChangedEvent(pos.Id, previousOccupant, r.UserId)
         {
             TriggeredByUserId = currentUser.UserId?.ToString(),

@@ -192,11 +192,11 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
   const p = f.payload
   const setP = (patch: ActionPayload) => setF((x) => ({ ...x, payload: { ...x.payload, ...patch } }))
 
-  const positions = useQuery({
+  const { data: positions = [], isSuccess: loaded } = useQuery({
     queryKey: ['hr', 'positions', p.orgUnitId],
     queryFn: () => organization.positions(p.orgUnitId!),
-    enabled: !!p.orgUnitId && (effect === 'Transfer' || effect === 'Hire'),
-  }).data ?? []
+    enabled: !!p.orgUnitId && (effect === 'Transfer' || effect === 'Hire' || effect === 'Act'),
+  })
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -229,6 +229,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
       ))}
     </LabeledSelect>
   )
+  const vacant = positions.filter((x) => x.isActive && x.currentOccupantUserId == null)
   const siteSelect = (label: string, required = false) => (
     <LabeledSelect label={label} required={required} value={p.siteId ?? ''} onChange={(e) => setP({ siteId: num(e.target.value) })}>
       <option value="">{required ? '' : t('hr.actions.keepCurrent')}</option>
@@ -297,11 +298,22 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
             <LabeledInput label={t('hr.actions.toDate')} type="date" required value={p.toDate ?? ''} onChange={(e) => setP({ toDate: e.target.value || null })} />
           </>
         )}
+        {effect === 'Act' && (
+          <>
+            {unitSelect(t('hr.actions.actingUnit'))}
+            <LabeledSelect label={t('hr.actions.vacantSeat')} required value={p.positionId ?? ''} onChange={(e) => setP({ positionId: num(e.target.value) })}>
+              <option value="">{p.orgUnitId && loaded && vacant.length === 0 ? t('hr.actions.noVacantSeat') : ''}</option>
+              {vacant.map((x) => <option key={x.id} value={x.id}>{x.actingName ? t('hr.actions.seatActing', { title: x.title, name: x.actingName }) : x.title}</option>)}
+            </LabeledSelect>
+            <LabeledInput label={t('hr.actions.actingTo')} type="date" value={p.toDate ?? ''} onChange={(e) => setP({ toDate: e.target.value || null })} />
+            <p className="muted field--wide">{t('hr.actions.actingHint')}</p>
+          </>
+        )}
         {effect && (
           <LabeledTextarea label={t('hr.actions.reason')} required containerClassName="field--wide" value={f.reason}
             onChange={(e) => setF((x) => ({ ...x, reason: e.target.value }))} />
         )}
-        {effect && ['Second', 'Allowance', 'Penalty', 'Suspend', 'EndService'].includes(effect) && (
+        {effect && ['Second', 'Act', 'Allowance', 'Penalty', 'Suspend', 'EndService'].includes(effect) && (
           <LabeledTextarea label={t('hr.common.notes')} containerClassName="field--wide" value={p.notes ?? ''}
             hint={['Allowance', 'Penalty'].includes(effect) ? t('hr.actions.recordOnly') : undefined}
             onChange={(e) => setP({ notes: e.target.value || null })} />
