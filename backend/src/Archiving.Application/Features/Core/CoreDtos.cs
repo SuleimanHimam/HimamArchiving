@@ -5,9 +5,12 @@ namespace Archiving.Application.Features.Core;
 // RowVersion travels as base64. It is ignored on create and mandatory on update: an update is rejected
 // when the token is missing or when the row has changed since the caller read it.
 
-public sealed record SiteDto(long Id, string Name, string? NameEn, string Code, bool IsActive, string RowVersion);
+public sealed record SiteDto(long Id, string Name, string? NameEn, string Code, bool IsActive, string RowVersion,
+    decimal? Latitude = null, decimal? Longitude = null, int? PunchRadiusMeters = null);
 
-public sealed record SaveSiteRequest(string Name, string? NameEn, string Code, bool IsActive = true, string? RowVersion = null);
+/// <summary>Latitude and Longitude go together: both or neither.</summary>
+public sealed record SaveSiteRequest(string Name, string? NameEn, string Code, bool IsActive = true, string? RowVersion = null,
+    decimal? Latitude = null, decimal? Longitude = null, int? PunchRadiusMeters = null);
 
 public sealed record SiteLocationDto(
     long Id, long SiteId, string Name, string? NameEn, string Code, string Kind, bool IsActive, string RowVersion);

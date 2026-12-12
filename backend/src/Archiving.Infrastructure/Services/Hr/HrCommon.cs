@@ -26,11 +26,18 @@ internal static class HrCommon
     public sealed record Settings(IReadOnlySet<DayOfWeek> Weekend, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId,
         ApproverAbsenceMode ApproverAbsence, bool LeaveInMail)
     {
+        /// <summary>Interim until the Authority says: off, within 150 m, with a fix no worse than 100 m.</summary>
+        public bool LocationPunch { get; init; }
+        public int PunchRadiusMeters { get; init; } = DefaultPunchRadius;
+        public int PunchMaxAccuracyMeters { get; init; } = DefaultPunchAccuracy;
+
         public required IReadOnlyDictionary<EmployeeCategory, IReadOnlySet<DayOfWeek>> Weekends { private get; init; }
 
         /// <summary>The weekly days off of this category. Whoever is on a published roster goes by the roster instead.</summary>
         public IReadOnlySet<DayOfWeek> WeekendOf(EmployeeCategory category) => Weekends[category];
     }
+
+    public const int DefaultPunchRadius = 150, DefaultPunchAccuracy = 100;
 
     /// <summary>Interim, until the authority says: Friday and Saturday where nothing was set.</summary>
     private static readonly IReadOnlySet<DayOfWeek> UsualWeekend = new HashSet<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Saturday };
@@ -49,6 +56,10 @@ internal static class HrCommon
                 ? m : ApproverAbsenceMode.SubstituteThenUp,
             rows.GetValueOrDefault(HrSettingKeys.LeaveInMail) != "false")
         {
+            LocationPunch = rows.GetValueOrDefault(HrSettingKeys.LocationPunch) == "true",
+            PunchRadiusMeters = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchRadiusMeters), out var radius) && radius > 0 ? radius : DefaultPunchRadius,
+            PunchMaxAccuracyMeters = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchMaxAccuracyMeters), out var accuracy) && accuracy > 0
+                ? accuracy : DefaultPunchAccuracy,
             Weekends = Enum.GetValues<EmployeeCategory>().ToDictionary(c => c,
                 c => rows.TryGetValue(HrSettingKeys.WeekendOf(c), out var own) ? WorkCalendar.ParseWeekend(own) : general),
         };

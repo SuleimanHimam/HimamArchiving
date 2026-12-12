@@ -125,13 +125,17 @@ export function WorkCalendarSettings() {
   const [leaveInMail, setLeaveInMail] = useState<boolean | undefined>(undefined)
   const leaveInMailNow = leaveInMail ?? loaded?.leaveInMail ?? true
   const approverAbsenceNow = approverAbsence ?? loaded?.approverAbsence ?? 'SubstituteThenUp'
+  const [punch, setPunch] = useState<{ on?: boolean; radius?: number; accuracy?: number }>({})
+  const punchNow = { on: punch.on ?? loaded?.locationPunch ?? false, radius: punch.radius ?? loaded?.punchRadiusMeters ?? 150,
+    accuracy: punch.accuracy ?? loaded?.punchMaxAccuracyMeters ?? 100 }
   const [h, setH] = useState({ date: '', name: '' })
 
   async function saveSettings(e: FormEvent) {
     e.preventDefault()
     try {
       await hrTime.saveSettings({ weekendDays: loaded?.weekendDays ?? '', weekends: Object.fromEntries(CATEGORIES.map((c) => [c, weekendOf(c).join(',')])), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
-        approverAbsence: approverAbsenceNow, leaveInMail: leaveInMailNow })
+        approverAbsence: approverAbsenceNow, leaveInMail: leaveInMailNow,
+        locationPunch: punchNow.on, punchRadiusMeters: punchNow.radius, punchMaxAccuracyMeters: punchNow.accuracy })
       toast.success(t('hr.common.saved'))
       await qc.invalidateQueries({ queryKey: ['hr', 'calendarSettings'] })
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -183,6 +187,17 @@ export function WorkCalendarSettings() {
           <Check label={t('hrt.cal.leaveInMail')} checked={leaveInMailNow} onChange={setLeaveInMail} />
           <p className="muted">{t('hrt.cal.leaveInMailHint')}</p>
         </div>
+        <fieldset className="field--wide form-grid" style={{ border: 0, padding: 0 }}>
+          <legend className="muted" style={{ fontSize: '.8rem' }}>{t('hrt.punch.settings')}</legend>
+          <div className="field--wide">
+            <Check label={t('hrt.punch.enable')} checked={punchNow.on} onChange={(v) => setPunch((x) => ({ ...x, on: v }))} />
+            <p className="muted">{t('hrt.punch.enableHint')}</p>
+          </div>
+          <LabeledInput label={t('hrt.punch.radius')} type="number" dir="ltr" min={10} max={5000} required value={punchNow.radius}
+            onChange={(e) => setPunch((x) => ({ ...x, radius: Number(e.target.value) }))} hint={t('hrt.punch.radiusHint')} />
+          <LabeledInput label={t('hrt.punch.accuracy')} type="number" dir="ltr" min={5} max={5000} required value={punchNow.accuracy}
+            onChange={(e) => setPunch((x) => ({ ...x, accuracy: Number(e.target.value) }))} hint={t('hrt.punch.accuracyHint')} />
+        </fieldset>
         {canEdit && <div className="form-actions"><button className="btn btn-primary">{t('hr.common.save')}</button></div>}
       </form>
 

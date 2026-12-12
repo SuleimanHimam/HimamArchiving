@@ -36,7 +36,8 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next, IWebHostEnvi
             h["X-Content-Type-Options"] = "nosniff";
             h["X-Frame-Options"] = "SAMEORIGIN";
             h["Referrer-Policy"] = "strict-origin-when-cross-origin";
-            h["Permissions-Policy"] = "geolocation=(), microphone=(), payment=(), usb=()";
+            // The location is for punching in at the site, on our own pages only: no embedded frame may ask for it.
+            h["Permissions-Policy"] = "geolocation=(self), microphone=(), payment=(), usb=()";
             // A controller that serves stored bytes sets its own, stricter policy.
             if (!h.ContainsKey("Content-Security-Policy")) h["Content-Security-Policy"] = Csp;
             // TLS ends at the data centre's protection device, so the request reaching us is HTTP;

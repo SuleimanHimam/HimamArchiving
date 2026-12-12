@@ -20,7 +20,8 @@ public sealed class EmployeeFileService(
     AppDbContext db,
     IAccessScope scope,
     IAuditWriter audit,
-    ISensitiveDataProtector protector) : IEmployeeFileService
+    ISensitiveDataProtector protector,
+    ICurrentUser user) : IEmployeeFileService
 {
     private const string NotFound = "الموظف غير موجود";
     private const string RowNotFound = "السجل غير موجود";
@@ -32,7 +33,75 @@ public sealed class EmployeeFileService(
 
         var core = await new EmployeeService(db, audit, scope).GetAsync(employeeId, ct);
         if (!core.Succeeded) return Result<EmployeeFileDto>.Fail(NotFound);
+        return Result<EmployeeFileDto>.Ok(await FileAsync(core.Value!, executedOnly: false, ct));
+    }
 
+    public async Task<Result<MyFileDto>> MineAsync(CancellationToken ct = default)
+    {
+        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
+        if (me is null) return Result<MyFileDto>.Fail("حسابك غير مرتبط بسجل موظف");
+        // Their own actions as decided; a draft or one still with the approvers is HR's until it is.
+        var file = await FileAsync((await HrCommon.EmployeeDtosAsync(db, [me], ct))[0], executedOnly: true, ct);
+
+        var seat = await db.Positions.AsNoTracking()
+            .Where(p => me.PositionId != null ? p.Id == me.PositionId : me.UserId != null && p.CurrentOccupantUserId == me.UserId)
+            .OrderBy(p => p.Id).Select(p => p.Title).FirstOrDefaultAsync(ct);
+        var acting = me.UserId is { } login
+            ? await db.Positions.AsNoTracking().Where(p => p.ActingUserId == login).OrderBy(p => p.Title)
+                .Select(p => p.Title + " · " + p.OrgUnit.Name).ToListAsync(ct)
+            : [];
+        var managerId = await HrCalendarService.ResolveDirectManagerAsync(db, me.Id, ct);
+        var manager = managerId is { } m ? await db.Employees.AsNoTracking().Where(x => x.Id == m).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
+
+        var lookupIds = new[] { file.Profile.GradeId, file.Profile.AppointmentTypeId, file.Profile.MaritalStatusId }.OfType<long>()
+            .Concat(file.Family.Select(f => f.RelationshipId)).Concat(file.Qualifications.Select(q => q.QualificationTypeId)).Distinct().ToList();
+        var names = await db.Lookups.AsNoTracking().Where(l => lookupIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+
+        var pay = await PayTodayAsync(me, file.Profile.GradeId, ct);
+        decimal? Sum(PayElementKind kind) => pay.Count == 0 ? null : pay.Where(x => x.Kind == kind.ToString()).Sum(x => x.Amount);
+        return Result<MyFileDto>.Ok(new MyFileDto(file, seat, acting, manager, names, pay, Sum(PayElementKind.Earning), Sum(PayElementKind.Deduction)));
+    }
+
+    /// <summary>
+    /// The employee's standing pay today, by the payroll settings: the basic, fixed elements and those counted on the
+    /// basic. Elements that change month to month (per unit, tax) are on the payslip only.
+    /// </summary>
+    private async Task<IReadOnlyList<MyPayLineDto>> PayTodayAsync(Employee e, long? gradeId, CancellationToken ct)
+    {
+        var today = HrCommon.TodayLocal();
+        var elements = (await db.PayElements.AsNoTracking().Where(x => x.IsActive).OrderBy(x => x.SortOrder).ToListAsync(ct))
+            .Where(x => x.AppliesTo(e.Category)).ToList();
+        var rates = await db.PayElementRates.AsNoTracking().Where(r => r.EffectiveFrom <= today).ToListAsync(ct);
+        var own = await db.EmployeePayElements.AsNoTracking()
+            .Where(x => x.EmployeeId == e.Id && x.FromDate <= today && (x.ToDate == null || x.ToDate >= today)).ToListAsync(ct);
+        var basic = gradeId is { } g
+            ? DatedRate.Pick(await db.SalaryScaleRates.AsNoTracking().Where(s => s.GradeId == g && s.EffectiveFrom <= today).ToListAsync(ct),
+                today, e.Category, s => s.EffectiveFrom, s => s.Category)?.BasicAmount
+            : null;
+
+        var lines = new List<MyPayLineDto>();
+        decimal? basicAmount = null;
+        foreach (var x in elements.Where(x => x.Method == PayElementMethod.Basic))
+            if ((own.FirstOrDefault(o => o.PayElementId == x.Id)?.Amount ?? basic) is { } b)
+            {
+                basicAmount ??= b;
+                lines.Add(new(x.Name, x.Kind.ToString(), Money.Round(b), null));
+            }
+        foreach (var x in elements.Where(x => x.Method is PayElementMethod.Fixed or PayElementMethod.PercentOfBasic))
+        {
+            var rate = DatedRate.Pick(rates.Where(r => r.PayElementId == x.Id), today, e.Category, r => r.EffectiveFrom, r => r.Category)?.Value;
+            if (x.Method == PayElementMethod.Fixed && (own.FirstOrDefault(o => o.PayElementId == x.Id)?.Amount ?? rate) is { } amount)
+                lines.Add(new(x.Name, x.Kind.ToString(), Money.Round(amount), null));
+            else if (x.Method == PayElementMethod.PercentOfBasic && rate is { } pct && basicAmount is { } on)
+                lines.Add(new(x.Name, x.Kind.ToString(), Money.Round(on * pct / 100), pct));
+        }
+        // A zero line (an element set up but not yet given a value) says nothing about the pay.
+        return lines.Where(l => l.Amount != 0).ToList();
+    }
+
+    private async Task<EmployeeFileDto> FileAsync(EmployeeDto employee, bool executedOnly, CancellationToken ct)
+    {
+        var employeeId = employee.Id;
         var profile = await db.EmployeeProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.EmployeeId == employeeId, ct);
         var family = await db.EmployeeFamilyMembers.AsNoTracking().Where(f => f.EmployeeId == employeeId)
             .OrderBy(f => f.Id).ToListAsync(ct);
@@ -41,16 +110,16 @@ public sealed class EmployeeFileService(
         var banks = await db.EmployeeBankAccounts.AsNoTracking().Where(b => b.EmployeeId == employeeId)
             .OrderByDescending(b => b.IsPrimary).ThenBy(b => b.Id).ToListAsync(ct);
         var actions = await db.PersonnelActions.AsNoTracking().Include(a => a.ActionType)
-            .Where(a => a.EmployeeId == employeeId).OrderByDescending(a => a.EffectiveDate).ThenByDescending(a => a.Id)
+            .Where(a => a.EmployeeId == employeeId && (!executedOnly || a.Status == PersonnelActionStatus.Executed)).OrderByDescending(a => a.EffectiveDate).ThenByDescending(a => a.Id)
             .ToListAsync(ct);
 
         var bankDtos = new List<BankAccountDto>(banks.Count);
         foreach (var b in banks) bankDtos.Add(await ToDtoAsync(b, ct));
 
-        return Result<EmployeeFileDto>.Ok(new EmployeeFileDto(
-            core.Value!, await ToDtoAsync(profile, ct),
+        return new EmployeeFileDto(
+            employee, await ToDtoAsync(profile, ct),
             family.Select(ToDto).ToList(), quals.Select(ToDto).ToList(), bankDtos,
-            await PersonnelActionService.ToDtosAsync(db, actions, ct)));
+            await PersonnelActionService.ToDtosAsync(db, actions, ct));
     }
 
     // ---- Profile ----

@@ -27,10 +27,16 @@ public static class HrSettingKeys
     public const string ApproverAbsence = "approver_absence";
     /// <summary>Whether a leave request also goes through المراسلات, with its form attached: "true" (default) or "false".</summary>
     public const string LeaveInMail = "leave_in_mail";
+    /// <summary>Whether employees may punch from their own phone or laptop at the site: "true" or "false" (default).</summary>
+    public const string LocationPunch = "location_punch";
+    /// <summary>How near the site a punch must be, in metres, where the site sets none.</summary>
+    public const string PunchRadiusMeters = "punch_radius_meters";
+    /// <summary>The worst location accuracy accepted, in metres: a rough fix could put somebody far away inside the range.</summary>
+    public const string PunchMaxAccuracyMeters = "punch_max_accuracy_meters";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence, LeaveInMail,
+        WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence, LeaveInMail, LocationPunch, PunchRadiusMeters, PunchMaxAccuracyMeters,
     };
 }
 
@@ -200,6 +206,13 @@ public class AttendancePunch : CoreEntity
     public PunchSource Source { get; set; }
     public string? DeviceCode { get; set; }
     public string? Note { get; set; }
+    /// <summary>A punch from the employee's own phone or laptop: where it was taken, how sure the device was, and how
+    /// far from the site it was accepted at.</summary>
+    public long? SiteId { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public int? AccuracyMeters { get; set; }
+    public int? DistanceMeters { get; set; }
 }
 
 public enum AttendanceExceptionKind { Late = 0, EarlyLeave = 1, MissingPunch = 2, Absent = 3 }

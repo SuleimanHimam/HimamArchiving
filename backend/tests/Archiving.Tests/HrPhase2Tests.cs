@@ -883,4 +883,154 @@ public class HrPhase2Tests
         foreach (var role in PermissionCatalog.RoleDefaults)
             Assert.True(role.Pick(new Permission { Resource = "SelfService", Action = PermissionAction.Create }), role.Name);
     }
+
+    // ---- punching from the employee's own device at the site ----
+
+    private const decimal SiteLat = 31.500000m, SiteLng = 34.450000m;
+    /// <summary>About 111 m of latitude per 0.001°.</summary>
+    private const decimal Metres100 = 0.0009m;
+
+    private static (AppDbContext Db, Employee Me, AttendanceService Svc) PunchRig(bool on = true, bool placed = true)
+    {
+        var db = NewDb();
+        db.Sites.Add(new Site { Id = 40, Code = "S-1", Name = "معبر تجريبي", Latitude = placed ? SiteLat : null, Longitude = placed ? SiteLng : null });
+        db.Sites.Add(new Site { Id = 41, Code = "S-2", Name = "معبر بعيد", Latitude = 32.0m, Longitude = 35.2m, PunchRadiusMeters = 500 });
+        var me = AddEmployee(db, "T-1", userId: 5);
+        me.SiteId = 40;
+        if (on) db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.LocationPunch, Value = "true" });
+        db.SaveChanges();
+        return (db, me, new AttendanceService(db, new Scope(), new TestCurrentUser(), new NoopAuditWriter()));
+    }
+
+    [Fact]
+    public void Distances_on_the_ground_are_in_metres()
+    {
+        Assert.InRange(Geo.DistanceMeters(31.5, 34.45, 31.501, 34.45), 110, 112);
+        Assert.Equal(0, Geo.DistanceMeters(31.5, 34.45, 31.5, 34.45));
+        Assert.InRange(Geo.DistanceMeters(31.7683, 35.2137, 31.5017, 34.4668), 75_000, 77_000);
+        Assert.False(Geo.IsValid(91, 0));
+        Assert.False(Geo.IsValid(0, -181));
+    }
+
+    [Fact]
+    public async Task A_punch_near_the_site_is_recorded_with_where_and_how_near()
+    {
+        var (db, me, svc) = PunchRig();
+
+        var r = await svc.PunchAsync(new LocationPunchRequest(SiteLat + Metres100, SiteLng, 20));
+
+        Assert.True(r.Succeeded, r.Error);
+        Assert.Equal("معبر تجريبي", r.Value!.SiteName);
+        var p = await db.AttendancePunches.SingleAsync();
+        Assert.Equal((me.Id, PunchSource.Mobile, 40L, 20), (p.EmployeeId, p.Source, p.SiteId!.Value, p.AccuracyMeters!.Value));
+        Assert.InRange(p.DistanceMeters!.Value, 95, 105);
+        Assert.Single((await svc.MyPunchStatusAsync()).Value!.Today);
+    }
+
+    [Fact]
+    public async Task A_punch_out_of_range_says_how_far_and_is_not_recorded()
+    {
+        var (db, _, svc) = PunchRig();
+
+        var r = await svc.PunchAsync(new LocationPunchRequest(SiteLat + 3 * Metres100, SiteLng, 20));
+
+        Assert.False(r.Succeeded);
+        Assert.Contains("ضمن 150 م", r.Error);
+        Assert.Empty(db.AttendancePunches);
+    }
+
+    [Fact]
+    public async Task The_range_is_the_sites_own_else_the_setting()
+    {
+        var (db, _, svc) = PunchRig();
+        db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.PunchRadiusMeters, Value = "400" });
+        db.SaveChanges();
+        Assert.True((await svc.PunchAsync(new LocationPunchRequest(SiteLat + 3 * Metres100, SiteLng, 20))).Succeeded);
+
+        (await db.Sites.SingleAsync(s => s.Id == 40)).PunchRadiusMeters = 50;
+        db.SaveChanges();
+        db.AttendancePunches.RemoveRange(db.AttendancePunches);
+        db.SaveChanges();
+        Assert.Contains("ضمن 50 م", (await svc.PunchAsync(new LocationPunchRequest(SiteLat + Metres100, SiteLng, 20))).Error);
+    }
+
+    [Fact]
+    public async Task A_rough_fix_is_refused_even_inside_the_range()
+    {
+        var (_, _, svc) = PunchRig();
+        Assert.Contains("دقة تحديد موقعك ضعيفة", (await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 1500))).Error);
+    }
+
+    [Fact]
+    public async Task Nothing_is_taken_while_it_is_off_or_where_the_site_has_no_place()
+    {
+        Assert.Equal("البصمة من الموقع غير مفعّلة", (await PunchRig(on: false).Svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Error);
+        var unplaced = PunchRig(placed: false);
+        Assert.Contains("لم يُحدَّد موقع مكان عملك", (await unplaced.Svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Error);
+        Assert.False((await unplaced.Svc.MyPunchStatusAsync()).Value!.Sites.Single().HasLocation);
+    }
+
+    [Fact]
+    public async Task Only_todays_sites_count_another_sites_place_does_not()
+    {
+        var (_, _, svc) = PunchRig();
+        // Standing at the other crossing, which is not theirs today.
+        Assert.Contains("معبر تجريبي", (await svc.PunchAsync(new LocationPunchRequest(32.0m, 35.2m, 10))).Error);
+    }
+
+    [Fact]
+    public async Task Todays_roster_site_counts_beside_the_home_site()
+    {
+        var (db, me, svc) = PunchRig();
+        db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = me.Id, Date = HrCommon.TodayLocal(), Kind = RosterCellKind.Shift, SiteId = 41 });
+        db.SaveChanges();
+
+        var r = await svc.PunchAsync(new LocationPunchRequest(32.0m, 35.2m, 10));
+
+        Assert.True(r.Succeeded, r.Error);
+        Assert.Equal("معبر بعيد", r.Value!.SiteName);
+    }
+
+    [Fact]
+    public async Task A_second_tap_is_the_same_punch()
+    {
+        var (db, _, svc) = PunchRig();
+        Assert.True((await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Succeeded);
+        Assert.Equal("سُجّلت بصمتك قبل لحظات", (await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Error);
+        Assert.Single(db.AttendancePunches);
+    }
+
+    [Fact]
+    public async Task A_suspended_employee_cannot_punch()
+    {
+        var (db, me, svc) = PunchRig();
+        (await db.Employees.SingleAsync(e => e.Id == me.Id)).Status = EmployeeStatus.Suspended;
+        db.SaveChanges();
+        Assert.Contains("ليس على رأس عمله", (await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Error);
+    }
+
+    [Fact]
+    public async Task Punch_settings_have_interim_defaults_and_bounds()
+    {
+        var db = NewDb();
+        var s = await HrCommon.SettingsAsync(db, default);
+        Assert.Equal((false, 150, 100), (s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters));
+        var svc = new HrCalendarService(db, new Scope(), new NoopAuditWriter());
+        Assert.False((await svc.SaveSettingsAsync(new SaveHrSettingsRequest("Friday", null, null, PunchRadiusMeters: 5))).Succeeded);
+        var saved = await svc.SaveSettingsAsync(new SaveHrSettingsRequest("Friday", null, null, LocationPunch: true, PunchRadiusMeters: 300, PunchMaxAccuracyMeters: 60));
+        Assert.True(saved.Succeeded, saved.Error);
+        Assert.Equal((true, 300, 60), (saved.Value!.LocationPunch, saved.Value.PunchRadiusMeters, saved.Value.PunchMaxAccuracyMeters));
+    }
+
+    [Fact]
+    public async Task A_site_takes_both_coordinates_or_neither()
+    {
+        var db = NewDb();
+        var sites = new SiteService(db, new NoopAuditWriter());
+        Assert.Contains("معاً", (await sites.CreateAsync(new SaveSiteRequest("موقع", null, "X-1", Latitude: 31.5m))).Error);
+        Assert.Contains("غير صالحة", (await sites.CreateAsync(new SaveSiteRequest("موقع", null, "X-1", Latitude: 95m, Longitude: 34m))).Error);
+        var ok = await sites.CreateAsync(new SaveSiteRequest("موقع", null, "X-1", Latitude: 31.5m, Longitude: 34.45m, PunchRadiusMeters: 200));
+        Assert.True(ok.Succeeded, ok.Error);
+        Assert.Equal((31.5m, 34.45m, 200), (ok.Value!.Latitude!.Value, ok.Value.Longitude!.Value, ok.Value.PunchRadiusMeters!.Value));
+    }
 }

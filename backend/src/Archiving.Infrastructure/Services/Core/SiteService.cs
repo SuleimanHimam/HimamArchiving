@@ -46,10 +46,14 @@ public sealed class SiteService(AppDbContext db, IAuditWriter audit) : ISiteServ
     public async Task<Result<SiteDto>> CreateAsync(SaveSiteRequest r, CancellationToken ct = default)
     {
         var (name, code) = (CoreGuards.Clean(r.Name), CoreGuards.Clean(r.Code));
-        if (Validate(name, code) is { } error) return Result<SiteDto>.Fail(error);
+        if ((Validate(name, code) ?? ValidatePlace(r)) is { } error) return Result<SiteDto>.Fail(error);
         if (await db.Sites.IgnoreQueryFilters().AnyAsync(s => s.Code == code, ct)) return Result<SiteDto>.Fail("رمز الموقع مستخدم");
 
-        var e = new Site { Name = name, NameEn = CoreGuards.CleanOrNull(r.NameEn), Code = code, IsActive = r.IsActive };
+        var e = new Site
+        {
+            Name = name, NameEn = CoreGuards.CleanOrNull(r.NameEn), Code = code, IsActive = r.IsActive,
+            Latitude = r.Latitude, Longitude = r.Longitude, PunchRadiusMeters = r.PunchRadiusMeters,
+        };
         db.Sites.Add(e);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Created", "Site", e.Id, e.Name, newValues: CoreGuards.Json(ToDto(e)), ct: ct);
@@ -63,11 +67,12 @@ public sealed class SiteService(AppDbContext db, IAuditWriter audit) : ISiteServ
         if (!CoreGuards.IsCurrent(e.RowVersion, r.RowVersion)) return Result<SiteDto>.Fail(CoreGuards.Stale);
 
         var (name, code) = (CoreGuards.Clean(r.Name), CoreGuards.Clean(r.Code));
-        if (Validate(name, code) is { } error) return Result<SiteDto>.Fail(error);
+        if ((Validate(name, code) ?? ValidatePlace(r)) is { } error) return Result<SiteDto>.Fail(error);
         if (await db.Sites.IgnoreQueryFilters().AnyAsync(s => s.Code == code && s.Id != id, ct)) return Result<SiteDto>.Fail("رمز الموقع مستخدم");
 
         var before = CoreGuards.Json(ToDto(e));
         (e.Name, e.NameEn, e.Code, e.IsActive) = (name, CoreGuards.CleanOrNull(r.NameEn), code, r.IsActive);
+        (e.Latitude, e.Longitude, e.PunchRadiusMeters) = (r.Latitude, r.Longitude, r.PunchRadiusMeters);
 
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Result<SiteDto>.Fail(CoreGuards.Stale); }
@@ -159,8 +164,17 @@ public sealed class SiteService(AppDbContext db, IAuditWriter audit) : ISiteServ
         return null;
     }
 
+    private static string? ValidatePlace(SaveSiteRequest r)
+    {
+        if ((r.Latitude is null) != (r.Longitude is null)) return "خط العرض وخط الطول يُدخلان معاً";
+        if (r.Latitude is { } lat && r.Longitude is { } lng && !Archiving.Domain.Hr.Geo.IsValid(lat, lng))
+            return "الإحداثيات غير صالحة: خط العرض بين -90 و90، وخط الطول بين -180 و180";
+        if (r.PunchRadiusMeters is < 10 or > 5000) return "مدى البصمة بين 10 و5000 متر";
+        return null;
+    }
+
     private static SiteDto ToDto(Site s) =>
-        new(s.Id, s.Name, s.NameEn, s.Code, s.IsActive, Convert.ToBase64String(s.RowVersion));
+        new(s.Id, s.Name, s.NameEn, s.Code, s.IsActive, Convert.ToBase64String(s.RowVersion), s.Latitude, s.Longitude, s.PunchRadiusMeters);
 
     private static SiteLocationDto ToDto(SiteLocation l) =>
         new(l.Id, l.SiteId, l.Name, l.NameEn, l.Code, l.Kind.ToString(), l.IsActive, Convert.ToBase64String(l.RowVersion));

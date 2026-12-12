@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { LocateFixed, MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
 import { auth } from '../lib/auth'
 import { apiError } from '../lib/hr'
 import {
@@ -11,6 +11,7 @@ import { LabeledInput, LabeledSelect } from './ui/labeled-input'
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow } from './ui/expandable-row'
 import { useToast } from './toast'
 import { useConfirmDialog } from './ui/confirm-dialog'
+import { currentFix, FixError } from '../lib/geo'
 
 const SITES_KEY = ['core', 'sites'] as const
 
@@ -61,19 +62,22 @@ export default function SitesSettings() {
           <thead>
             <tr>
               <ExpandHeadCell />
-              <th>{t('sites.code')}</th><th>{t('sites.name')}</th><th>{t('sites.nameEn')}</th><th>{t('hr.common.status')}</th>
+              <th>{t('sites.code')}</th><th>{t('sites.name')}</th><th>{t('sites.nameEn')}</th><th>{t('sites.place')}</th><th>{t('hr.common.status')}</th>
               <th aria-label={t('hr.common.actions')} />
             </tr>
           </thead>
           <tbody>
-            {isLoading && <tr><td colSpan={6} className="reg-empty">{t('hr.common.loading')}</td></tr>}
-            {isError && <tr><td colSpan={6} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
-            {data?.length === 0 && <tr><td colSpan={6} className="reg-empty">{t('sites.empty')}</td></tr>}
+            {isLoading && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+            {isError && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
+            {data?.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('sites.empty')}</td></tr>}
             {data?.map((s) => (
               <Fragment key={s.id}>
                 <tr className="reg-row">
                   <ExpandCell expanded={isExpanded(s.id)} onToggle={() => toggle(s.id)} />
                   <td dir="ltr">{s.code}</td><td>{s.name}</td><td dir="ltr">{s.nameEn ?? '—'}</td>
+                  <td>{s.latitude != null
+                    ? <span title={`${s.latitude}, ${s.longitude}`}><MapPin size={13} aria-hidden /> {t('sites.placeSet', { radius: s.punchRadiusMeters ?? t('sites.generalRadius') })}</span>
+                    : <span className="muted">{t('sites.placeUnset')}</span>}</td>
                   <td>{t(s.isActive ? 'hr.common.active' : 'sites.inactive')}</td>
                   <td className="row-actions">
                     {can.edit && (
@@ -86,7 +90,7 @@ export default function SitesSettings() {
                     )}
                   </td>
                 </tr>
-                <ExpandedRow colSpan={6} expanded={isExpanded(s.id)}>
+                <ExpandedRow colSpan={7} expanded={isExpanded(s.id)}>
                   {isExpanded(s.id) && <Locations site={s} can={can} />}
                 </ExpandedRow>
               </Fragment>
@@ -102,9 +106,23 @@ function SiteForm({ existing, onDone, onCancel }: { existing: SiteDto | null; on
   const { t } = useTranslation()
   const toast = useToast()
   const [f, setF] = useState<SaveSite>(existing
-    ? { name: existing.name, nameEn: existing.nameEn, code: existing.code, isActive: existing.isActive, rowVersion: existing.rowVersion }
-    : { name: '', nameEn: null, code: '', isActive: true })
+    ? { name: existing.name, nameEn: existing.nameEn, code: existing.code, isActive: existing.isActive, rowVersion: existing.rowVersion,
+        latitude: existing.latitude, longitude: existing.longitude, punchRadiusMeters: existing.punchRadiusMeters }
+    : { name: '', nameEn: null, code: '', isActive: true, latitude: null, longitude: null, punchRadiusMeters: null })
   const [busy, setBusy] = useState(false)
+  const [locating, setLocating] = useState(false)
+  const num = (v: string) => (v.trim() === '' ? null : Number(v))
+
+  // Standing at the site, the administrator takes its coordinates from their own device.
+  async function here() {
+    setLocating(true)
+    try {
+      const fix = await currentFix()
+      setF((x) => ({ ...x, latitude: Number(fix.latitude.toFixed(6)), longitude: Number(fix.longitude.toFixed(6)) }))
+      toast.success(t('sites.locatedHere', { accuracy: Math.round(fix.accuracy) }))
+    } catch (err) { toast.error(t(`geo.${err instanceof FixError ? err.reason : 'unavailable'}`)) }
+    finally { setLocating(false) }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -124,6 +142,17 @@ function SiteForm({ existing, onDone, onCancel }: { existing: SiteDto | null; on
       <LabeledInput label={t('sites.name')} required maxLength={200} value={f.name} onChange={(e) => setF((x) => ({ ...x, name: e.target.value }))} />
       <LabeledInput label={t('sites.nameEn')} dir="ltr" maxLength={200} value={f.nameEn ?? ''} onChange={(e) => setF((x) => ({ ...x, nameEn: e.target.value }))} />
       <ActiveCheck checked={f.isActive} onChange={(v) => setF((x) => ({ ...x, isActive: v }))} />
+      <LabeledInput label={t('sites.latitude')} type="number" dir="ltr" step="0.000001" min={-90} max={90} value={f.latitude ?? ''}
+        onChange={(e) => setF((x) => ({ ...x, latitude: num(e.target.value) }))} />
+      <LabeledInput label={t('sites.longitude')} type="number" dir="ltr" step="0.000001" min={-180} max={180} value={f.longitude ?? ''}
+        onChange={(e) => setF((x) => ({ ...x, longitude: num(e.target.value) }))} />
+      <LabeledInput label={t('sites.punchRadius')} type="number" dir="ltr" min={10} max={5000} value={f.punchRadiusMeters ?? ''}
+        placeholder={t('sites.punchRadiusDefault')} onChange={(e) => setF((x) => ({ ...x, punchRadiusMeters: num(e.target.value) }))} />
+      <div className="row-actions">
+        <button type="button" className="btn btn-ghost btn-sm" disabled={locating} onClick={() => void here()}>
+          <LocateFixed size={14} aria-hidden /> {t(locating ? 'sites.locating' : 'sites.useHere')}</button>
+      </div>
+      <p className="muted field--wide" style={{ margin: 0 }}>{t('sites.placeHint')}</p>
       <div className="form-actions">
         <button className="btn btn-primary" disabled={busy}>{t('hr.common.save')}</button>
         <button type="button" className="btn btn-ghost" onClick={onCancel}>{t('hr.common.cancel')}</button>
