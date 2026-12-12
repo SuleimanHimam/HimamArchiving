@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { hrTime, type AttendanceDayDto, type LeaveRequestDto } from '../../lib/hrTime'
+import { hrTime, punchTime, type AttendanceDayDto, type LeaveRequestDto } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
 import { num } from '../../lib/supply'
 import { todayHebron } from '../../lib/hrtUtils'
@@ -36,6 +36,8 @@ export default function MyMonth({ month, onMonth, days, leaves }: {
     // Leave says which leave; the bare word is for a leave with no request behind it.
     const covered = (d.state === 'Leave' || d.state === 'Mission') && all.length > 0
     if (!covered && TONE[d.state]) all.unshift({ tone: TONE[d.state], text: d.state === 'Holiday' ? holiday(d.date) ?? state(d) : d.state === 'Planned' ? d.shiftName ?? state(d) : state(d) })
+    // Punched on a day with no shift set, off or on leave: the day's state says nothing of it.
+    if (d.punches?.length && d.state !== 'Present' && d.state !== 'Exception') all.push({ tone: 'present', text: t('hrt.punch.mark', { n: d.punches.length }) })
     return all
   }
 
@@ -89,6 +91,19 @@ export default function MyMonth({ month, onMonth, days, leaves }: {
           {shown.shiftName && <><dt>{t('hrt.att.shift')}</dt><dd>{shown.shiftName}</dd></>}
           {shown.firstIn && <><dt>{t('hrt.att.in')}</dt><dd dir="ltr">{shown.firstIn}</dd></>}
           {shown.lastOut && <><dt>{t('hrt.att.out')}</dt><dd dir="ltr">{shown.lastOut}</dd></>}
+          {!!shown.punches?.length && (
+            <>
+              <dt>{t('hrt.punch.all', { n: shown.punches.length })}</dt>
+              <dd>
+                {shown.punches.map((p, i) => (
+                  <div key={`${p.at}-${i}`}>
+                    <span className="mono" dir="ltr">{punchTime(p.at)}</span> · {t(`hrt.source.${p.source}`, { defaultValue: p.source })}
+                    {p.siteName && <> · {p.distanceMeters == null ? p.siteName : t('hrt.punch.at', { site: p.siteName, meters: p.distanceMeters })}</>}
+                  </div>
+                ))}
+              </dd>
+            </>
+          )}
           {on(shown.date).map((l) => (
             <span key={l.id} style={{ display: 'contents' }}>
               <dt>{l.leaveTypeName}</dt>

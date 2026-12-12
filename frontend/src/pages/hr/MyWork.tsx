@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, MapPin, UserRound } from 'lucide-react'
 import { apiError, hrApi, type MyFileDto } from '../../lib/hr'
-import { hrTime, money } from '../../lib/hrTime'
+import { hrTime, money, punchTime } from '../../lib/hrTime'
 import { currentFix, FixError, locationBlocked } from '../../lib/geo'
 import { day } from '../../lib/hrHooks'
 import { useToast } from '../../components/toast'
@@ -20,8 +20,6 @@ const useMyFile = (enabled = true) =>
 function Item({ label, children }: { label: string; children: ReactNode }) {
   return <div className="detail-field"><span className="muted">{label}</span><div>{children ?? '—'}</div></div>
 }
-
-const time = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Hebron' })
 
 /** Where the employee works, whom they report to, and the punch. Nothing for a login without an employee record. */
 export function MyWorkStrip() {
@@ -89,7 +87,7 @@ export function LocationPunch() {
     try {
       const fix = await currentFix()
       const done = await hrTime.punch({ latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy })
-      toast.success(t('hrt.punch.done', { time: time(done.at), site: done.siteName, meters: done.distanceMeters }))
+      toast.success(t('hrt.punch.done', { time: punchTime(done.at), site: done.siteName, meters: done.distanceMeters }))
       await qc.invalidateQueries({ queryKey: MY_PUNCH })
       await qc.invalidateQueries({ queryKey: ['hr', 'me', 'attendance'] })
     } catch (err) {
@@ -113,7 +111,7 @@ export function LocationPunch() {
       <span className="muted field--wide">
         {s.today.length === 0
           ? t('hrt.punch.noneToday')
-          : t('hrt.punch.today', { list: s.today.map((p) => `${time(p.at)}${p.source === 'Mobile' ? '' : ` (${t(`hrt.source.${p.source}`, { defaultValue: p.source })})`}`).join('، ') })}
+          : t('hrt.punch.today', { list: s.today.map((p) => `${punchTime(p.at)}${p.source === 'Mobile' ? '' : ` (${t(`hrt.source.${p.source}`, { defaultValue: p.source })})`}`).join('، ') })}
       </span>
     </div>
   )

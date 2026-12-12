@@ -162,7 +162,9 @@ public sealed record ProcessAttendanceResult(int Days, int Exceptions);
 
 public sealed record AttendanceDayDto(long EmployeeId, string EmployeeNumber, string EmployeeName, DateOnly Date,
     string? ShiftName, string? FirstIn, string? LastOut, IReadOnlyList<string> Sources, string State,
-    IReadOnlyList<AttendanceExceptionDto> Exceptions);
+    IReadOnlyList<AttendanceExceptionDto> Exceptions,
+    /// <summary>Every punch of the day with where it was taken, in order. Filled for the employee's own days only.</summary>
+    IReadOnlyList<MyPunchDto>? Punches = null);
 
 public sealed record AttendanceExceptionDto(long Id, long EmployeeId, string EmployeeName, DateOnly Date, string Kind,
     int Minutes, string Status, string? Resolution, string? ResolutionNote, DateTime? ResolvedAt);
