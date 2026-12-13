@@ -1,6 +1,7 @@
 using Archiving.Application.Common.Interfaces;
 using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Organization;
+using Archiving.Domain.Core;
 using Archiving.Domain.Entities;
 using Archiving.Infrastructure.Persistence;
 using Archiving.Infrastructure.Services.Core;
@@ -70,6 +71,8 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         }
         if (await ValidateUnitLinksAsync(id, r.ManagerPositionId, r.SiteId, ct) is { } linkError)
             return Result<OrgUnitDto>.Fail(linkError);
+        if (e.IsActive && !r.IsActive && await StaffedAsync(id, ct) is { } staffed)
+            return Result<OrgUnitDto>.Fail(staffed);
 
         e.ManagerPositionId = r.ManagerPositionId;
         e.SiteId = r.SiteId;
@@ -84,6 +87,16 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         await audit.WriteAsync("Updated", "OrgUnit", e.Id, e.Name, ct: ct);
         return Result<OrgUnitDto>.Ok(new OrgUnitDto(e.Id, e.InstitutionId, e.ParentId, e.Name, e.NameEn, e.Code,
             e.Type.ToString(), e.SortOrder, e.IsActive, e.ManagerPositionId, e.SiteId));
+    }
+
+    /// <summary>A seat with someone on it cannot be disabled, so neither can the unit it is in, nor one above it (QA 9/12, note 5).</summary>
+    private async Task<string?> StaffedAsync(long unitId, CancellationToken ct)
+    {
+        var units = await UnitTree.WithUnitsBelowAsync(db, [unitId], ct);
+        var seats = await db.Positions.CountAsync(p => units.Contains(p.OrgUnitId) && (p.CurrentOccupantUserId != null || p.ActingUserId != null), ct);
+        var employees = await db.Employees.CountAsync(x => units.Contains(x.OrgUnitId) && x.Status != EmployeeStatus.Terminated, ct);
+        return seats == 0 && employees == 0 ? null
+            : $"لا تُعطّل وحدة فيها، أو في الوحدات التابعة لها، موظفون أو مقاعد مشغولة (موظفون: {employees}، مقاعد مشغولة: {seats}). انقلهم أولاً بحركة نقل";
     }
 
     /// <summary>The manager seat must belong to this unit; the site must exist and be active.</summary>
@@ -216,6 +229,11 @@ public sealed class OrganizationService(AppDbContext db, IAuditWriter audit, ICu
         // Direct assignment stays for accounts that are not employees (seeded and service accounts).
         if (await db.Employees.AnyAsync(e => e.UserId == r.UserId, ct))
             return Result<PositionDto>.Fail("هذا الحساب لموظف: يُعيَّن مقعده من ملف الموظف أو بحركة إدارية");
+        // One holder per seat: an employee's seat is emptied by an action, never handed over here (QA 9/12, note 6).
+        var holder = pos.CurrentOccupantUserId;
+        if (await db.Employees.AnyAsync(e => e.Status != EmployeeStatus.Terminated
+                && (e.PositionId == positionId || (holder != null && e.UserId == holder)), ct))
+            return Result<PositionDto>.Fail($"المقعد «{pos.Title}» مشغول بموظف. فرّغه أولاً بحركة نقل أو انتهاء خدمة لشاغله");
 
         // Close the previous current assignment, open a new one (position-based hand-over).
         var open = await db.PositionAssignments.Where(a => a.PositionId == positionId && a.IsCurrent).ToListAsync(ct);

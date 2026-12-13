@@ -64,6 +64,32 @@ public sealed class ClearanceService(AppDbContext db, IAccessScope scope, ICurre
         }, x => x.Succeeded, ct);
     }
 
+    public async Task<Result<ClearanceFile>> PrintAsync(long id, CancellationToken ct = default)
+    {
+        var c = await (await ScopedAsync(ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (c is null) return Result<ClearanceFile>.Fail(NotFound);
+        if (c.Status != ClearanceStatus.Issued || c.IssuedAt is not { } issued) return Result<ClearanceFile>.Fail("لا تُطبع براءة الذمة قبل صدورها");
+
+        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == c.EmployeeId, ct);
+        var unit = await db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefaultAsync(ct);
+        var seat = e.PositionId is { } p ? await db.Positions.Where(x => x.Id == p).Select(x => x.Title).FirstOrDefaultAsync(ct) : null;
+        var decision = await db.PersonnelActions.AsNoTracking().FirstOrDefaultAsync(a => a.Id == c.PersonnelActionId, ct);
+        var dto = (await ToDtosAsync([c], ct))[0];
+        var clearers = c.Items.Where(i => i.ClearedBy is not null).Select(i => i.ClearedBy!.Value).Distinct().ToList();
+        var names = await db.Users.Where(u => clearers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        static DateOnly Local(DateTime utc) => DateOnly.FromDateTime(HrCommon.ToLocal(utc));
+
+        var paper = new ClearancePaper(c.Number, Local(issued), e.EmployeeNumber, e.FullName, unit, seat, e.JobTitle, e.HireDate,
+            decision?.Number, decision?.EffectiveDate, decision?.Reason,
+            dto.Items.Select(i => new ClearancePaperItem(i.PartyName, i.IsCleared,
+                c.Items.First(x => x.Id == i.Id).ClearedBy is { } by ? names.GetValueOrDefault(by) : null,
+                i.ClearedAt is { } at ? Local(at) : null, i.Note)).ToList());
+        var stamp = new PrintStamp(await db.Users.Where(u => u.Id == currentUser.UserId).Select(u => u.FullName).FirstOrDefaultAsync(ct), HrCommon.ToLocal(DateTime.UtcNow));
+        var pdf = ClearancePdf.Render(paper, await OfficialHead.LoadAsync(db, ct), stamp);
+        await audit.WriteAsync("Printed", "Clearance", c.Id, c.Number, ct: ct);
+        return Result<ClearanceFile>.Ok(new ClearanceFile(pdf, $"{c.Number}.pdf"));
+    }
+
     private async Task<IQueryable<Clearance>> ScopedAsync(CancellationToken ct)
     {
         var q = db.Clearances.AsNoTracking().Include(c => c.Items).AsQueryable();

@@ -10,7 +10,7 @@ import { PageHead } from './hrShared'
 import MyMonth from './MyMonth'
 import { MyFileSection } from './MyWork'
 import { thisMonth } from '../../lib/hrtUtils'
-import { BalanceTable, LeaveForm, LeaveTable } from './LeavePage'
+import { BalanceTable, LeaveForm, LeaveTable, MonthDepartures } from './LeavePage'
 import { PayslipView } from './PayrollPage'
 import { day } from '../../lib/hrHooks'
 import { auth } from '../../lib/auth'
@@ -59,6 +59,7 @@ export default function SelfServicePage() {
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.self.balances', { year })}</h3>
         <BalanceTable rows={balances.data} loading={balances.isLoading} />
+        <MonthDepartures employeeId="me" />
       </section>
 
       <section className="doc-card">

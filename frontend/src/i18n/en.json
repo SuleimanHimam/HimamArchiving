@@ -1246,7 +1246,8 @@
       "seconded": "{{site}} (seconded until {{until}}) · home: {{home}}",
       "acting": "Acting as",
       "actingSeat": "{{seat}} · {{unit}}",
-      "actingSeatUntil": "{{seat}} · {{unit}} (until {{until}})"
+      "actingSeatUntil": "{{seat}} · {{unit}} (until {{until}})",
+      "former": "{{name}} (former)"
     },
     "actionStatus": {
       "Draft": "Draft",
@@ -1341,7 +1342,8 @@
       "issuedAt": "Issued on",
       "progress": "{{done}} of {{total}} parties",
       "itemCleared": "Item cleared",
-      "issuedNow": "Clearance issued; login disabled"
+      "issuedNow": "Clearance issued; login disabled",
+      "print": "Print the clearance"
     },
     "settings": {
       "title": "HR settings",
@@ -1413,7 +1415,9 @@
       "recipient": "Recipient",
       "supplier": "Supplier",
       "notes": "Notes",
-      "site": "Workplace"
+      "site": "Workplace",
+      "monthDepartures": "Departures this month / limit (hours)",
+      "overMonthLimit": "Over the monthly limit (hours)"
     },
     "columns": {
       "item": "Item",
@@ -1652,7 +1656,13 @@
       "taken": "Taken",
       "pending": "Pending",
       "noBalances": "No balance-tracked leave types for this category",
-      "adjusted": "Adjustments"
+      "adjusted": "Adjustments",
+      "recount": "Recount the year’s leaves",
+      "recountHint": "Gives back the weekends and holidays that earlier approved leaves took from the balance",
+      "confirmRecount": "Recount the approved leaves of {{year}} by working days? Days off that were taken go back to the balances as recorded movements.",
+      "recounted": "{{corrected}} leaves corrected, {{daysReturned}} days returned",
+      "recountNone": "No leave needed correcting",
+      "recountSkipped": "{{skipped}} leaves of staff on a shift roster were left as they are"
     },
     "self": {
       "title": "Self-service",
@@ -1887,7 +1897,9 @@
       "add": "Add type",
       "deducts": "Deducts from balance",
       "workingDays": "Count working days only",
-      "substitute": "Substitute required"
+      "substitute": "Substitute required",
+      "monthly": "Monthly limit (hours)",
+      "perMonth": "Monthly limit: {{hours}} hours"
     },
     "cal": {
       "tab": "Week & holidays",
@@ -1976,6 +1988,13 @@
       "all": "All punches ({{n}})",
       "at": "{{site}}, {{meters}} m away",
       "mark": "Punches: {{n}}"
+    },
+    "depart": {
+      "title": "Departures of {{month}}",
+      "limit": "Monthly limit",
+      "remaining": "Remaining",
+      "withThis": "Departures this month with this request: {{total}} of {{limit}} hours",
+      "over": "Over the monthly limit by {{hours}} hours"
     }
   },
   "sup": {

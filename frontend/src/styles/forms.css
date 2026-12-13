@@ -36,6 +36,8 @@
 .reg-table tbody tr:last-child td { border-bottom: 0; }
 /* Numeric and date cells align on the digit. */
 .reg-table td { font-variant-numeric: tabular-nums; }
+/* A left-to-right cell (a number, a date) still sits under its heading, on the table's own side. */
+[dir="rtl"] .reg-table td[dir="ltr"] { text-align: right; }
 .reg-row { cursor: pointer; transition: background .12s var(--ease); }
 .reg-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .reg-subject { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

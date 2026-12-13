@@ -193,7 +193,7 @@ public sealed class LeaveService(
 
     public async Task<Result<IReadOnlyList<LeaveBalanceDto>>> BalancesAsync(long? employeeId, int year, CancellationToken ct = default)
     {
-        var (employee, error) = await EmployeeAsync(employeeId, ct);
+        var (employee, error) = await EmployeeAsync(employeeId, ct, toRead: true);
         if (employee is null) return Result<IReadOnlyList<LeaveBalanceDto>>.Fail(error!);
         var types = (await db.LeaveTypes.AsNoTracking().Where(t => t.IsActive && t.DeductsBalance).OrderBy(t => t.Name).ToListAsync(ct))
             .Where(t => t.AppliesTo(employee.Category)).ToList();
@@ -215,9 +215,21 @@ public sealed class LeaveService(
         return Result<IReadOnlyList<LeaveBalanceDto>>.Ok(list);
     }
 
+    public async Task<Result<IReadOnlyList<DepartureUsageDto>>> DeparturesAsync(long? employeeId, int year, int month, CancellationToken ct = default)
+    {
+        if (!ShiftService.ValidMonth(year, month)) return Result<IReadOnlyList<DepartureUsageDto>>.Fail("الشهر غير صالح");
+        var (employee, error) = await EmployeeAsync(employeeId, ct, toRead: true);
+        if (employee is null) return Result<IReadOnlyList<DepartureUsageDto>>.Fail(error!);
+        var rows = new List<DepartureUsageDto>();
+        foreach (var t in (await db.LeaveTypes.AsNoTracking().Where(t => t.IsActive && t.Kind == LeaveKind.Departure && t.MonthlyLimitHours != null)
+                     .OrderBy(t => t.Name).ToListAsync(ct)).Where(t => t.AppliesTo(employee.Category)))
+            rows.Add(await MonthAsync(db, employee.Id, t, new DateOnly(year, month, 1), null, 0, ct));
+        return Result<IReadOnlyList<DepartureUsageDto>>.Ok(rows);
+    }
+
     public async Task<Result<IReadOnlyList<LeaveMovementDto>>> MovementsAsync(long employeeId, int year, CancellationToken ct = default)
     {
-        var (employee, error) = await EmployeeAsync(employeeId, ct);
+        var (employee, error) = await EmployeeAsync(employeeId, ct, toRead: true);
         if (employee is null) return Result<IReadOnlyList<LeaveMovementDto>>.Fail(error!);
         var names = await db.LeaveTypes.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         IReadOnlyList<LeaveMovementDto> rows = (await db.LeaveBalanceMovements.AsNoTracking()
@@ -306,6 +318,43 @@ public sealed class LeaveService(
         return Result<LeaveGrantResult>.Ok(new LeaveGrantResult(granted, carried, skipped));
     }
 
+    public Task<Result<LeaveRecountResult>> RecountYearAsync(int year, CancellationToken ct = default) =>
+        db.InTransactionAsync(async () =>
+        {
+            if (year is < 2000 or > 2100) return Result<LeaveRecountResult>.Fail("السنة غير صالحة");
+            var employees = await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).ToDictionaryAsync(e => e.Id, ct);
+            var ids = employees.Keys.ToList();
+            var leaves = await db.LeaveRequests.Include(l => l.LeaveType)
+                .Where(l => ids.Contains(l.EmployeeId) && l.Status == LeaveRequestStatus.Approved && l.FromDate.Year == year
+                    && l.LeaveType.CountWorkingDaysOnly && l.LeaveType.Kind != LeaveKind.Departure)
+                .OrderBy(l => l.Id).ToListAsync(ct);
+
+            int corrected = 0, skipped = 0;
+            decimal returned = 0;
+            foreach (var l in leaves)
+            {
+                // The leave replaced the employee's shifts on the roster, so which of its days were rest is no longer known.
+                if ((await HrCommon.RosteredAsync(db, [l.EmployeeId], l.FromDate, l.ToDate, ct)).Count > 0) { skipped++; continue; }
+                var days = await HrCommon.WorkingDaysAsync(db, employees[l.EmployeeId], l.FromDate, l.ToDate, ct);
+                var less = l.Quantity - days;
+                if (less <= 0) continue;
+                if (l.LeaveType.DeductsBalance)
+                {
+                    db.LeaveBalanceMovements.Add(Movement(l.EmployeeId, l.LeaveTypeId, l.FromDate.Year, less, LeaveMovementKind.Reversal,
+                        "LeaveRequest", l.Id, $"أيام عطلة داخل الإجازة {l.Number}"));
+                    returned += less;
+                }
+                await audit.WriteAsync("Recounted", "LeaveRequest", l.Id, l.Number, $"{l.Quantity:0.##}", $"{days}", ct);
+                l.Quantity = days;
+                corrected++;
+            }
+            await db.SaveChangesAsync(ct);
+            if (corrected > 0)
+                await audit.WriteAsync("Recounted", "LeaveBalance", year, $"إعادة احتساب إجازات {year}",
+                    newValues: $"corrected={corrected}, returned={returned:0.##}, skipped={skipped}", ct: ct);
+            return Result<LeaveRecountResult>.Ok(new LeaveRecountResult(corrected, returned, skipped));
+        }, x => x.Succeeded, ct);
+
     // ---- rules ----
 
     internal static LeaveBalanceMovement Movement(long employeeId, long typeId, int year, decimal qty, LeaveMovementKind kind,
@@ -387,7 +436,22 @@ public sealed class LeaveService(
             sufficient = after >= 0;
             if (!sufficient) problems.Add("الرصيد لا يكفي");
         }
-        return new LeaveCheckDto(qty, balance, after, sufficient, problems);
+        return new LeaveCheckDto(qty, balance, after, sufficient, problems,
+            qty > 0 && type.MonthlyLimitHours is not null ? await MonthAsync(db, employee.Id, type, r.FromDate, excludeId, qty, ct) : null);
+    }
+
+    /// <summary>The month of <paramref name="day"/> for one departure type. <paramref name="adding"/> is a request not yet
+    /// counted: it goes with the pending ones.</summary>
+    internal static async Task<DepartureUsageDto> MonthAsync(AppDbContext db, long employeeId, LeaveType type, DateOnly day, long? excludeId, decimal adding,
+        CancellationToken ct)
+    {
+        var (first, last) = ShiftService.MonthRange(day.Year, day.Month);
+        var sums = await db.LeaveRequests.AsNoTracking()
+            .Where(x => x.EmployeeId == employeeId && x.LeaveTypeId == type.Id && x.Id != (excludeId ?? 0) && x.FromDate >= first && x.FromDate <= last
+                && (x.Status == LeaveRequestStatus.Submitted || x.Status == LeaveRequestStatus.Approved))
+            .GroupBy(x => x.Status).Select(g => new { g.Key, Hours = g.Sum(x => x.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Hours, ct);
+        return new DepartureUsageDto(type.Id, type.Name, day.Year, day.Month, type.MonthlyLimitHours ?? 0,
+            sums.GetValueOrDefault(LeaveRequestStatus.Approved), sums.GetValueOrDefault(LeaveRequestStatus.Submitted) + adding);
     }
 
     internal static Task<bool> OverlapsAsync(AppDbContext db, long employeeId, DateOnly from, DateOnly to, long? excludeId, CancellationToken ct) =>
@@ -410,7 +474,7 @@ public sealed class LeaveService(
     }
 
     /// <summary>Null id = the caller's own employee record; otherwise one inside the caller's scope.</summary>
-    private async Task<(Employee?, string?)> EmployeeAsync(long? employeeId, CancellationToken ct)
+    private async Task<(Employee?, string?)> EmployeeAsync(long? employeeId, CancellationToken ct, bool toRead = false)
     {
         if (employeeId is null)
         {
@@ -420,7 +484,8 @@ public sealed class LeaveService(
         var me2 = await HrCommon.CurrentEmployeeAsync(db, user, ct);
         if (me2?.Id == employeeId) return (me2, null);
         // Requests for someone else are HR's job: self-service alone never reaches a colleague's record.
-        if (!await scope.HasPermissionAsync("HrLeave.Create", ct)) return (null, "لا تملك صلاحية تقديم طلب عن موظف آخر");
+        if (!await scope.HasPermissionAsync(toRead ? "HrLeave.View" : "HrLeave.Create", ct))
+            return (null, toRead ? "لا تملك صلاحية الاطلاع على إجازات موظف آخر" : "لا تملك صلاحية تقديم طلب عن موظف آخر");
         var e = await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).FirstOrDefaultAsync(x => x.Id == employeeId, ct);
         return e is null ? (null, "الموظف غير موجود") : (e, null);
     }
@@ -497,6 +562,8 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
             {
                 if (!cells.TryGetValue(d, out var cell))
                     db.ShiftAssignments.Add(cell = new ShiftAssignment { EmployeeId = l.EmployeeId, Date = d, SiteId = away.SiteOn(employee, d) });
+                // A day of rest inside the leave stays one: it was not counted.
+                else if (l.LeaveType.CountWorkingDaysOnly && cell.Kind == RosterCellKind.Rest) continue;
                 cell.Kind = RosterCellKind.Leave;
                 cell.ShiftTypeId = null;
                 cell.LeaveRequestId = l.Id;
@@ -522,11 +589,16 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
         var substitute = l.SubstituteEmployeeId is { } s ? await db.Employees.Where(x => x.Id == s).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
         var balance = !l.LeaveType.DeductsBalance ? (decimal?)null
             : await db.LeaveBalanceMovements.Where(m => m.EmployeeId == l.EmployeeId && m.LeaveTypeId == l.LeaveTypeId && m.Year == l.FromDate.Year).SumAsync(m => m.Quantity, ct);
+        // With this request, whether still waiting or already approved.
+        var month = l.LeaveType is { Kind: LeaveKind.Departure, MonthlyLimitHours: not null }
+            ? await LeaveService.MonthAsync(db, l.EmployeeId, l.LeaveType, l.FromDate, l.Id, l.Quantity, ct) : null;
         return new ApprovalDescription(ApprovalDescription.Facts(
             ("employee", e.FullName), ("orgUnit", unit), ("leaveType", l.LeaveType.Name),
             ("from", $"{l.FromDate:yyyy-MM-dd}"), ("to", $"{l.ToDate:yyyy-MM-dd}"),
             ("time", l.FromTime is { } f && l.ToTime is { } t ? $"{f:HH:mm} – {t:HH:mm}" : null),
             (l.LeaveType.Unit == LeaveUnit.Hours ? "hours" : "days", $"{l.Quantity:0.##}"), ("balance", balance is { } b ? $"{b:0.##}" : null),
+            ("monthDepartures", month is null ? null : $"{month.Used + month.Pending:0.##} / {month.LimitHours:0.##}"),
+            ("overMonthLimit", month is { Over: > 0 } ? $"{month.Over:0.##}" : null),
             ("substitute", substitute), ("reason", l.Reason)), [], []);
     }
 
@@ -556,14 +628,17 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
     /// their row scope — the same employees they can open. System administrators hold every permission but are
     /// not HR, so they are left out.
     /// </summary>
-    private async Task<List<long>> HrWatchersAsync(long unitId, CancellationToken ct) =>
-        await db.Users.AsNoTracking()
+    private async Task<List<long>> HrWatchersAsync(long unitId, CancellationToken ct)
+    {
+        var units = await UnitTree.WithUnitsAboveAsync(db, unitId, ct);
+        return await db.Users.AsNoTracking()
             .Where(u => u.IsActive
-                && (u.OrgUnitId == unitId || db.UserOrgUnitAccess.Any(g => g.UserId == u.Id && g.OrgUnitId == unitId))
+                && ((u.OrgUnitId != null && units.Contains(u.OrgUnitId.Value)) || db.UserOrgUnitAccess.Any(g => g.UserId == u.Id && units.Contains(g.OrgUnitId)))
                 && !db.UserRoles.Any(ur => ur.UserId == u.Id && ur.Role.Name == "System Administrator")
                 && (db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission.Code == "HrLeave.Edit"))
                     || db.UserPermissionGrants.Any(g => g.UserId == u.Id && db.Permissions.Any(x => x.Id == g.PermissionId && x.Code == "HrLeave.Edit"))))
             .Select(u => u.Id).ToListAsync(ct);
+    }
 
     private async Task<LeaveRequest> LoadAsync(ApprovalRequest request, CancellationToken ct) =>
         await db.LeaveRequests.Include(x => x.LeaveType).FirstOrDefaultAsync(x => x.Id == request.SourceId, ct)

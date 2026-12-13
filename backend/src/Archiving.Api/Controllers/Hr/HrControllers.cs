@@ -168,4 +168,13 @@ public sealed class HrClearancesController(IClearanceService clearances) : Contr
     [HasPermission("HrClearance.Edit")]
     public async Task<IActionResult> Clear(long id, long itemId, [FromBody] ClearItemRequest request, CancellationToken ct) =>
         this.From(await clearances.ClearItemAsync(id, itemId, request, ct));
+
+    /// <summary>The paper of an issued clearance; records the print.</summary>
+    [HttpPost("{id:long}/print")]
+    [HasPermission("HrClearance.View")]
+    public async Task<IActionResult> Print(long id, CancellationToken ct)
+    {
+        var r = await clearances.PrintAsync(id, ct);
+        return r.Succeeded ? File(r.Value!.Content, "application/pdf", r.Value.FileName) : BadRequest(new { error = r.Error });
+    }
 }

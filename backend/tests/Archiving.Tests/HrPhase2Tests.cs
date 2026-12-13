@@ -5,6 +5,7 @@ using Archiving.Application.Common.Interfaces;
 using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Core;
 using Archiving.Application.Features.Hr;
+using Archiving.Application.Features.Organization;
 using Archiving.Domain.Core;
 using Archiving.Domain.Entities;
 using Archiving.Domain.Enums;
@@ -228,6 +229,164 @@ public class HrPhase2Tests
         var effect = new LeaveEffectHandler(db, new NumberingService(db, new NoopAuditWriter()), new NoopAuditWriter());
         await new ApprovalOutcomeHandler(db, [effect]).HandleAsync(request.Id, status, note, CancellationToken.None);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>Someone with the named permissions only, in unit <paramref name="unit"/>.</summary>
+    private sealed class StaffScope(long unit, params string[] permissions) : IAccessScope
+    {
+        public Task<bool> IsSystemAdminAsync(CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> HasPermissionAsync(string code, CancellationToken ct = default) => Task.FromResult(permissions.Contains(code));
+        public Task<long?> OrgUnitIdAsync(CancellationToken ct = default) => Task.FromResult<long?>(unit);
+        public Task<IReadOnlyList<long>> OrgUnitIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<long>>([unit]);
+        public Task<IReadOnlyList<long>> ManagedOrgUnitIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<long>>([]);
+        public Task<bool> SeesAllDocumentsAsync(CancellationToken ct = default) => Task.FromResult(false);
+    }
+
+    private static LeaveService LeaveAs(AppDbContext db, IAccessScope scope) =>
+        new(db, scope, new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals());
+
+    // QA 73
+    [Fact]
+    public async Task Hr_staff_reach_the_units_under_their_own_and_the_rest_do_not()
+    {
+        var db = NewDb();
+        var (_, type) = LeaveSetup(db);
+        db.OrgUnits.AddRange(new OrgUnit { Id = 11, InstitutionId = 1, ParentId = Unit, Name = "قسم ب" },
+            new OrgUnit { Id = 12, InstitutionId = 1, ParentId = 11, Name = "شعبة ج" }, new OrgUnit { Id = 20, InstitutionId = 1, Name = "دائرة أخرى" });
+        db.SaveChanges();
+        foreach (var (number, unit) in new[] { ("T-1", Unit), ("T-2", 11L), ("T-3", 12L), ("T-4", 20L) })
+        {
+            AddEmployee(db, number).OrgUnitId = unit;
+            db.SaveChanges();
+            db.LeaveRequests.Add(new LeaveRequest { EmployeeId = db.Employees.Single(e => e.EmployeeNumber == number).Id, LeaveTypeId = type.Id,
+                FromDate = new(2026, 12, 1), ToDate = new(2026, 12, 1), Quantity = 1, Reason = "سبب", Status = LeaveRequestStatus.Submitted });
+            db.SaveChanges();
+        }
+
+        var hr = LeaveAs(db, new StaffScope(Unit, "HrLeave.View", "HrLeave.Create", "HrLeave.Edit"));
+        var head = LeaveAs(db, new StaffScope(Unit, "HrLeave.View"));
+        Assert.Equal(3, (await hr.ListAsync(new LeaveListQuery())).TotalCount);
+        Assert.Equal(3, (await hr.GrantYearAsync(2026)).Value!.Granted);
+        Assert.Equal(1, (await head.ListAsync(new LeaveListQuery())).TotalCount);
+
+        // Reading another's balances takes the view right, filing for them the right to.
+        var own = db.Employees.Single(e => e.EmployeeNumber == "T-1").Id;
+        Assert.True((await head.BalancesAsync(own, 2026)).Succeeded);
+        Assert.False((await head.CheckAsync(new SaveLeaveRequest(own, type.Id, new(2026, 12, 8), new(2026, 12, 8), null, null, null, "سبب"), null)).Succeeded);
+        Assert.False((await LeaveAs(db, new StaffScope(Unit)).BalancesAsync(own, 2026)).Succeeded);
+    }
+
+    // QA 78
+    [Fact]
+    public async Task Departures_count_against_the_month_and_going_over_is_told_not_refused()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, _) = LeaveSetup(db);
+        var depart = new LeaveType { Code = "DEPART", Name = "مغادرة تجريبية", Kind = LeaveKind.Departure, Unit = LeaveUnit.Hours, DeductsBalance = false,
+            MonthlyLimitHours = 7, WorkflowDefinitionId = Workflow };
+        db.LeaveTypes.Add(depart);
+        db.SaveChanges();
+        void Took(DateOnly day, decimal hours, LeaveRequestStatus status) => db.LeaveRequests.Add(new LeaveRequest
+            { EmployeeId = e.Id, LeaveTypeId = depart.Id, FromDate = day, ToDate = day, FromTime = new(8, 0), ToTime = new(9, 0), Quantity = hours, Reason = "سبب", Status = status });
+        Took(new(2026, 12, 1), 3, LeaveRequestStatus.Approved);
+        Took(new(2026, 12, 2), 2, LeaveRequestStatus.Submitted);
+        Took(new(2026, 12, 3), 5, LeaveRequestStatus.Rejected);
+        Took(new(2026, 11, 30), 6, LeaveRequestStatus.Approved);   // last month's
+        db.SaveChanges();
+
+        var month = Assert.Single((await svc.DeparturesAsync(e.Id, 2026, 12)).Value!);
+        Assert.Equal((7m, 3m, 2m, 2m, 0m), (month.LimitHours, month.Used, month.Pending, month.Remaining, month.Over));
+
+        var check = (await svc.CheckAsync(new SaveLeaveRequest(e.Id, depart.Id, new(2026, 12, 7), new(2026, 12, 7), "10:00", "13:30", null, "سبب"), null)).Value!;
+        Assert.Empty(check.Problems);
+        Assert.Equal((1.5m, 0m), (check.Month!.Over, check.Month.Remaining));
+    }
+
+    // QA 9/12, note 4
+    [Fact]
+    public async Task Leaves_that_took_the_weekend_give_it_back_once_and_the_calendar_shows_it_as_rest()
+    {
+        var db = NewDb();
+        var (civil, shifts) = (AddEmployee(db, "T-1", userId: 5), AddEmployee(db, "T-2"));
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        // Thursday to Sunday, as counted before the weekend was left out; its every day locked on the roster.
+        foreach (var e in new[] { civil, shifts })
+        {
+            var l = new LeaveRequest { Number = $"HR-LV-{e.Id}", EmployeeId = e.Id, LeaveTypeId = type.Id, FromDate = new(2026, 12, 10), ToDate = new(2026, 12, 13),
+                Quantity = 4, Reason = "سبب", Status = LeaveRequestStatus.Approved };
+            db.LeaveRequests.Add(l);
+            db.SaveChanges();
+            db.LeaveBalanceMovements.Add(LeaveService.Movement(e.Id, type.Id, 2026, -4, LeaveMovementKind.Taken, "LeaveRequest", l.Id, l.Number));
+            for (var d = l.FromDate; d <= l.ToDate; d = d.AddDays(1))
+                db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = e.Id, Date = d, Kind = RosterCellKind.Leave, LeaveRequestId = l.Id });
+        }
+        db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = shifts.Id, Date = new(2026, 12, 20), Kind = RosterCellKind.Rest });   // works by a roster
+        db.SaveChanges();
+
+        var first = (await svc.RecountYearAsync(2026)).Value!;
+        Assert.Equal((1, 2m, 1), (first.Corrected, first.DaysReturned, first.Skipped));
+        Assert.Equal(0, (await svc.RecountYearAsync(2026)).Value!.Corrected);
+        var balance = Assert.Single((await svc.BalancesAsync(civil.Id, 2026)).Value!);
+        Assert.Equal((2m, 12m), (balance.Taken, balance.Balance));
+        Assert.Equal(4, Assert.Single((await svc.BalancesAsync(shifts.Id, 2026)).Value!).Taken);
+
+        var attendance = new AttendanceService(db, new Scope(), new TestCurrentUser(), new NoopAuditWriter());
+        string State(IReadOnlyList<AttendanceDayDto> days, long who, int day) => days.Single(d => d.EmployeeId == who && d.Date.Day == day).State;
+        var mine = (await attendance.MineAsync(2026, 12)).Value!;
+        Assert.Equal(["Leave", "Rest", "Rest", "Leave"], Enumerable.Range(10, 4).Select(d => State(mine, civil.Id, d)));
+        Assert.Equal("Leave", State(await attendance.DayAsync(new(2026, 12, 11), null), shifts.Id, 11));
+    }
+
+    [Fact]
+    public async Task A_day_of_rest_on_the_roster_stays_one_inside_a_leave()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, type) = LeaveSetup(db);
+        await svc.GrantYearAsync(2026);
+        db.Sites.Add(new Site { Id = 40, Code = "S-1", Name = "معبر تجريبي" });
+        db.ShiftRosters.Add(new ShiftRoster { SiteId = 40, Year = 2026, Month = 12, Status = RosterStatus.Published });
+        db.ShiftAssignments.AddRange(
+            new ShiftAssignment { EmployeeId = e.Id, Date = new(2026, 12, 10), Kind = RosterCellKind.Rest, SiteId = 40 },
+            new ShiftAssignment { EmployeeId = e.Id, Date = new(2026, 12, 11), Kind = RosterCellKind.Shift, SiteId = 40 });
+        db.SaveChanges();
+        var created = (await svc.CreateAsync(new SaveLeaveRequest(e.Id, type.Id, new(2026, 12, 10), new(2026, 12, 11), null, null, null, "سبب"))).Value!;
+        Assert.Equal(1, created.Quantity);   // the Friday they work, not the Thursday they rest
+        await svc.SubmitAsync(created.Id);
+        await ApproveAsync(db, created.Id);
+
+        Assert.Equal([RosterCellKind.Rest, RosterCellKind.Leave], db.ShiftAssignments.OrderBy(a => a.Date).Select(a => a.Kind));
+        Assert.Equal(1, (await svc.RecountYearAsync(2026)).Value!.Skipped);
+    }
+
+    // QA 9/12, notes 5 and 6
+    [Fact]
+    public async Task A_staffed_unit_is_not_disabled_and_an_employees_seat_is_not_handed_over()
+    {
+        var db = NewDb();
+        db.OrgUnits.Add(new OrgUnit { Id = 11, InstitutionId = 1, ParentId = Unit, Name = "قسم ب", IsActive = true });
+        db.Positions.Add(new Position { Id = 60, Title = "رئيس القسم", OrgUnitId = 11 });
+        db.SaveChanges();
+        var org = new OrganizationService(db, new NoopAuditWriter(), new TestCurrentUser());
+        UpdateOrgUnitRequest Off(long id) => new(id == 11 ? Unit : null, "وحدة", null, null, OrgUnitType.Department, 0, IsActive: false);
+
+        // On the seat by their file alone: no login yet.
+        var e = AddEmployee(db, "T-1");
+        (e.OrgUnitId, e.PositionId) = (11, 60);
+        db.SaveChanges();
+        Assert.False((await org.UpdateOrgUnitAsync(11, Off(11))).Succeeded);
+        Assert.False((await org.UpdateOrgUnitAsync(Unit, Off(Unit))).Succeeded);   // nor the unit above
+        Assert.Contains("مشغول", (await org.AssignOccupantAsync(60, new AssignOccupantRequest(6))).Error);
+
+        e.Status = EmployeeStatus.Terminated;
+        db.SaveChanges();
+        Assert.True((await org.AssignOccupantAsync(60, new AssignOccupantRequest(6))).Succeeded);
+        Assert.False((await org.UpdateOrgUnitAsync(11, Off(11))).Succeeded);       // the seat is held again
+        db.Positions.Single(p => p.Id == 60).CurrentOccupantUserId = null;
+        db.SaveChanges();
+        Assert.True((await org.UpdateOrgUnitAsync(11, Off(11))).Succeeded);
     }
 
     [Fact]

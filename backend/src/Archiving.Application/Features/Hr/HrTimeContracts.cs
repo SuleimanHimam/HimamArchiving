@@ -36,12 +36,12 @@ public interface IHrCalendarService
 public sealed record LeaveTypeDto(long Id, string Code, string Name, string Kind, string Unit, bool DeductsBalance,
     bool CountWorkingDaysOnly, bool RequiresSubstitute, decimal AnnualEntitlement, decimal? MaxCarryOver,
     bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, long? WorkflowDefinitionId,
-    string? WorkflowDefinitionName, bool IsActive, string RowVersion);
+    string? WorkflowDefinitionName, bool IsActive, string RowVersion, decimal? MonthlyLimitHours = null);
 
 public sealed record SaveLeaveTypeRequest(string Code, string Name, string Kind, string Unit, bool DeductsBalance,
     bool CountWorkingDaysOnly, bool RequiresSubstitute, decimal AnnualEntitlement, decimal? MaxCarryOver,
     bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, long? WorkflowDefinitionId,
-    bool IsActive = true, string? RowVersion = null);
+    bool IsActive = true, string? RowVersion = null, decimal? MonthlyLimitHours = null);
 
 public sealed record LeaveRequestDto(long Id, string? Number, long EmployeeId, string? EmployeeName, long LeaveTypeId,
     string LeaveTypeName, string Kind, string Unit, DateOnly FromDate, DateOnly ToDate, string? FromTime, string? ToTime,
@@ -58,7 +58,17 @@ public sealed record SaveLeaveRequest(long? EmployeeId, long LeaveTypeId, DateOn
 
 /// <summary>The instant check (فحص فوري): what the request would take and what is left.</summary>
 public sealed record LeaveCheckDto(decimal Quantity, decimal? Balance, decimal? BalanceAfter, bool Sufficient,
-    IReadOnlyList<string> Problems);
+    IReadOnlyList<string> Problems,
+    /// <summary>The departures of the month with this request, when the type has a monthly limit.</summary>
+    DepartureUsageDto? Month = null);
+
+/// <summary>A month's departures of one type against its limit. Used are approved, pending still with the approvers.</summary>
+public sealed record DepartureUsageDto(long LeaveTypeId, string LeaveTypeName, int Year, int Month, decimal LimitHours,
+    decimal Used, decimal Pending)
+{
+    public decimal Remaining => Math.Max(0, LimitHours - Used - Pending);
+    public decimal Over => Math.Max(0, Used + Pending - LimitHours);
+}
 
 public sealed record LeaveBalanceDto(long LeaveTypeId, string LeaveTypeName, string Unit, int Year,
     decimal Entitled, decimal Taken, decimal Pending, decimal Balance,
@@ -71,6 +81,10 @@ public sealed record LeaveMovementDto(long Id, long LeaveTypeId, string LeaveTyp
 public sealed record LeaveAdjustmentRequest(long EmployeeId, long LeaveTypeId, int Year, decimal Quantity, string Kind, string Note);
 
 public sealed record LeaveGrantResult(int Granted, int CarriedOver, int Skipped);
+
+/// <summary>Leaves that held days off and were counted again: how many changed, the days given back, and those left
+/// alone because the employee works by a roster.</summary>
+public sealed record LeaveRecountResult(int Corrected, decimal DaysReturned, int Skipped);
 
 public sealed record LeaveListQuery(long? EmployeeId = null, string? Status = null, int Page = 1, int PageSize = 20);
 
@@ -106,6 +120,11 @@ public interface ILeaveService
     /// <summary>Grants every active type's annual entitlement for the year and moves last year's balance
     /// within the carry-over cap. Idempotent per employee, type and year.</summary>
     Task<Result<LeaveGrantResult>> GrantYearAsync(int year, CancellationToken ct = default);
+    /// <summary>Counts the year's approved leaves again by the working days of today's settings and gives back the days
+    /// off they had taken from the balance. Never takes more than was taken; a second run finds nothing to do.</summary>
+    Task<Result<LeaveRecountResult>> RecountYearAsync(int year, CancellationToken ct = default);
+    /// <summary>The month's departures against the limit of each type that has one. EmployeeId null = the caller's own.</summary>
+    Task<Result<IReadOnlyList<DepartureUsageDto>>> DeparturesAsync(long? employeeId, int year, int month, CancellationToken ct = default);
 }
 
 // ---- Shifts ----

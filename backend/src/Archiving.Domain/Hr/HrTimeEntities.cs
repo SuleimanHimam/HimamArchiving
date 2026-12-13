@@ -83,6 +83,9 @@ public class LeaveType : CoreEntity
     public decimal AnnualEntitlement { get; set; }
     /// <summary>Most that moves to next year; null = everything carries, 0 = nothing carries.</summary>
     public decimal? MaxCarryOver { get; set; }
+    /// <summary>Departures only: hours allowed in a calendar month; null = no monthly limit. Going over it is reported,
+    /// not refused and not yet deducted: the Authority has still to say how the excess is taken.</summary>
+    public decimal? MonthlyLimitHours { get; set; }
     public bool AppliesToMilitary { get; set; } = true;
     public bool AppliesToCivil { get; set; } = true;
     public bool AppliesToContract { get; set; } = true;

@@ -29,7 +29,7 @@ public enum EmployeeStatus
 {
     Active = 0,      // على رأس عمله
     Suspended = 1,   // موقوف عن العمل
-    Terminated = 2,  // منتهية خدمته
+    Terminated = 2,  // انتهت الخدمة
 }
 
 public enum SiteLocationKind

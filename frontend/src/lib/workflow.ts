@@ -44,7 +44,7 @@ export interface WorklistItem {
 
 export interface WorkflowTimelineEntry {
   at: string
-  kind: 'Submitted' | 'Sent' | 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | 'Completed' | string
+  kind: 'Submitted' | 'Sent' | 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | 'Closed' | 'Completed' | 'Withdrawn' | 'ResultSent' | string
   stageName: string
   actorName: string | null
   note: string | null

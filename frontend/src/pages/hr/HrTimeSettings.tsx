@@ -25,7 +25,7 @@ export function LeaveTypesSettings() {
   const empty: SaveLeaveType = {
     code: '', name: '', kind: 'Leave', unit: 'Days', deductsBalance: true, countWorkingDaysOnly: true, requiresSubstitute: false,
     annualEntitlement: 0, maxCarryOver: null, appliesToMilitary: true, appliesToCivil: true, appliesToContract: true,
-    workflowDefinitionId: null, isActive: true,
+    workflowDefinitionId: null, isActive: true, monthlyLimitHours: null,
   }
   const [editing, setEditing] = useState<LeaveTypeDto | null>(null)
   const [f, setF] = useState<SaveLeaveType>(empty)
@@ -55,7 +55,10 @@ export function LeaveTypesSettings() {
             {types.data?.map((x) => (
               <tr key={x.id} className="reg-row">
                 <td dir="ltr">{x.code}</td><td>{x.name}</td><td>{t(`hrt.kind.${x.kind}`)}</td>
-                <td>{x.deductsBalance ? `${x.annualEntitlement} ${t(`hrt.unit.${x.unit}`)}` : t('hrt.leaveSet.noBalance')}</td>
+                <td>
+                  {x.deductsBalance ? `${x.annualEntitlement} ${t(`hrt.unit.${x.unit}`)}` : t('hrt.leaveSet.noBalance')}
+                  {x.monthlyLimitHours != null && <div className="muted">{t('hrt.leaveSet.perMonth', { hours: x.monthlyLimitHours })}</div>}
+                </td>
                 <td>{x.maxCarryOver ?? t('hrt.leaveSet.unlimited')}</td>
                 <td>{x.workflowDefinitionName ?? <span className="status-pill s-onhold">{t('hr.actions.noPath')}</span>}</td>
                 <td>{x.isActive ? t('hr.common.active') : t('hr.common.inactive')}</td>
@@ -72,13 +75,21 @@ export function LeaveTypesSettings() {
           <LabeledInput label={t('hr.settings.code')} required dir="ltr" value={f.code} onChange={(e) => set({ code: e.target.value })} />
           <LabeledInput label={t('hr.settings.name')} required value={f.name} onChange={(e) => set({ name: e.target.value })} />
           <LabeledSelect label={t('hrt.leaveSet.kind')} value={f.kind}
-            onChange={(e) => { const kind = e.target.value as SaveLeaveType['kind']; set({ kind, unit: kind === 'Departure' ? 'Hours' : 'Days', deductsBalance: kind !== 'Mission' && f.deductsBalance }) }}>
+            onChange={(e) => { const kind = e.target.value as SaveLeaveType['kind']; set({
+              kind, unit: kind === 'Departure' ? 'Hours' : 'Days', deductsBalance: kind !== 'Mission' && f.deductsBalance,
+              // The Authority's 7 hours, offered to a new type and free to change.
+              monthlyLimitHours: kind === 'Departure' ? f.monthlyLimitHours ?? 7 : null,
+            }) }}>
             {LEAVE_KINDS.map((k) => <option key={k} value={k}>{t(`hrt.kind.${k}`)}</option>)}
           </LabeledSelect>
           <LabeledInput label={`${t('hrt.leaveSet.entitlement')} (${t(`hrt.unit.${f.unit}`)})`} type="number" step="0.5" min={0} dir="ltr"
             value={f.annualEntitlement} onChange={(e) => set({ annualEntitlement: Number(e.target.value) })} />
           <LabeledInput label={t('hrt.leaveSet.carry')} type="number" step="0.5" min={0} dir="ltr" placeholder={t('hrt.leaveSet.unlimited')}
             value={f.maxCarryOver ?? ''} onChange={(e) => set({ maxCarryOver: e.target.value === '' ? null : Number(e.target.value) })} />
+          {f.kind === 'Departure' && (
+            <LabeledInput label={t('hrt.leaveSet.monthly')} type="number" step="0.5" min={0.5} max={300} dir="ltr" placeholder={t('hrt.leaveSet.unlimited')}
+              value={f.monthlyLimitHours ?? ''} onChange={(e) => set({ monthlyLimitHours: e.target.value === '' ? null : Number(e.target.value) })} />
+          )}
           <LabeledSelect label={t('hr.settings.workflow')} value={f.workflowDefinitionId ?? ''}
             onChange={(e) => set({ workflowDefinitionId: e.target.value ? Number(e.target.value) : null })}>
             <option value="">{t('hr.actions.noPath')}</option>

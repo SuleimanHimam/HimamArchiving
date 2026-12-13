@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check } from 'lucide-react'
+import { Check, Printer } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError, hrApi, type ClearanceDto, type ClearanceItemDto } from '../../lib/hr'
 import { LabeledSelect } from '../../components/ui/labeled-input'
@@ -10,6 +10,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from './hrShared'
 import { day } from '../../lib/hrHooks'
+import { blobError, printPdf } from '../../lib/printPdf'
 
 /** براءة الذمة (operations sequence §8.4): one item per configured party; issued when all are cleared. */
 export default function ClearancesPage() {
@@ -35,6 +36,11 @@ export default function ClearancesPage() {
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
+  async function print(c: ClearanceDto) {
+    try { printPdf(await hrApi.printClearance(c.id)) }
+    catch (err) { toast.error(await blobError(err, t('hrt.print.failed'))) }
+  }
+
   return (
     <div>
       <PageHead title={t('hr.clearance.title')} />
@@ -52,13 +58,13 @@ export default function ClearancesPage() {
               <tr>
                 <ExpandHeadCell />
                 <th>{t('hr.clearance.number')}</th><th>{t('hr.clearance.employee')}</th>
-                <th>{t('hr.common.status')}</th><th>{t('hr.clearance.issuedAt')}</th>
+                <th>{t('hr.common.status')}</th><th>{t('hr.clearance.issuedAt')}</th><th aria-label={t('hr.common.actions')} />
               </tr>
             </thead>
             <tbody>
-              {isLoading && <tr><td colSpan={5} className="reg-empty">{t('hr.common.loading')}</td></tr>}
-              {isError && <tr><td colSpan={5} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
-              {data && data.length === 0 && <tr><td colSpan={5} className="reg-empty">{t('hr.common.empty')}</td></tr>}
+              {isLoading && <tr><td colSpan={6} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+              {isError && <tr><td colSpan={6} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
+              {data && data.length === 0 && <tr><td colSpan={6} className="reg-empty">{t('hr.common.empty')}</td></tr>}
               {data?.map((c) => {
                 const done = c.items.filter((i) => i.isCleared).length
                 return (
@@ -73,8 +79,15 @@ export default function ClearancesPage() {
                         </span>
                       </td>
                       <td>{day(c.issuedAt)}</td>
+                      <td className="row-actions">
+                        {c.status === 'Issued' && (
+                          <button className="btn btn-ghost btn-sm" title={t('hr.clearance.print')} aria-label={t('hr.clearance.print')} onClick={() => void print(c)}>
+                            <Printer size={14} aria-hidden />
+                          </button>
+                        )}
+                      </td>
                     </tr>
-                    <ExpandedRow colSpan={5} expanded={isExpanded(c.id)}>
+                    <ExpandedRow colSpan={6} expanded={isExpanded(c.id)}>
                       <table className="reg-table">
                         <thead><tr><th>{t('hr.clearance.party')}</th><th>{t('hr.common.status')}</th><th>{t('hr.common.notes')}</th><th aria-label={t('hr.common.actions')} /></tr></thead>
                         <tbody>

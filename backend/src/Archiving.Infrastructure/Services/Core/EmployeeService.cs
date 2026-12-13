@@ -214,13 +214,15 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
     private Task<IQueryable<Employee>> ScopedAsync(CancellationToken ct) => ScopedQueryAsync(db, scope, ct);
 
     /// <summary>The employees the caller may see. Shared with the HR services so every employee-facing
-    /// endpoint applies the same row scope.</summary>
+    /// endpoint applies the same row scope. HR staff (whoever files leave for others) reach the units under their own
+    /// as well, the rest their own units only (QA 73).</summary>
     internal static async Task<IQueryable<Employee>> ScopedQueryAsync(AppDbContext db, IAccessScope scope, CancellationToken ct)
     {
         var query = db.Employees.AsNoTracking();
         if (await scope.IsSystemAdminAsync(ct)) return query;
 
         var units = (await scope.OrgUnitIdsAsync(ct)).Concat(await scope.ManagedOrgUnitIdsAsync(ct)).Distinct().ToList();
+        if (units.Count > 0 && await scope.HasPermissionAsync("HrLeave.Create", ct)) units = await UnitTree.WithUnitsBelowAsync(db, units, ct);
         return query.Where(e => units.Contains(e.OrgUnitId));
     }
 

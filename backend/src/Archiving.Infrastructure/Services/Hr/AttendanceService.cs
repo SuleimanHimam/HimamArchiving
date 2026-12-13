@@ -100,23 +100,32 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         public required Dictionary<long, ShiftType> Types { get; init; }
         public required Dictionary<(long, DateOnly), ShiftAssignment> Cells { get; init; }
         public required List<LeaveRequest> Leaves { get; init; }
+        public required HashSet<long> Rostered { get; init; }
         public required ILookup<long, AttendancePunch> Punches { get; init; }
 
         public Expectation Expect(long employeeId, DateOnly d)
         {
             var leave = Leaves.FirstOrDefault(l => l.EmployeeId == employeeId && l.LeaveType.Kind != LeaveKind.Departure && l.FromDate <= d && d <= l.ToDate);
-            if (leave is not null) return new(null, leave.LeaveType.Kind == LeaveKind.Mission ? "Mission" : "Leave");
-            if (Cells.TryGetValue((employeeId, d), out var cell))
+            Cells.TryGetValue((employeeId, d), out var cell);
+            // A day off inside a leave counted by working days was not taken from the balance, so it is not shown as leave.
+            // For whoever works by a roster only the roster knows, and the leave has replaced their shifts on it.
+            var dayOff = leave is { LeaveType.CountWorkingDaysOnly: true } && (cell?.Kind == RosterCellKind.Rest
+                || (cell?.Kind != RosterCellKind.Shift && !Rostered.Contains(employeeId) && OffDay(employeeId, d) is not null));
+            if (leave is not null && !dayOff) return new(null, leave.LeaveType.Kind == LeaveKind.Mission ? "Mission" : "Leave");
+            if (cell is not null && !(dayOff && cell.Kind == RosterCellKind.Leave))
                 return cell.Kind switch
                 {
                     RosterCellKind.Rest => new(null, "Rest"),
                     RosterCellKind.Leave => new(null, "Leave"),
                     _ => cell.ShiftTypeId is { } st && Types.TryGetValue(st, out var t) ? new(t, "Shift") : new(null, "NoShift"),
                 };
-            if (Holidays.Contains(d)) return new(null, "Holiday");
-            if (Settings.WeekendOf(Categories.GetValueOrDefault(employeeId, EmployeeCategory.Civil)).Contains(d.DayOfWeek)) return new(null, "Rest");
+            if (OffDay(employeeId, d) is { } off) return new(null, off);
             return Settings.DefaultShiftTypeId is { } def && Types.TryGetValue(def, out var dt) ? new(dt, "Shift") : new(null, "NoShift");
         }
+
+        /// <summary>By the official holidays and the weekend of the employee's category.</summary>
+        private string? OffDay(long employeeId, DateOnly d) => Holidays.Contains(d) ? "Holiday"
+            : Settings.WeekendOf(Categories.GetValueOrDefault(employeeId, EmployeeCategory.Civil)).Contains(d.DayOfWeek) ? "Rest" : null;
 
         public bool HasDeparture(long employeeId, DateOnly d) =>
             Leaves.Any(l => l.EmployeeId == employeeId && l.LeaveType.Kind == LeaveKind.Departure && l.FromDate == d);
@@ -140,6 +149,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             Leaves = await db.LeaveRequests.AsNoTracking().Include(l => l.LeaveType)
                 .Where(l => employeeIds.Contains(l.EmployeeId) && l.Status == LeaveRequestStatus.Approved && l.FromDate <= to && from <= l.ToDate)
                 .ToListAsync(ct),
+            Rostered = await HrCommon.RosteredAsync(db, employeeIds, from, to, ct),
             Punches = (await db.AttendancePunches.AsNoTracking()
                 .Where(p => employeeIds.Contains(p.EmployeeId) && p.PunchedAt >= fromUtc && p.PunchedAt < toUtc).ToListAsync(ct))
                 .ToLookup(p => p.EmployeeId),

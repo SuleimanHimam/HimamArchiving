@@ -16,6 +16,7 @@ import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ActionStatusPill, EmployeeStatusPill, PageHead } from './hrShared'
 import { day, lookupName, useAccounts, useLookups } from '../../lib/hrHooks'
 import { hrTime } from '../../lib/hrTime'
+import { BalanceTable, LeaveTable, MonthDepartures } from './LeavePage'
 import { organization } from '../../lib/organization'
 
 /** الملف الوظيفي (operations sequence §8.2). Each tab saves on its own; the server re-checks scope on every call. */
@@ -39,7 +40,7 @@ export default function EmployeeFilePage() {
       <Tabs defaultValue="personal" dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
         <TabsList>
           {(['personal', 'family', 'qualifications', 'job', 'financial', 'actions', 'leaves', 'custody', 'documents'] as const)
-            .map((k) => <TabsTrigger key={k} value={k}>{t(`hr.file.tabs.${k}`)}</TabsTrigger>)}
+            .filter((k) => k !== 'leaves' || auth.hasPermission('HrLeave.View')).map((k) => <TabsTrigger key={k} value={k}>{t(`hr.file.tabs.${k}`)}</TabsTrigger>)}
         </TabsList>
         {/* Keyed on the row version so a save (or another editor's) re-seeds the form. */}
         <TabsContent value="personal"><PersonalTab key={data.profile.rowVersion ?? 'new'} file={data} canEdit={canEdit} /></TabsContent>
@@ -49,9 +50,8 @@ export default function EmployeeFilePage() {
         <TabsContent value="financial"><FinancialTab file={data} canEdit={canEdit} /></TabsContent>
         <TabsContent value="actions"><ActionsTab file={data} /></TabsContent>
         <TabsContent value="custody"><section className="doc-card"><CustodyTable employeeId={data.employee.id} /></section></TabsContent>
-        {(['leaves', 'documents'] as const).map((k) => (
-          <TabsContent key={k} value={k}><section className="doc-card"><p className="muted">{t('hr.file.laterPhase')}</p></section></TabsContent>
-        ))}
+        <TabsContent value="leaves"><LeavesTab employeeId={e.id} /></TabsContent>
+        <TabsContent value="documents"><section className="doc-card"><p className="muted">{t('hr.file.laterPhase')}</p></section></TabsContent>
       </Tabs>
     </div>
   )
@@ -276,6 +276,8 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
   }).data ?? []
   // A seat given on the departments screen names its holder's account, and may be in another unit.
   const seat = seats.find((p) => (e.positionId != null ? p.id === e.positionId : p.currentOccupantUserId === e.userId))
+  // Their unit and seat stay on the file after the service ended, as what they were.
+  const held = (name: string | null | undefined) => !name ? '—' : e.status === 'Terminated' ? t('hr.file.former', { name }) : name
   const acting = e.userId == null ? [] : seats.filter((p) => p.actingUserId === e.userId)
   return (
     <section className="doc-card">
@@ -283,9 +285,9 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
         <Field label={t('hr.employees.number')}>{e.employeeNumber}</Field>
         <Field label={t('hr.employees.category')}>{t(`hr.category.${e.category}`)}</Field>
         <Field label={t('hr.employees.hireDate')}>{day(e.hireDate)}</Field>
-        <Field label={t('hr.employees.unit')}>{e.orgUnitName ?? '—'}</Field>
+        <Field label={t('hr.employees.unit')}>{held(e.orgUnitName)}</Field>
         <Field label={t('hr.employees.jobTitle')}>{e.jobTitle}</Field>
-        <Field label={t('hr.file.seat')}>{seat?.title ?? '—'}</Field>
+        <Field label={t('hr.file.seat')}>{held(seat?.title)}</Field>
         {acting.length > 0 && (
           <Field label={t('hr.file.acting')}>
             {acting.map((p) => (
@@ -384,6 +386,26 @@ function AccountLink({ file }: { file: EmployeeFileDto }) {
       </button>
       <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>{t('hr.common.cancel')}</button>
     </span>
+  )
+}
+
+/** The employee's balances, this month's departures and leave requests, to read only: the work is done on the leave page. */
+function LeavesTab({ employeeId }: { employeeId: number }) {
+  const { t } = useTranslation()
+  const [year, setYear] = useState(new Date().getFullYear())
+  const balances = useQuery({ queryKey: ['hr', 'leaveBalances', employeeId, year], queryFn: () => hrTime.balances(employeeId, year) })
+  const requests = useQuery({ queryKey: ['hr', 'leave', 'employee', employeeId], queryFn: () => hrTime.leaves({ employeeId, page: 1, pageSize: 200 }) })
+  return (
+    <section className="doc-card">
+      <div className="form-grid">
+        <LabeledInput label={t('hrt.common.year')} type="number" dir="ltr" value={year} min={2000} max={2100} onChange={(e) => setYear(Number(e.target.value) || year)} />
+      </div>
+      <h3 className="detail-h3">{t('hrt.leave.balances')}</h3>
+      {balances.isError ? <p className="muted">{t('hr.common.loadFailed')}</p> : <BalanceTable rows={balances.data} loading={balances.isLoading} />}
+      <MonthDepartures employeeId={employeeId} />
+      <h3 className="detail-h3">{t('hrt.leave.requests')}</h3>
+      <LeaveTable rows={requests.data?.items.filter((r) => r.fromDate.startsWith(String(year)))} loading={requests.isLoading} failed={requests.isError} readOnly />
+    </section>
   )
 }
 

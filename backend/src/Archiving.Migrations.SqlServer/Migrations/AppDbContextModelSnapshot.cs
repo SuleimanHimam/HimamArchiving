@@ -6890,6 +6890,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("decimal(9,2)")
                         .HasColumnName("max_carry_over");
 
+                    b.Property<decimal?>("MonthlyLimitHours")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)")
+                        .HasColumnName("monthly_limit_hours");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(150)
