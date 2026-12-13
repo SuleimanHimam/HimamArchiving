@@ -15,7 +15,7 @@ import { PayslipView } from './PayrollPage'
 import { day } from '../../lib/hrHooks'
 import { auth } from '../../lib/auth'
 import { supply } from '../../lib/supply'
-import { RequestStatusPill } from '../supply/supplyShared'
+import { CountStatusPill, RequestStatusPill } from '../supply/supplyShared'
 import { focusParam } from '../../lib/notificationRoutes'
 
 /** الخدمة الذاتية (image 03): my balances, my requests, my attendance, my payslips and entitlement balance. */
@@ -37,6 +37,9 @@ export default function SelfServicePage() {
   const ent = useQuery({ queryKey: ['hr', 'me', 'entitlements'], queryFn: hrTime.myEntitlements, retry: false, enabled: linked })
   const supplies = useQuery({ queryKey: ['supply', 'requests', 'me'], queryFn: () => supply.requests({ mine: true, page: 1, pageSize: 10 }),
     enabled: linked && auth.hasPermission('SupplyRequests.Create') })
+  // Counts whose committee I sit on, until they close: the only way in for someone without the counts section.
+  const counts = useQuery({ queryKey: ['supply', 'counts'], queryFn: supply.counts, enabled: linked && auth.hasPermission('SupplyRequests.Create') })
+    .data?.filter((c) => c.isCommitteeMember && (c.status === 'Counting' || c.status === 'Reconciled')) ?? []
   const refresh = () => qc.invalidateQueries({ queryKey: ['hr', 'me'] })
 
   if (balances.isLoading) return <div><PageHead title={t('hrt.self.title')} /><p className="muted">{t('hr.common.loading')}</p></div>
@@ -52,6 +55,25 @@ export default function SelfServicePage() {
       {form && (
         <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form} mine={leaves.data}
           onDone={async () => { setForm(null); await refresh() }} onCancel={() => setForm(null)} />
+      )}
+
+      {counts.length > 0 && (
+        <section className="doc-card">
+          <h3 className="detail-h3">{t('hrt.self.counts')}</h3>
+          <div className="table-scroll">
+            <table className="reg-table">
+              <thead><tr><th>{t('sup.count.number')}</th><th>{t('sup.count.name')}</th><th>{t('sup.doc.date')}</th><th>{t('hr.common.status')}</th></tr></thead>
+              <tbody>
+                {counts.map((c) => (
+                  <tr key={c.id} className="reg-row">
+                    <td><Link to={`/app/supply-counts/${c.id}`} className="mono" dir="ltr">{c.number}</Link></td>
+                    <td>{c.name}</td><td dir="ltr">{day(c.plannedDate)}</td><td><CountStatusPill status={c.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       <MyFileSection />

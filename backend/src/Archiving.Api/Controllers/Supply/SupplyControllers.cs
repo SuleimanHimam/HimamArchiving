@@ -286,12 +286,16 @@ public sealed class SupplyRequestsController(IIssueRequestService requests) : Co
 [Authorize]
 public sealed class SupplyCountsController(ISupplyCountService counts) : ControllerBase
 {
+    // Any employee may be put on a committee, whatever their role: these are open to everyone who has supplies at all, and
+    // the service checks that the caller sits on that count's committee (or may view counts, to read).
+    private const string Anyone = "SupplyRequests.Create";
+
     [HttpGet]
-    [HasPermission("SupplyCount.View")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> List(CancellationToken ct) => Ok(await counts.ListAsync(ct));
 
     [HttpGet("{id:long}")]
-    [HasPermission("SupplyCount.View")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Get(long id, CancellationToken ct) => this.From(await counts.GetAsync(id, ct));
 
     [HttpPost]
@@ -307,36 +311,36 @@ public sealed class SupplyCountsController(ISupplyCountService counts) : Control
     public async Task<IActionResult> Start(long id, CancellationToken ct) => this.From(await counts.StartAsync(id, ct));
 
     [HttpGet("{id:long}/sheet")]
-    [HasPermission("SupplyCount.Edit")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Sheet(long id, CancellationToken ct) => this.From(await counts.SheetAsync(id, ct));
 
     [HttpGet("{id:long}/entries")]
-    [HasPermission("SupplyCount.Edit")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Entries(long id, CancellationToken ct) => this.From(await counts.EntriesAsync(id, ct));
 
     [HttpPost("{id:long}/entries")]
-    [HasPermission("SupplyCount.Edit")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Enter(long id, [FromBody] SaveCountEntry e, CancellationToken ct) => this.From(await counts.EnterAsync(id, e, ct));
 
     [HttpDelete("{id:long}/entries/{entryId:long}")]
-    [HasPermission("SupplyCount.Edit")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> DeleteEntry(long id, long entryId, CancellationToken ct) => this.Deleted(await counts.DeleteEntryAsync(id, entryId, ct));
 
     [HttpPost("{id:long}/reconcile")]
-    [HasPermission("SupplyCount.Create")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Reconcile(long id, CancellationToken ct) => this.From(await counts.ReconcileAsync(id, ct));
 
     [HttpGet("{id:long}/variances")]
-    [HasPermission("SupplyCount.View")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Variances(long id, CancellationToken ct) => this.From(await counts.VariancesAsync(id, ct));
 
     [HttpPut("{id:long}/variances/{varianceId:long}")]
-    [HasPermission("SupplyCount.Create")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Justify(long id, long varianceId, [FromBody] JustifyBody b, CancellationToken ct) =>
         this.From(await counts.JustifyAsync(id, varianceId, b.Justification, ct));
 
     [HttpPost("{id:long}/settle")]
-    [HasPermission("SupplyCount.Create")]
+    [HasPermission(Anyone)]
     public async Task<IActionResult> Settle(long id, CancellationToken ct) => this.From(await counts.SettleAsync(id, ct));
 
     [HttpPost("{id:long}/cancel")]

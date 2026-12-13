@@ -131,6 +131,8 @@ export function CountCyclePage() {
   const { data: c, refetch } = useQuery({ queryKey: ['supply', 'count', id], queryFn: () => supply.count(id) })
   const [editing, setEditing] = useState(false)
   const canPlan = auth.hasPermission('SupplyCount.Create')
+  // The committee counts and submits; whoever planned the count only starts or cancels it (the server checks both).
+  const member = !!c?.isCommitteeMember
   if (!c) return <p className="muted">{t('hr.common.loading')}</p>
   const step = STEPS.indexOf(c.status)
 
@@ -168,19 +170,22 @@ export function CountCyclePage() {
             <dt>{t('hr.common.status')}</dt><dd><CountStatusPill status={c.status} /></dd>
           </dl>
         )}
-        {canPlan && (
+        {(canPlan || member) && (
           <div className="row-actions" style={{ marginTop: '.8rem' }}>
-            {c.status === 'Planning' && !editing && <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>{t('hr.common.edit')}</button>}
-            {c.status === 'Planning' && <button className="btn btn-primary btn-sm" onClick={() => act('start')}><Play size={14} aria-hidden /> {t('sup.count.start')}</button>}
-            {c.status === 'Counting' && <button className="btn btn-primary btn-sm" onClick={() => act('reconcile')}><Scale size={14} aria-hidden /> {t('sup.count.reconcile')}</button>}
-            {(c.status === 'Planning' || c.status === 'Counting' || c.status === 'Reconciled') &&
+            {canPlan && c.status === 'Planning' && !editing && <button className="btn btn-ghost btn-sm" onClick={() => setEditing(true)}>{t('hr.common.edit')}</button>}
+            {canPlan && c.status === 'Planning' && <button className="btn btn-primary btn-sm" onClick={() => act('start')}><Play size={14} aria-hidden /> {t('sup.count.start')}</button>}
+            {member && c.status === 'Counting' && <button className="btn btn-primary btn-sm" onClick={() => act('reconcile')}><Scale size={14} aria-hidden /> {t('sup.count.reconcile')}</button>}
+            {canPlan && (c.status === 'Planning' || c.status === 'Counting' || c.status === 'Reconciled') &&
               <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.count.cancel')}</button>}
-            {c.adjustmentDocumentId && <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/app/supply-documents?open=${c.adjustmentDocumentId}`)}>{t('sup.count.adjDoc')}</button>}
+            {c.adjustmentDocumentId && auth.hasPermission('SupplyDocuments.View') && <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/app/supply-documents?open=${c.adjustmentDocumentId}`)}>{t('sup.count.adjDoc')}</button>}
           </div>
         )}
+        {!member && (c.status === 'Counting' || c.status === 'Reconciled') && (
+          <p className="muted" style={{ marginBottom: 0 }}>{t(`sup.count.waiting.${c.status}`, { names: c.committeeNames.join('، '), count: c.entryCount })}</p>
+        )}
       </section>
-      {c.status === 'Counting' && (c.isCommitteeMember || canPlan) && <CountEntry cycle={c} />}
-      {['Reconciled', 'Settling', 'Closed'].includes(c.status) && <Variances cycle={c} onSettle={canPlan ? () => void act('settle') : undefined} />}
+      {c.status === 'Counting' && member && <CountEntry cycle={c} />}
+      {['Reconciled', 'Settling', 'Closed'].includes(c.status) && <Variances cycle={c} onSettle={member ? () => void act('settle') : undefined} />}
     </div>
   )
 }
@@ -275,7 +280,7 @@ function Variances({ cycle, onSettle }: { cycle: CountCycleDto; onSettle?: () =>
   const toast = useToast()
   const { data, refetch } = useQuery({ queryKey: ['supply', 'variances', cycle.id], queryFn: () => supply.variances(cycle.id) })
   const [text, setText] = useState<Record<number, string>>({})
-  const editable = cycle.status === 'Reconciled' && auth.hasPermission('SupplyCount.Create')
+  const editable = cycle.status === 'Reconciled' && cycle.isCommitteeMember
   const counts = (data ?? []).reduce<Record<string, number>>((m, v) => ({ ...m, [v.kind]: (m[v.kind] ?? 0) + 1 }), {})
 
   async function justify(vid: number) {

@@ -15,6 +15,8 @@ namespace Archiving.Infrastructure.Services.Supply;
 /// الجرد الدوري الأعمى (§7.1, standards §8.3): plan → committee → (freeze) → blind sheet → entries → server-side
 /// comparison → justify every variance → SUP-ADJ into approval → closed (freeze lifted) when it is executed.
 /// No response of the counting steps carries an expected quantity.
+/// <para>Who does what (decision 66, QA 84): whoever runs supplies plans, starts and cancels a count; its committee, and
+/// nobody else, counts, ends the count, explains the differences and submits the adjustment; the approval path decides it.</para>
 /// </summary>
 public sealed class SupplyCountService(
     AppDbContext db, IAccessScope scope, ICurrentUser user, IAuditWriter audit, IApprovalService approvals,
@@ -24,13 +26,13 @@ public sealed class SupplyCountService(
 
     public async Task<IReadOnlyList<CountCycleDto>> ListAsync(CancellationToken ct = default)
     {
-        var rows = await db.CountCycles.AsNoTracking().Include(c => c.Committee).OrderByDescending(c => c.Id).Take(200).ToListAsync(ct);
+        var rows = await (await VisibleAsync(ct)).OrderByDescending(c => c.Id).Take(200).ToListAsync(ct);
         return await ToDtosAsync(rows, ct);
     }
 
     public async Task<Result<CountCycleDto>> GetAsync(long id, CancellationToken ct = default)
     {
-        var c = await db.CountCycles.AsNoTracking().Include(x => x.Committee).FirstOrDefaultAsync(x => x.Id == id, ct);
+        var c = await (await VisibleAsync(ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
         return c is null ? Result<CountCycleDto>.Fail(NotFound) : Result<CountCycleDto>.Ok((await ToDtosAsync([c], ct))[0]);
     }
 
@@ -66,6 +68,10 @@ public sealed class SupplyCountService(
         if (c is null) return Result<CountCycleDto>.Fail(NotFound);
         if (c.Status != CountStatus.Planning) return Result<CountCycleDto>.Fail("الدورة بدأت مسبقاً");
         if (c.Committee.Count == 0) return Result<CountCycleDto>.Fail("شكّل اللجنة أولاً");
+        // Only the committee can end the count, so one nobody on it can sign in to would keep the warehouse frozen.
+        var members = c.Committee.Select(m => m.EmployeeId).ToList();
+        if (!await db.Employees.AnyAsync(e => members.Contains(e.Id) && db.Users.Any(u => u.Id == e.UserId && u.IsActive), ct))
+            return Result<CountCycleDto>.Fail("لا يوجد في اللجنة من له حساب دخول فعّال، فلن يستطيع أحد إنهاء العدّ");
         c.Status = CountStatus.Counting;
         foreach (var m in c.Committee)
             await SupplyCommon.NotifyEmployeeAsync(db, m.EmployeeId, "بدء الجرد", $"{c.Number}: {c.Name}", "CountCycle", c.Id, ct);
@@ -78,7 +84,7 @@ public sealed class SupplyCountService(
     {
         var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<IReadOnlyList<CountSheetLineDto>>.Fail(NotFound);
-        if (!await MayCountAsync(c, ct)) return Result<IReadOnlyList<CountSheetLineDto>>.Fail("قائمة الجرد للجنة الدورة");
+        if (!await OnCommitteeAsync(id, ct)) return Result<IReadOnlyList<CountSheetLineDto>>.Fail("قائمة الجرد للجنة الدورة");
         var (warehouses, _) = await ScopeAsync(c, ct);
         var whNames = await SupplyCommon.WarehouseNamesAsync(db, ct);
         var items = await db.Items.AsNoTracking().Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync(ct);
@@ -98,7 +104,7 @@ public sealed class SupplyCountService(
     {
         var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<IReadOnlyList<CountEntryDto>>.Fail(NotFound);
-        if (!await MayCountAsync(c, ct)) return Result<IReadOnlyList<CountEntryDto>>.Fail("الإدخالات للجنة الدورة");
+        if (!await OnCommitteeAsync(id, ct)) return Result<IReadOnlyList<CountEntryDto>>.Fail("الإدخالات للجنة الدورة");
         var rows = await db.CountEntries.AsNoTracking().Where(e => e.CountCycleId == id).OrderByDescending(e => e.Id).ToListAsync(ct);
         return Result<IReadOnlyList<CountEntryDto>>.Ok(await EntryDtosAsync(rows, ct));
     }
@@ -108,7 +114,7 @@ public sealed class SupplyCountService(
         var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<CountEntryDto>.Fail(NotFound);
         if (c.Status != CountStatus.Counting) return Result<CountEntryDto>.Fail("الدورة ليست في مرحلة العدّ");
-        if (!await MayCountAsync(c, ct)) return Result<CountEntryDto>.Fail("العدّ لأعضاء اللجنة");
+        if (!await OnCommitteeAsync(id, ct)) return Result<CountEntryDto>.Fail("العدّ لأعضاء اللجنة");
         AssetCondition? condition = null;
         if (e.Condition is { Length: > 0 } cs)
         {
@@ -148,7 +154,7 @@ public sealed class SupplyCountService(
         var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<bool>.Fail(NotFound);
         if (c.Status != CountStatus.Counting) return Result<bool>.Fail("الدورة ليست في مرحلة العدّ");
-        if (!await MayCountAsync(c, ct)) return Result<bool>.Fail("العدّ لأعضاء اللجنة");
+        if (!await OnCommitteeAsync(id, ct)) return Result<bool>.Fail("العدّ لأعضاء اللجنة");
         var e = await db.CountEntries.FirstOrDefaultAsync(x => x.Id == entryId && x.CountCycleId == id, ct);
         if (e is null) return Result<bool>.Fail("الإدخال غير موجود");
         db.CountEntries.Remove(e);
@@ -161,6 +167,7 @@ public sealed class SupplyCountService(
         var c = await db.CountCycles.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<IReadOnlyList<CountVarianceDto>>.Fail(NotFound);
         if (c.Status != CountStatus.Counting) return Result<IReadOnlyList<CountVarianceDto>>.Fail("المطابقة بعد انتهاء العدّ");
+        if (!await OnCommitteeAsync(id, ct)) return Result<IReadOnlyList<CountVarianceDto>>.Fail("ينهي العدّ أعضاء لجنته");
 
         var (warehouses, units) = await ScopeAsync(c, ct);
         var expectedQty = (await db.StockMovements.AsNoTracking()
@@ -200,7 +207,7 @@ public sealed class SupplyCountService(
 
     public async Task<Result<IReadOnlyList<CountVarianceDto>>> VariancesAsync(long id, CancellationToken ct = default)
     {
-        var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        var c = await (await VisibleAsync(ct)).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<IReadOnlyList<CountVarianceDto>>.Fail(NotFound);
         if (c.Status is CountStatus.Planning or CountStatus.Counting)
             return Result<IReadOnlyList<CountVarianceDto>>.Fail("الفروقات تظهر بعد المطابقة");   // blind until counting ends
@@ -222,6 +229,7 @@ public sealed class SupplyCountService(
         var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<CountVarianceDto>.Fail(NotFound);
         if (c.Status != CountStatus.Reconciled) return Result<CountVarianceDto>.Fail("التبرير في مرحلة المطابقة");
+        if (!await OnCommitteeAsync(id, ct)) return Result<CountVarianceDto>.Fail("يبرّر الفروقات أعضاء لجنة الجرد");
         var text = CoreGuards.Clean(justification);
         if (text.Length is 0 or > 1000) return Result<CountVarianceDto>.Fail("التبرير مطلوب");
         var v = await db.CountVariances.FirstOrDefaultAsync(x => x.Id == varianceId && x.CountCycleId == id, ct);
@@ -247,6 +255,7 @@ public sealed class SupplyCountService(
         var c = await db.CountCycles.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return NotFound;
         if (c.Status != CountStatus.Reconciled) return "الاعتماد بعد المطابقة";
+        if (!await OnCommitteeAsync(id, ct)) return "يقدّم محضر التسوية أحد أعضاء لجنة الجرد";
         var variances = await db.CountVariances.AsNoTracking().Where(v => v.CountCycleId == id).ToListAsync(ct);
         if (variances.Any(v => string.IsNullOrWhiteSpace(v.Justification))) return "برّر كل فرق قبل الاعتماد";
 
@@ -332,6 +341,8 @@ public sealed class SupplyCountService(
         if (members.Count > 20) return "اللجنة 20 عضواً كحد أقصى";
         if (await db.Employees.CountAsync(e => members.Contains(e.Id) && e.Status == EmployeeStatus.Active, ct) != members.Count)
             return "عضو لجنة غير موجود أو ليس على رأس عمله";
+        if (await ApproverAmongAsync(members, ct) is { } approver)
+            return $"{approver} يدير اللوازم ويعتمد محضر التسوية، ومن عدّ لا يعتمد. اختر عضواً آخر";
         c.Name = name; c.Scope = s; c.PlannedDate = r.PlannedDate; c.FreezeMovements = r.FreezeMovements;
         c.WarehouseId = s == CountScope.Warehouse ? r.WarehouseId : null;
         c.OrgUnitId = s == CountScope.OrgUnit ? r.OrgUnitId : null;
@@ -367,13 +378,27 @@ public sealed class SupplyCountService(
         return inStores.Concat(held).DistinctBy(a => a.Id).ToList();
     }
 
-    /// <summary>Committee members count; SupplyCount.Edit (or the supply manager) may also enter.</summary>
-    private async Task<bool> MayCountAsync(CountCycle c, CancellationToken ct)
+    /// <summary>Every count for whoever may view counts; for anyone else, those whose committee they sit on.</summary>
+    private async Task<IQueryable<CountCycle>> VisibleAsync(CancellationToken ct)
     {
-        if (await SupplyCommon.SeesAllAsync(scope, ct)) return true;
-        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
-        return me is not null && await db.CountCommitteeMembers.AnyAsync(m => m.CountCycleId == c.Id && m.EmployeeId == me.Id, ct);
+        var q = db.CountCycles.AsNoTracking().Include(c => c.Committee);
+        if (await scope.HasPermissionAsync("SupplyCount.View", ct)) return q;
+        var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id ?? 0;
+        return q.Where(c => c.Committee.Any(m => m.EmployeeId == me));
     }
+
+    /// <summary>Whether the caller sits on the committee. No permission stands in for it, the administrator's included.</summary>
+    private async Task<bool> OnCommitteeAsync(long cycleId, CancellationToken ct) =>
+        await HrCommon.CurrentEmployeeAsync(db, user, ct) is { } me
+        && await db.CountCommitteeMembers.AnyAsync(m => m.CountCycleId == cycleId && m.EmployeeId == me.Id, ct);
+
+    /// <summary>The name of a member who runs supplies: they approve the adjustment, and whoever counted does not.</summary>
+    private Task<string?> ApproverAmongAsync(List<long> employeeIds, CancellationToken ct) =>
+        db.Employees.Where(e => employeeIds.Contains(e.Id) && e.UserId != null
+                && !db.UserRoles.Any(r => r.UserId == e.UserId && r.Role.Name == "System Administrator")
+                && (db.UserRoles.Any(r => r.UserId == e.UserId && db.RolePermissions.Any(p => p.RoleId == r.RoleId && p.Permission.Code == "SupplyAdmin.View"))
+                    || db.UserPermissionGrants.Any(g => g.UserId == e.UserId && db.Permissions.Any(p => p.Id == g.PermissionId && p.Code == "SupplyAdmin.View"))))
+            .OrderBy(e => e.Id).Select(e => (string?)e.FullName).FirstOrDefaultAsync(ct);
 
     private async Task<IReadOnlyList<CountEntryDto>> EntryDtosAsync(IReadOnlyList<CountEntry> rows, CancellationToken ct)
     {

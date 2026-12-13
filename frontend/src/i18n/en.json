@@ -1672,7 +1672,8 @@
       "attendance": "My attendance",
       "payslips": "My payslips",
       "supplies": "Supply requests",
-      "allSupplies": "All issue requests"
+      "allSupplies": "All issue requests",
+      "counts": "Stock counts you are on the committee of"
     },
     "att": {
       "title": "Attendance",
@@ -2343,7 +2344,7 @@
       "freezeOff": "No",
       "start": "Start counting",
       "reconcile": "End counting & compare",
-      "settle": "Approve result (adjustment)",
+      "settle": "Submit the adjustment for approval",
       "cancel": "Cancel cycle",
       "adjDoc": "Adjustment document",
       "scanAssets": "Scan assets",
@@ -2361,7 +2362,7 @@
       "confirm": {
         "start": "Start counting? The committee is notified and the freeze applies.",
         "reconcile": "End counting and compare with the records? No entries after this.",
-        "settle": "Approve the result? An adjustment document goes to approval.",
+        "settle": "Submit the result? An adjustment document goes to approval.",
         "cancel": "Cancel the count cycle?"
       },
       "done": {
@@ -2369,6 +2370,10 @@
         "reconcile": "Comparison done",
         "settle": "Adjustment sent for approval",
         "cancel": "Cycle cancelled"
+      },
+      "waiting": {
+        "Counting": "The committee counts: {{names}}. Entries so far: {{count}}.",
+        "Reconciled": "Waiting for the committee to justify the differences and submit the adjustment: {{names}}."
       }
     },
     "wo": {
