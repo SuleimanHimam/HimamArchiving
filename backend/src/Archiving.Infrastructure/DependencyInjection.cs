@@ -1,4 +1,4 @@
-﻿using Archiving.Application.Common.Interfaces;
+using Archiving.Application.Common.Interfaces;
 using Archiving.Infrastructure.Auth;
 using Archiving.Infrastructure.EventHandlers;
 using Archiving.Infrastructure.Persistence;
@@ -85,6 +85,7 @@ public static class DependencyInjection
         // HR
         services.AddScoped<Archiving.Application.Features.Hr.IActionTypeService, Services.Hr.ActionTypeService>();
         services.AddScoped<Archiving.Application.Features.Hr.IEmployeeFileService, Services.Hr.EmployeeFileService>();
+        services.AddScoped<Archiving.Application.Features.Hr.IEmployeeImportService, Services.Hr.EmployeeImportService>();
         services.AddScoped<Archiving.Application.Features.Hr.IPersonnelActionService, Services.Hr.PersonnelActionService>();
         services.AddScoped<Archiving.Application.Features.Hr.IClearanceService, Services.Hr.ClearanceService>();
         services.AddScoped<Archiving.Application.Features.Hr.IHrCalendarService, Services.Hr.HrCalendarService>();

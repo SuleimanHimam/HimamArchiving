@@ -6359,6 +6359,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("employee_id");
 
+                    b.Property<int?>("Gender")
+                        .HasColumnType("int")
+                        .HasColumnName("gender");
+
                     b.Property<long?>("GradeId")
                         .HasColumnType("bigint")
                         .HasColumnName("grade_id");
@@ -6860,6 +6864,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("bit")
                         .HasColumnName("applies_to_contract");
 
+                    b.Property<bool>("AppliesToDailyWage")
+                        .HasColumnType("bit")
+                        .HasColumnName("applies_to_daily_wage");
+
                     b.Property<bool>("AppliesToMilitary")
                         .HasColumnType("bit")
                         .HasColumnName("applies_to_military");
@@ -6975,6 +6983,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<bool>("AppliesToContract")
                         .HasColumnType("bit")
                         .HasColumnName("applies_to_contract");
+
+                    b.Property<bool>("AppliesToDailyWage")
+                        .HasColumnType("bit")
+                        .HasColumnName("applies_to_daily_wage");
 
                     b.Property<bool>("AppliesToMilitary")
                         .HasColumnType("bit")

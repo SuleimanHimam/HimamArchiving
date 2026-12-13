@@ -107,7 +107,7 @@ function PersonalTab({ file, canEdit }: { file: EmployeeFileDto; canEdit: boolea
   const p = file.profile
   const [f, setF] = useState<SaveProfile>(() => ({
     birthDate: p.birthDate, maritalStatusId: p.maritalStatusId, address: p.address,
-    appointmentTypeId: p.appointmentTypeId, gradeId: p.gradeId, nationalId: null, mobile: null, rowVersion: p.rowVersion,
+    appointmentTypeId: p.appointmentTypeId, gradeId: p.gradeId, nationalId: null, mobile: null, rowVersion: p.rowVersion, gender: p.gender,
   }))
   const [busy, setBusy] = useState(false)
   const set = <K extends keyof SaveProfile>(k: K, v: SaveProfile[K]) => setF((x) => ({ ...x, [k]: v }))
@@ -135,6 +135,11 @@ function PersonalTab({ file, canEdit }: { file: EmployeeFileDto; canEdit: boolea
         <LabeledInput label={t('hr.employees.name')} value={file.employee.fullName} disabled containerClassName="field--wide" />
         <LabeledInput label={t('hr.file.birthDate')} type="date" value={f.birthDate ?? ''} disabled={!canEdit}
           onChange={(e) => set('birthDate', e.target.value || null)} />
+        <LabeledSelect label={t('hr.file.gender')} value={f.gender ?? ''} disabled={!canEdit}
+          onChange={(e) => set('gender', (e.target.value || null) as SaveProfile['gender'])}>
+          <option value="">{t('hr.common.none')}</option>
+          {(['Male', 'Female'] as const).map((g) => <option key={g} value={g}>{t(`hr.gender.${g}`)}</option>)}
+        </LabeledSelect>
         <LabeledSelect label={t('hr.file.maritalStatus')} value={f.maritalStatusId ?? ''} disabled={!canEdit}
           onChange={(e) => set('maritalStatusId', e.target.value ? Number(e.target.value) : null)}>
           <option value="">{t('hr.common.none')}</option>

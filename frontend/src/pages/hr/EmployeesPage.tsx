@@ -2,17 +2,17 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderOpen, UserPlus } from 'lucide-react'
+import { FileSpreadsheet, FolderOpen, UserPlus } from 'lucide-react'
 import { auth } from '../../lib/auth'
-import { apiError, hrApi, type EmployeeCategory, type SaveEmployee } from '../../lib/hr'
+import { apiError, EMPLOYEE_CATEGORIES, hrApi, type EmployeeCategory, type SaveEmployee } from '../../lib/hr'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { EmployeeStatusPill, PageHead } from './hrShared'
+import EmployeeImport from './EmployeeImport'
 import { day, useAccounts, useSites, useUnitOptions } from '../../lib/hrHooks'
 import { organization } from '../../lib/organization'
 
 const PAGE_SIZE = 25
-const CATEGORIES: EmployeeCategory[] = ['Military', 'Civil', 'Contract']
 
 /** قائمة الموظفين: the core register, scoped by the server to the caller's units. */
 export default function EmployeesPage() {
@@ -21,7 +21,8 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<'add' | 'import' | null>(null)
+  const toggle = (panel: 'add' | 'import') => setOpen((o) => (o === panel ? null : panel))
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['hr', 'employees', search, status, page],
@@ -38,11 +39,17 @@ export default function EmployeesPage() {
           </button>
         )}
         {auth.hasPermission('Employees.Create') && (
-          <button className="btn btn-ghost" onClick={() => setAdding((v) => !v)}>{t('hr.employees.addExisting')}</button>
+          <button className="btn btn-ghost" onClick={() => toggle('add')}>{t('hr.employees.addExisting')}</button>
+        )}
+        {auth.hasPermission('Employees.Create') && auth.hasPermission('HrProfile.Edit') && (
+          <button className="btn btn-ghost" onClick={() => toggle('import')}>
+            <FileSpreadsheet size={15} aria-hidden /> {t('hr.import.open')}
+          </button>
         )}
       </PageHead>
 
-      {adding && <AddExistingForm onDone={() => setAdding(false)} />}
+      {open === 'add' && <AddExistingForm onDone={() => setOpen(null)} />}
+      {open === 'import' && <EmployeeImport onDone={() => setOpen(null)} />}
 
       <section className="doc-card">
         <div className="form-grid">
@@ -146,7 +153,7 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
         <LabeledInput label={t('hr.employees.name')} required value={f.fullName} onChange={(e) => set('fullName', e.target.value)} containerClassName="field--wide" />
         <LabeledInput label={t('hr.employees.nameEn')} value={f.fullNameEn ?? ''} onChange={(e) => set('fullNameEn', e.target.value)} dir="ltr" />
         <LabeledSelect label={t('hr.employees.category')} value={f.category} onChange={(e) => set('category', e.target.value as EmployeeCategory)}>
-          {CATEGORIES.map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
+          {EMPLOYEE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
         </LabeledSelect>
         <LabeledSelect label={t('hr.employees.unit')} required value={f.orgUnitId || ''} onChange={(e) => setF((x) => ({ ...x, orgUnitId: Number(e.target.value), positionId: null }))}>
           <option value="" />

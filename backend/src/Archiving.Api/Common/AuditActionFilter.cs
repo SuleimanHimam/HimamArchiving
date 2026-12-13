@@ -1,5 +1,6 @@
 using Archiving.Api.Authorization;
 using Archiving.Application.Common.Interfaces;
+using Archiving.Domain.Enums;
 using Archiving.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -14,7 +15,7 @@ namespace Archiving.Api.Common;
 /// DELETE operations return 204 (no body), so the entity name is snapshotted from the
 /// database BEFORE the action runs — while the row still exists.
 /// </summary>
-public sealed class AuditActionFilter(IAuditWriter audit, AppDbContext db) : IAsyncActionFilter
+public sealed class AuditActionFilter(IAuditWriter audit, AppDbContext db, ILogger<AuditActionFilter> logger) : IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
@@ -64,6 +65,7 @@ public sealed class AuditActionFilter(IAuditWriter audit, AppDbContext db) : IAs
             preTitle = await SnapshotTitleAsync(entityType, entityId.Value, context.HttpContext.RequestAborted);
 
         // ── EXECUTE THE ACTION ──────────────────────────────────────────────────
+        var before = audit.Written;
         var executed = await next();
 
         // Only record successful responses.
@@ -74,6 +76,20 @@ public sealed class AuditActionFilter(IAuditWriter audit, AppDbContext db) : IAs
             ?? (executed.Result as StatusCodeResult)?.StatusCode
             ?? 200;
         if (statusCode is < 200 or >= 300) return;
+
+        // The service behind the endpoint said what happened in its own words: a second, vaguer entry adds nothing.
+        if (audit.Written > before) return;
+
+        // Opening an ordinary record is not journaled; opening a classified one is (§5.3), by its number: its subject
+        // is not for everybody who reads the log.
+        if (isGet)
+        {
+            if ((executed.Result as ObjectResult)?.Value is not { } record || !IsClassified(record)) return;
+            var type = record.GetType();
+            await WriteAsync("Viewed", entityType, entityId ?? 0,
+                TryGet(type, record, "RegisterNumber") ?? TryGet(type, record, "MailNumber") ?? TryGet(type, record, "DocumentNumber") ?? TryGet(type, record, "Number"));
+            return;
+        }
 
         // ── POST-EXECUTION TITLE (for create / update that return a body) ───────
         string? entityTitle = preTitle; // start with pre-snapshot (non-null for deletes)
@@ -93,16 +109,25 @@ public sealed class AuditActionFilter(IAuditWriter audit, AppDbContext db) : IAs
                 entityId = bodyId;
         }
 
-        try
+        await WriteAsync(action, entityType, entityId ?? 0, entityTitle);
+    }
+
+    // Not tied to the request: the act is done, and a client that hangs up does not undo it.
+    private async Task WriteAsync(string action, string entityType, long entityId, string? title)
+    {
+        try { await audit.WriteAsync(action, entityType, entityId, title, ct: CancellationToken.None); }
+        catch (Exception e)
         {
-            await audit.WriteAsync(
-                action, entityType, entityId ?? 0, entityTitle,
-                ct: context.HttpContext.RequestAborted);
+            // Never let audit failure break the normal request flow, and never let it pass unseen.
+            logger.LogError(e, "Audit entry {Action} {EntityType} {EntityId} was not written", action, entityType, entityId);
         }
-        catch
-        {
-            // Never let audit failure break the normal request flow.
-        }
+    }
+
+    private static bool IsClassified(object record)
+    {
+        var type = record.GetType();
+        var level = TryGet(type, record, "Confidentiality") ?? TryGet(type, record, "Classification");
+        return Enum.TryParse<ConfidentialityLevel>(level, out var parsed) && parsed >= ConfidentialityLevel.Confidential;
     }
 
     /// <summary>True only for a single-record detail read: a <c>.View</c> permission whose route ends with

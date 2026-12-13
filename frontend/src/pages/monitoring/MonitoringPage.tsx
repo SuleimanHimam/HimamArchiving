@@ -187,7 +187,14 @@ export default function MonitoringPage() {
   async function exportCsv() {
     setExporting(true)
     try {
-      const all = await auditApi.logs({ ...filter, page: 1, pageSize: 10000 })
+      // The server hands out 200 at a time at most, whatever is asked for.
+      const items: AuditLogEntry[] = []
+      for (let p = 1, total = 1; items.length < total; p++) {
+        const part = await auditApi.logs({ ...filter, page: p, pageSize: 200 })
+        if (part.items.length === 0) break
+        items.push(...part.items)
+        total = part.total
+      }
       const cols = ['id', 'createdAt', 'userFullName', 'userEmail', 'action', 'entityType', 'entityId', 'entityTitle', 'ipAddress'] as const
       const esc = (v: unknown) => {
         const s = v == null ? '' : String(v)
@@ -195,7 +202,7 @@ export default function MonitoringPage() {
       }
       const csv = [
         cols.join(','),
-        ...all.items.map((r) => cols.map((c) => esc(r[c as keyof AuditLogEntry])).join(',')),
+        ...items.map((r) => cols.map((c) => esc(r[c as keyof AuditLogEntry])).join(',')),
       ].join('\r\n')
       // BOM so Excel reads Arabic content as UTF-8 rather than mojibake.
       const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })

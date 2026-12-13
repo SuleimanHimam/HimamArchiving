@@ -135,6 +135,12 @@ public sealed class EmployeeFileService(
 
         var address = CoreGuards.CleanOrNull(r.Address);
         if (address?.Length > 500) return Result<ProfileDto>.Fail("العنوان أطول من 500 حرف");
+        Gender? gender = null;
+        if (CoreGuards.CleanOrNull(r.Gender) is { } g0)
+        {
+            if (!Enum.TryParse<Gender>(g0, true, out var parsed) || !Enum.IsDefined(parsed)) return Result<ProfileDto>.Fail("الجنس غير صالح");
+            gender = parsed;
+        }
         if (r.BirthDate is { } bd && (bd > DateOnly.FromDateTime(DateTime.UtcNow) || bd.Year < 1900))
             return Result<ProfileDto>.Fail("تاريخ الميلاد غير صالح");
         if (r.MaritalStatusId is { } ms && !await LookupService.IsValidAsync(db, ms, LookupCategories.MaritalStatus, ct))
@@ -160,6 +166,7 @@ public sealed class EmployeeFileService(
         if (nationalId is { Length: > 32 }) return Result<ProfileDto>.Fail("رقم الهوية أطول من 32 حرفاً");
         if (mobile is { Length: > 32 }) return Result<ProfileDto>.Fail("رقم الجوال أطول من 32 حرفاً");
 
+        p.Gender = gender;
         p.BirthDate = r.BirthDate;
         p.MaritalStatusId = r.MaritalStatusId;
         p.Address = address;
@@ -176,7 +183,7 @@ public sealed class EmployeeFileService(
         await audit.WriteAsync(isNew ? "Created" : "Updated", "EmployeeProfile", employeeId, null,
             newValues: CoreGuards.Json(new
             {
-                p.BirthDate, p.MaritalStatusId, p.GradeId, p.AppointmentTypeId,
+                p.Gender, p.BirthDate, p.MaritalStatusId, p.GradeId, p.AppointmentTypeId,
                 NationalIdChanged = nationalId is not null, MobileChanged = mobile is not null,
             }), ct: ct);
         return Result<ProfileDto>.Ok(await ToDtoAsync(p, ct));
@@ -383,7 +390,8 @@ public sealed class EmployeeFileService(
     private async Task<ProfileDto> ToDtoAsync(EmployeeProfile? p, CancellationToken ct) => p is null
         ? new ProfileDto(null, null, null, null, null, null, null, null)
         : new ProfileDto(p.BirthDate, p.MaritalStatusId, p.Address, p.AppointmentTypeId, p.GradeId,
-            await MaskAsync(p.NationalIdEnc, ct), await MaskAsync(p.MobileEnc, ct), Convert.ToBase64String(p.RowVersion));
+            await MaskAsync(p.NationalIdEnc, ct), await MaskAsync(p.MobileEnc, ct), Convert.ToBase64String(p.RowVersion),
+            p.Gender?.ToString());
 
     private async Task<BankAccountDto> ToDtoAsync(EmployeeBankAccount b, CancellationToken ct) =>
         new(b.Id, b.BankName, await MaskAsync(b.AccountEnc, ct) ?? string.Empty, b.IsPrimary, Convert.ToBase64String(b.RowVersion));

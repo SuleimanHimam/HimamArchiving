@@ -32,7 +32,7 @@ export type LeaveStatus = 'Draft' | 'Submitted' | 'Approved' | 'Rejected' | 'Ret
 export interface LeaveTypeDto {
   id: number; code: string; name: string; kind: LeaveKind; unit: 'Days' | 'Hours'; deductsBalance: boolean
   countWorkingDaysOnly: boolean; requiresSubstitute: boolean; annualEntitlement: number; maxCarryOver: number | null
-  appliesToMilitary: boolean; appliesToCivil: boolean; appliesToContract: boolean; workflowDefinitionId: number | null
+  appliesToMilitary: boolean; appliesToCivil: boolean; appliesToContract: boolean; appliesToDailyWage: boolean; workflowDefinitionId: number | null
   workflowDefinitionName: string | null; isActive: boolean; rowVersion: string
   /** Departures only: hours allowed in a calendar month; null = no monthly limit. */
   monthlyLimitHours: number | null
@@ -120,7 +120,7 @@ export type PayrollStage = (typeof PAYROLL_STAGES)[number]
 export interface PayElementDto {
   id: number; code: string; name: string; kind: 'Earning' | 'Deduction'; method: (typeof PAY_METHODS)[number]
   source: (typeof PAY_SOURCES)[number]; isTaxable: boolean; isPreTax: boolean; appliesToMilitary: boolean; appliesToCivil: boolean
-  appliesToContract: boolean; sortOrder: number; isActive: boolean; rowVersion: string
+  appliesToContract: boolean; appliesToDailyWage: boolean; sortOrder: number; isActive: boolean; rowVersion: string
 }
 export type SavePayElement = Omit<PayElementDto, 'id' | 'rowVersion'> & { rowVersion?: string | null }
 export interface PayRateDto { id: number; payElementId: number; category: EmployeeCategory | null; effectiveFrom: string; value: number }

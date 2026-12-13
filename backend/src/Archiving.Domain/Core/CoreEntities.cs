@@ -19,6 +19,9 @@ public enum EmployeeCategory
     Military = 0,   // عسكري
     Civil = 1,      // مدني
     Contract = 2,   // عقد
+    /// <summary>مياومة: under the labour law, not the civil service one, so no leave type or pay element reaches them until
+    /// somebody ticks it for them.</summary>
+    DailyWage = 3,
 }
 
 /// <summary>

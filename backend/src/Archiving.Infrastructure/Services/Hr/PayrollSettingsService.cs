@@ -60,7 +60,7 @@ public sealed class PayrollSettingsService(AppDbContext db, IAccessScope scope, 
         if (method == PayElementMethod.Tax && kind != PayElementKind.Deduction) return "الضريبة عنصر استقطاع";
         if (method != PayElementMethod.PerUnit && source != PayElementSource.Manual) return "مصدر الكمية للعناصر بالوحدة فقط";
         if (r.IsPreTax && kind != PayElementKind.Deduction) return "الخصم قبل الضريبة للاستقطاعات فقط";
-        if (!r.AppliesToMilitary && !r.AppliesToCivil && !r.AppliesToContract) return "اختر فئة واحدة على الأقل";
+        if (!r.AppliesToMilitary && !r.AppliesToCivil && !r.AppliesToContract && !r.AppliesToDailyWage) return "اختر فئة واحدة على الأقل";
         if (await db.PayElements.IgnoreQueryFilters().AnyAsync(x => x.Code == code && x.Id != (id ?? 0), ct)) return "الرمز مستخدم";
         if (method is PayElementMethod.Basic or PayElementMethod.Tax && r.IsActive
             && await db.PayElements.AnyAsync(x => x.Method == method && x.IsActive && x.Id != (id ?? 0), ct))
@@ -70,13 +70,14 @@ public sealed class PayrollSettingsService(AppDbContext db, IAccessScope scope, 
         e.IsTaxable = kind == PayElementKind.Earning && r.IsTaxable;
         e.IsPreTax = r.IsPreTax;
         e.AppliesToMilitary = r.AppliesToMilitary; e.AppliesToCivil = r.AppliesToCivil; e.AppliesToContract = r.AppliesToContract;
+        e.AppliesToDailyWage = r.AppliesToDailyWage;
         e.SortOrder = r.SortOrder; e.IsActive = r.IsActive;
         return null;
     }
 
     private static PayElementDto ToDto(PayElement e) => new(e.Id, e.Code, e.Name, e.Kind.ToString(), e.Method.ToString(),
         e.Source.ToString(), e.IsTaxable, e.IsPreTax, e.AppliesToMilitary, e.AppliesToCivil, e.AppliesToContract, e.SortOrder,
-        e.IsActive, HrCommon.B64(e.RowVersion));
+        e.IsActive, HrCommon.B64(e.RowVersion), e.AppliesToDailyWage);
 
     // ---- dated rates ----
 

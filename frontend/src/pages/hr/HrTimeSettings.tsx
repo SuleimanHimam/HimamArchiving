@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil, Trash2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
-import { apiError } from '../../lib/hr'
+import { apiError, EMPLOYEE_CATEGORIES } from '../../lib/hr'
 import { workflow } from '../../lib/workflow'
 import { APPROVER_ABSENCE_MODES, hrTime, LEAVE_KINDS, type ApproverAbsenceMode, type LeaveTypeDto, type SaveLeaveType } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
@@ -24,7 +24,7 @@ export function LeaveTypesSettings() {
   const workflows = useQuery({ queryKey: ['workflow', 'definitions'], queryFn: workflow.definitions, enabled: canEdit }).data ?? []
   const empty: SaveLeaveType = {
     code: '', name: '', kind: 'Leave', unit: 'Days', deductsBalance: true, countWorkingDaysOnly: true, requiresSubstitute: false,
-    annualEntitlement: 0, maxCarryOver: null, appliesToMilitary: true, appliesToCivil: true, appliesToContract: true,
+    annualEntitlement: 0, maxCarryOver: null, appliesToMilitary: true, appliesToCivil: true, appliesToContract: true, appliesToDailyWage: false,
     workflowDefinitionId: null, isActive: true, monthlyLimitHours: null,
   }
   const [editing, setEditing] = useState<LeaveTypeDto | null>(null)
@@ -110,7 +110,7 @@ export function LeaveTypesSettings() {
   )
 }
 
-const CATEGORIES = ['Civil', 'Contract', 'Military'] as const
+const CATEGORIES = EMPLOYEE_CATEGORIES
 
 /** الأسبوع والعطل: weekend days, default shift, leave type for absences, and the holiday calendar. */
 export function WorkCalendarSettings() {

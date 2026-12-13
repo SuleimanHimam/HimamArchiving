@@ -46,6 +46,8 @@
          depend on a font being installed on the host — a Linux container has none.
          IBM Plex Sans Arabic is SIL OFL 1.1 (licence alongside the files). -->
     <EmbeddedResource Include="Assets\Fonts\*.ttf" />
+    <!-- The template sent to the Authority for its staff (employee import). Holds no data. -->
+    <EmbeddedResource Include="Assets\Templates\employees.xlsx" LogicalName="employees.xlsx" />
   </ItemGroup>
 
 </Project>

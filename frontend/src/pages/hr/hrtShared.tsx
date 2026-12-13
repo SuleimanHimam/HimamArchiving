@@ -46,13 +46,15 @@ export function MonthPicker({ year, month, onChange }: { year: number; month: nu
   )
 }
 
+interface AppliesTo { appliesToMilitary: boolean; appliesToCivil: boolean; appliesToContract: boolean; appliesToDailyWage: boolean }
+
 export function CategoryChecks({ value, onChange }: {
-  value: { appliesToMilitary: boolean; appliesToCivil: boolean; appliesToContract: boolean }
-  onChange: (v: Partial<{ appliesToMilitary: boolean; appliesToCivil: boolean; appliesToContract: boolean }>) => void
+  value: AppliesTo
+  onChange: (v: Partial<AppliesTo>) => void
 }) {
   const { t } = useTranslation()
   const items = [
-    ['appliesToMilitary', 'Military'], ['appliesToCivil', 'Civil'], ['appliesToContract', 'Contract'],
+    ['appliesToMilitary', 'Military'], ['appliesToCivil', 'Civil'], ['appliesToContract', 'Contract'], ['appliesToDailyWage', 'DailyWage'],
   ] as const
   return (
     <fieldset className="field--wide" style={{ display: 'flex', gap: '1rem', alignItems: 'center', border: 0, padding: 0 }}>

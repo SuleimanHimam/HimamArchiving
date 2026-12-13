@@ -6,7 +6,9 @@ import { api } from './api'
 
 export interface Paged<T> { items: T[]; page: number; pageSize: number; totalCount: number; totalPages: number }
 
-export type EmployeeCategory = 'Military' | 'Civil' | 'Contract'
+export const EMPLOYEE_CATEGORIES = ['Civil', 'Contract', 'DailyWage', 'Military'] as const
+export type EmployeeCategory = (typeof EMPLOYEE_CATEGORIES)[number]
+export type Gender = 'Male' | 'Female'
 export type EmployeeStatus = 'Active' | 'Suspended' | 'Terminated'
 
 export interface EmployeeDto {
@@ -63,12 +65,21 @@ export interface ProfileDto {
   birthDate: string | null; maritalStatusId: number | null; address: string | null
   appointmentTypeId: number | null; gradeId: number | null
   nationalIdMasked: string | null; mobileMasked: string | null; rowVersion: string | null
+  gender: Gender | null
 }
 /** nationalId / mobile: null keeps the stored value, '' clears it. */
 export interface SaveProfile {
   birthDate: string | null; maritalStatusId: number | null; address: string | null
   appointmentTypeId: number | null; gradeId: number | null
   nationalId: string | null; mobile: string | null; rowVersion: string | null
+  gender: Gender | null
+}
+
+/** row = the line in the sheet. An error leaves the row out, a warning does not. */
+export interface EmployeeImportIssue { row: number; employeeNumber: string | null; isError: boolean; message: string }
+export interface EmployeeImportResult {
+  dryRun: boolean; rows: number; added: number; completed: number; unchanged: number; failed: number
+  issues: EmployeeImportIssue[]; notStored: string[]
 }
 
 export interface FamilyMemberDto { id: number; fullName: string; relationshipId: number; birthDate: string | null; notes: string | null; rowVersion: string }
@@ -147,6 +158,16 @@ export const hrApi = {
   employees: (q: { search?: string; orgUnitId?: number; status?: string; category?: string; page?: number; pageSize?: number }) =>
     d(api.get<Paged<EmployeeDto>>('/core/employees', { params: q })),
   createEmployee: (b: SaveEmployee) => d(api.post<EmployeeDto>('/core/employees', b)),
+  employeeTemplate: () => api.get('/hr/employees/import/template', { responseType: 'blob' }).then((r) => r.data as Blob),
+  /** With dryRun the file is checked and nothing is written. Thousands of rows take minutes, so there is no time limit. */
+  importEmployees: (file: File, o: { annualLeaveTypeId: string; casualLeaveTypeId: string; dryRun: boolean }) => {
+    const form = new FormData()
+    form.append('file', file)
+    return api.post<EmployeeImportResult>('/hr/employees/import', form, {
+      timeout: 0,
+      params: { dryRun: o.dryRun, annualLeaveTypeId: o.annualLeaveTypeId || undefined, casualLeaveTypeId: o.casualLeaveTypeId || undefined },
+    }).then((r) => r.data)
+  },
   /** Links (or with null unlinks) the login account the employee signs in with (Employees.Edit; audited). */
   linkAccount: (id: number, userId: number | null, rowVersion: string) =>
     d(api.put<EmployeeDto>(`/core/employees/${id}/account`, { userId, rowVersion })),

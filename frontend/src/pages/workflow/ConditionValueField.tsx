@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { organization } from '../../lib/organization'
-import { ACTION_EFFECTS, hrApi, type LookupCategory } from '../../lib/hr'
+import { ACTION_EFFECTS, EMPLOYEE_CATEGORIES, hrApi, type LookupCategory } from '../../lib/hr'
 import { APPROVAL_REQUEST_TYPES } from '../../lib/workflow'
 
 interface Option { value: string; label: string }
@@ -30,7 +30,7 @@ export default function ConditionValueField({ field, value, onChange }: {
       case 'action': return ['Approve', 'Forward'].map((v) => ({ value: v, label: t(`wfd.cond.actions.${v}`) }))
       case 'requestType': return APPROVAL_REQUEST_TYPES.map((v) => ({ value: v, label: t(`wfd.cond.requestTypes.${v}`) }))
       case 'hr.effect': return ACTION_EFFECTS.map((v) => ({ value: v, label: t(`hr.effect.${v}`) }))
-      case 'hr.category': return ['Military', 'Civil', 'Contract'].map((v) => ({ value: v, label: t(`hr.category.${v}`) }))
+      case 'hr.category': return EMPLOYEE_CATEGORIES.map((v) => ({ value: v, label: t(`hr.category.${v}`) }))
       case 'hr.orgUnitId': return units.data?.map((u) => ({ value: String(u.id), label: u.name })) ?? null
       case 'hr.siteId': return sites.data?.map((s) => ({ value: String(s.id), label: s.name })) ?? null
       case 'hr.actionType': return types.data?.map((x) => ({ value: x.code, label: x.name })) ?? null

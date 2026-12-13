@@ -49,6 +49,30 @@ public sealed class HrMeController(IEmployeeFileService files) : ControllerBase
 }
 
 [ApiController]
+[Route("api/hr/employees/import")]
+[Authorize]
+public sealed class HrEmployeeImportController(IEmployeeImportService import) : ControllerBase
+{
+    private const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+    [HttpGet("template")]
+    [HasPermission("Employees.Create")]
+    public IActionResult Template() => File(import.Template(), Xlsx, "employees.xlsx");
+
+    /// <summary>With <paramref name="dryRun"/> the file is checked and nothing is written.</summary>
+    [HttpPost]
+    [HasPermission("Employees.Create")]
+    [RequestSizeLimit(20_000_000)]
+    public async Task<IActionResult> Import(IFormFile file, [FromQuery] long? annualLeaveTypeId, [FromQuery] long? casualLeaveTypeId,
+        CancellationToken ct, [FromQuery] bool dryRun = true)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "اختر ملف الموظفين" });
+        await using var stream = file.OpenReadStream();
+        return this.From(await import.ImportAsync(stream, new EmployeeImportOptions(annualLeaveTypeId, casualLeaveTypeId, dryRun), ct));
+    }
+}
+
+[ApiController]
 [Route("api/hr/employees/{employeeId:long}")]
 [Authorize]
 public sealed class HrEmployeeFileController(IEmployeeFileService files) : ControllerBase

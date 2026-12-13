@@ -6,11 +6,12 @@ namespace Archiving.Application.Features.Hr;
 // Category null on a dated row = every category.
 
 public sealed record PayElementDto(long Id, string Code, string Name, string Kind, string Method, string Source, bool IsTaxable,
-    bool IsPreTax, bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, int SortOrder, bool IsActive, string RowVersion);
+    bool IsPreTax, bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, int SortOrder, bool IsActive, string RowVersion,
+    bool AppliesToDailyWage = false);
 
 public sealed record SavePayElementRequest(string Code, string Name, string Kind, string Method, string Source, bool IsTaxable,
     bool IsPreTax, bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, int SortOrder, bool IsActive = true,
-    string? RowVersion = null);
+    string? RowVersion = null, bool AppliesToDailyWage = false);
 
 public sealed record PayElementRateDto(long Id, long PayElementId, string? Category, DateOnly EffectiveFrom, decimal Value);
 public sealed record AddPayElementRateRequest(long PayElementId, string? Category, DateOnly EffectiveFrom, decimal Value);
