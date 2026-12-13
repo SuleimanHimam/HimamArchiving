@@ -109,6 +109,15 @@ public sealed class EmployeesController(IEmployeeService employees) : Controller
     [HasPermission("Employees.Edit")]
     public async Task<IActionResult> LinkedAccounts(CancellationToken ct) => Ok(await employees.LinkedAccountsAsync(ct));
 
+    /// <summary>Fills in the place of work of an employee registered without one. Changing it is a transfer.</summary>
+    [HttpPut("{id:long}/site")]
+    [HasPermission("Employees.Edit")]
+    public async Task<IActionResult> SetSite(long id, [FromBody] SetEmployeeSiteRequest request, CancellationToken ct)
+    {
+        var r = await employees.SetSiteAsync(id, request, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
     /// <summary>Links the employee to a login account, or unlinks it. Whoever holds the account acts as
     /// this employee in self-service and approvals, so it is an edit of the employee and is audited.</summary>
     [HttpPut("{id:long}/account")]

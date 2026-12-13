@@ -168,6 +168,8 @@ export const hrApi = {
       params: { dryRun: o.dryRun, annualLeaveTypeId: o.annualLeaveTypeId || undefined, casualLeaveTypeId: o.casualLeaveTypeId || undefined },
     }).then((r) => r.data)
   },
+  /** Fills in the work site of somebody registered without one (Employees.Edit); changing it is a transfer. */
+  setSite: (id: number, siteId: number, rowVersion: string) => d(api.put<EmployeeDto>(`/core/employees/${id}/site`, { siteId, rowVersion })),
   /** Links (or with null unlinks) the login account the employee signs in with (Employees.Edit; audited). */
   linkAccount: (id: number, userId: number | null, rowVersion: string) =>
     d(api.put<EmployeeDto>(`/core/employees/${id}/account`, { userId, rowVersion })),

@@ -28,7 +28,7 @@ namespace Archiving.Tests;
 /// <summary>HR phase 1: personnel file, personnel actions and their effects, clearance. All data is generated.</summary>
 public class HrPhase1Tests
 {
-    private const long UnitA = 10, UnitB = 20, UserOne = 100, Workflow = 7;
+    private const long UnitA = 10, UnitB = 20, UserOne = 100, Workflow = 7, Hq = 900;
 
     // ---- fakes ----
 
@@ -129,6 +129,7 @@ public class HrPhase1Tests
         db.Institutions.Add(new Institution { Id = 1, Name = "مؤسسة الاختبار" });
         db.OrgUnits.Add(new OrgUnit { Id = UnitA, InstitutionId = 1, Name = "دائرة أ" });
         db.OrgUnits.Add(new OrgUnit { Id = UnitB, InstitutionId = 1, Name = "دائرة ب" });
+        db.Sites.Add(new Site { Id = Hq, Code = "HQ", Name = "المقر التجريبي" });
         db.Users.Add(new User { Id = UserOne, FullName = "مستخدم تجريبي", Email = "one@test.invalid", OrgUnitId = UnitA });
         db.WorkflowDefinitions.Add(new WorkflowDefinition { Id = Workflow, Name = "مسار تجريبي", IsActive = true });
         foreach (var (entity, pattern) in new[]
@@ -423,7 +424,7 @@ public class HrPhase1Tests
         AddEmployee(c.Db, "T-0001");
 
         var r = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Hire], null,
-            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0001", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق")));
+            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0001", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق", SiteId: Hq)));
 
         Assert.False(r.Succeeded);
     }
@@ -438,13 +439,39 @@ public class HrPhase1Tests
     }
 
     [Fact]
+    public async Task A_hire_names_the_place_of_work()
+    {
+        var c = NewCtx();
+        var r = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Hire], null,
+            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0305", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق")));
+
+        Assert.Equal("مكان العمل مطلوب", r.Error);
+    }
+
+    [Fact]
+    public async Task A_hire_sent_for_approval_before_the_place_of_work_was_required_still_goes_through()
+    {
+        var c = NewCtx();
+        var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
+            new PersonnelActionPayload("T-0306", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق", SiteId: Hq));
+        var action = await c.Db.PersonnelActions.SingleAsync(a => a.Id == id);
+        action.PayloadJson = action.PayloadJson.Replace($"\"siteId\":{Hq}", "\"siteId\":null");
+        Assert.Contains("\"siteId\":null", action.PayloadJson);
+        await c.Db.SaveChangesAsync();
+
+        await DecideAsync(c, id, WorkflowStatus.Completed);
+
+        Assert.Null((await c.Db.Employees.SingleAsync(e => e.EmployeeNumber == "T-0306")).SiteId);
+    }
+
+    [Fact]
     public async Task Hire_onto_a_seat_a_login_occupies_is_refused()
     {
         var c = NewCtx();
         var seat = AddSeat(c, occupant: UserOne);
 
         var r = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[PersonnelActionEffect.Hire], null,
-            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0300", "موظف جديد", null, "Civil", UnitA, seat, "مدقق")));
+            new DateOnly(2026, 11, 1), "سبب", new PersonnelActionPayload("T-0300", "موظف جديد", null, "Civil", UnitA, seat, "مدقق", SiteId: Hq)));
 
         Assert.False(r.Succeeded);
         Assert.Contains("مشغول", r.Error);
@@ -456,7 +483,7 @@ public class HrPhase1Tests
         var c = NewCtx();
         var seat = AddSeat(c);
         var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
-            new PersonnelActionPayload("T-0301", "موظف جديد", null, "Civil", UnitA, seat, "مدقق"));
+            new PersonnelActionPayload("T-0301", "موظف جديد", null, "Civil", UnitA, seat, "مدقق", SiteId: Hq));
         var holder = AddEmployee(c.Db, "T-0302", user: null);
         holder.PositionId = seat;
         await c.Db.SaveChangesAsync();
@@ -471,7 +498,7 @@ public class HrPhase1Tests
         var c = NewCtx();
         var seat = AddSeat(c);
         var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
-            new PersonnelActionPayload("T-0303", "موظف جديد", null, "Civil", UnitA, seat, "مدقق"));
+            new PersonnelActionPayload("T-0303", "موظف جديد", null, "Civil", UnitA, seat, "مدقق", SiteId: Hq));
 
         await DecideAsync(c, id, WorkflowStatus.Completed);
 
@@ -483,7 +510,7 @@ public class HrPhase1Tests
     {
         var c = NewCtx();
         var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
-            new PersonnelActionPayload("T-0304", "موظف جديد", null, "Contract", UnitB, JobTitle: "مدقق", GradeId: c.Grade2));
+            new PersonnelActionPayload("T-0304", "موظف جديد", null, "Contract", UnitB, JobTitle: "مدقق", SiteId: Hq, GradeId: c.Grade2));
         var effect = new PersonnelActionEffectHandler(c.Db, new NumberingService(c.Db, new NoopAuditWriter()), new NoopAuditWriter());
 
         var fields = await ((IApprovalEffect)effect).ConditionFieldsAsync(new ApprovalRequest { SourceId = id }, CancellationToken.None);
@@ -553,7 +580,7 @@ public class HrPhase1Tests
     {
         var c = NewCtx();
         var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
-            new PersonnelActionPayload("T-0100", "موظف جديد", null, "Contract", UnitB, JobTitle: "مدقق", GradeId: c.Grade1));
+            new PersonnelActionPayload("T-0100", "موظف جديد", null, "Contract", UnitB, JobTitle: "مدقق", SiteId: Hq, GradeId: c.Grade1));
 
         await DecideAsync(c, id, WorkflowStatus.Completed);
 
@@ -571,7 +598,7 @@ public class HrPhase1Tests
     {
         var c = NewCtx();
         var id = await DraftAsync(c, PersonnelActionEffect.Hire, null,
-            new PersonnelActionPayload("T-0200", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق"));
+            new PersonnelActionPayload("T-0200", "موظف جديد", null, "Civil", UnitA, JobTitle: "مدقق", SiteId: Hq));
         AddEmployee(c.Db, "T-0200", user: null);
 
         await Assert.ThrowsAsync<DomainException>(() => DecideAsync(c, id, WorkflowStatus.Completed));
@@ -1041,7 +1068,7 @@ public class HrPhase1Tests
         await ActingAsync(c, AddEmployee(c.Db).Id, seat, Today);
 
         var hire = await DraftAsync(c, PersonnelActionEffect.Hire, null,
-            new PersonnelActionPayload("T-0300", "موظف جديد", null, "Civil", UnitA, seat, "مدقق"));
+            new PersonnelActionPayload("T-0300", "موظف جديد", null, "Civil", UnitA, seat, "مدقق", SiteId: Hq));
         await DecideAsync(c, hire, WorkflowStatus.Completed);
 
         Assert.Null(await c.Db.Positions.Where(p => p.Id == seat).Select(p => p.ActingUserId).SingleAsync());

@@ -110,6 +110,23 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         return Result<bool>.Ok(true);
     }
 
+    public async Task<Result<EmployeeDto>> SetSiteAsync(long id, SetEmployeeSiteRequest r, CancellationToken ct = default)
+    {
+        if (!await (await ScopedAsync(ct)).AnyAsync(x => x.Id == id, ct)) return Result<EmployeeDto>.Fail(NotFound);
+        var e = await db.Employees.FirstAsync(x => x.Id == id, ct);
+        if (!CoreGuards.IsCurrent(e.RowVersion, r.RowVersion)) return Result<EmployeeDto>.Fail(CoreGuards.Stale);
+        if (e.SiteId is not null) return Result<EmployeeDto>.Fail("مكان العمل مسجّل، ويتغيّر عبر حركة نقل معتمدة");
+        var site = await db.Sites.Where(s => s.Id == r.SiteId && s.IsActive).Select(s => s.Name).FirstOrDefaultAsync(ct);
+        if (site is null) return Result<EmployeeDto>.Fail("مكان العمل غير موجود أو غير نشط");
+
+        e.SiteId = r.SiteId;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<EmployeeDto>.Fail(CoreGuards.Stale); }
+
+        await audit.WriteAsync("Updated", "Employee", e.Id, e.FullName, newValues: CoreGuards.Json(new { e.SiteId, Site = site }), ct: ct);
+        return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
+    }
+
     public async Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest r, CancellationToken ct = default)
     {
         // Scoped like a read: an editor outside the employee's units gets "not found", not a link.
@@ -204,6 +221,9 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
             var current = existingId is { } eid ? await db.Employees.Where(x => x.Id == eid).Select(x => x.UserId).FirstOrDefaultAsync(ct) : null;
             if (await SeatOccupancy.TakenAsync(db, positionId, existingId, r.UserId ?? current, ct) is { } taken) return (null, taken);
         }
+        // Attendance, the roster and the location punch go by it. Those registered before it was required are filled in from their file.
+        if (r.SiteId is null && (existingId is null || await db.Employees.AnyAsync(e => e.Id == existingId && e.SiteId != null, ct)))
+            return (null, "مكان العمل مطلوب");
         if (r.SiteId is { } siteId && !await db.Sites.AnyAsync(s => s.Id == siteId, ct))
             return (null, "مكان العمل غير موجود");
         if (r.UserId is { } userId && await AccountProblemAsync(userId, existingId, ct) is { } accountProblem)

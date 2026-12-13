@@ -29,6 +29,8 @@ public sealed record EmployeeDto(
 /// is what self-service, approvals and "my requests" use to find the employee behind the signed-in user.</summary>
 public sealed record LinkEmployeeAccountRequest(long? UserId, string? RowVersion);
 
+public sealed record SetEmployeeSiteRequest(long SiteId, string? RowVersion);
+
 /// <summary>A login account already held by an employee. The name is withheld (null) when that
 /// employee is outside the caller's scope: the picker only needs to know the account is taken.</summary>
 public sealed record LinkedAccountDto(long UserId, long EmployeeId, string? EmployeeName);
@@ -63,6 +65,9 @@ public interface IEmployeeService
     Task<Result<EmployeeDto>> CreateAsync(SaveEmployeeRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> UpdateAsync(long id, SaveEmployeeRequest request, CancellationToken ct = default);
     Task<Result<bool>> DeleteAsync(long id, CancellationToken ct = default);
+    /// <summary>The place of work of somebody registered without one (launch data). Once there is one, it changes through an
+    /// approved transfer, like the grade and the appointment type.</summary>
+    Task<Result<EmployeeDto>> SetSiteAsync(long id, SetEmployeeSiteRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<LinkedAccountDto>> LinkedAccountsAsync(CancellationToken ct = default);
 }

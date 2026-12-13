@@ -1485,7 +1485,10 @@
       "actingSeat": "{{seat}} · {{unit}}",
       "actingSeatUntil": "{{seat}} · {{unit}} (until {{until}})",
       "former": "{{name}} (former)",
-      "gender": "Gender"
+      "gender": "Gender",
+      "siteMissing": "No work site recorded",
+      "sitePick": "Choose the work site",
+      "siteOnceHint": "Recorded here once; after that it changes by an approved transfer."
     },
     "actionStatus": {
       "Draft": "Draft",

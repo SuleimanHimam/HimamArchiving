@@ -270,6 +270,7 @@ public sealed class PersonnelActionService(
         if (!Enum.TryParse<EmployeeCategory>(p.Category, ignoreCase: true, out var cat) || !Enum.IsDefined(cat))
             return "فئة الموظف غير صالحة";
         if (p.OrgUnitId is null) return "الوحدة التنظيمية مطلوبة";
+        if (p.SiteId is null) return "مكان العمل مطلوب";
         if (await db.Employees.IgnoreQueryFilters().AnyAsync(e => e.EmployeeNumber == p.EmployeeNumber, ct))
             return "الرقم الوظيفي مستخدم";
         return await ValidateReferencesAsync(p, ct)
