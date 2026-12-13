@@ -47,6 +47,7 @@ internal sealed class LeaveTypeConfiguration : IEntityTypeConfiguration<LeaveTyp
         b.Property(x => x.Name).HasMaxLength(150).IsRequired();
         b.Property(x => x.AnnualEntitlement).Qty();
         b.Property(x => x.MaxCarryOver).Qty();
+        b.Property(x => x.MonthlyLimitHours).Qty();
         b.HasIndex(x => x.Code).IsUnique();
         b.HasOne<WorkflowDefinition>().WithMany().HasForeignKey(x => x.WorkflowDefinitionId).OnDelete(DeleteBehavior.Restrict);
         b.MapPlatformTable(HrSchema.Name, "leave_types");

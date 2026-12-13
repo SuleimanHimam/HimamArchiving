@@ -232,6 +232,7 @@ public static class TrialHrPack
             {
                 Code = s.Code, Name = s.Name + Tag, Kind = s.Kind, Unit = s.Unit, DeductsBalance = s.Deducts,
                 CountWorkingDaysOnly = s.Working, AnnualEntitlement = s.Ent, MaxCarryOver = s.Carry,
+                MonthlyLimitHours = s.Kind == LeaveKind.Departure ? 7m : null,
                 AppliesToMilitary = s.Mil, AppliesToCivil = s.Civ, AppliesToContract = s.Con, WorkflowDefinitionId = workflowId,
             };
             db.LeaveTypes.Add(t);

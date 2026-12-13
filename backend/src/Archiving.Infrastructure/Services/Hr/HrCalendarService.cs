@@ -188,6 +188,7 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
         if (kind != LeaveKind.Departure && unit != LeaveUnit.Days) return "الإجازة والمهمة تُحسبان بالأيام";
         if (r.AnnualEntitlement is < 0 or > 1000) return "الاستحقاق السنوي خارج النطاق";
         if (r.MaxCarryOver is < 0 or > 1000) return "حد الترحيل خارج النطاق";
+        if (r.MonthlyLimitHours is <= 0 or > 300) return "الحد الشهري خارج النطاق";
         if (!r.AppliesToMilitary && !r.AppliesToCivil && !r.AppliesToContract) return "اختر فئة واحدة على الأقل";
         if (r.WorkflowDefinitionId is { } wf && !await db.WorkflowDefinitions.AnyAsync(d => d.Id == wf && d.IsActive, ct))
             return "مسار الموافقة غير موجود أو غير مفعّل";
@@ -200,6 +201,7 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
         t.RequiresSubstitute = r.RequiresSubstitute;
         t.AnnualEntitlement = r.AnnualEntitlement;
         t.MaxCarryOver = r.MaxCarryOver;
+        t.MonthlyLimitHours = kind == LeaveKind.Departure ? r.MonthlyLimitHours : null;
         t.AppliesToMilitary = r.AppliesToMilitary; t.AppliesToCivil = r.AppliesToCivil; t.AppliesToContract = r.AppliesToContract;
         t.WorkflowDefinitionId = r.WorkflowDefinitionId;
         t.IsActive = r.IsActive;
@@ -213,6 +215,7 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
         return rows.Select(t => new LeaveTypeDto(t.Id, t.Code, t.Name, t.Kind.ToString(), t.Unit.ToString(), t.DeductsBalance,
             t.CountWorkingDaysOnly, t.RequiresSubstitute, t.AnnualEntitlement, t.MaxCarryOver, t.AppliesToMilitary,
             t.AppliesToCivil, t.AppliesToContract, t.WorkflowDefinitionId,
-            t.WorkflowDefinitionId is { } w ? names.GetValueOrDefault(w) : null, t.IsActive, HrCommon.B64(t.RowVersion))).ToList();
+            t.WorkflowDefinitionId is { } w ? names.GetValueOrDefault(w) : null, t.IsActive, HrCommon.B64(t.RowVersion),
+            t.MonthlyLimitHours)).ToList();
     }
 }

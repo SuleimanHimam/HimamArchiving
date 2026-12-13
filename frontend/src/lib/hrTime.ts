@@ -34,6 +34,8 @@ export interface LeaveTypeDto {
   countWorkingDaysOnly: boolean; requiresSubstitute: boolean; annualEntitlement: number; maxCarryOver: number | null
   appliesToMilitary: boolean; appliesToCivil: boolean; appliesToContract: boolean; workflowDefinitionId: number | null
   workflowDefinitionName: string | null; isActive: boolean; rowVersion: string
+  /** Departures only: hours allowed in a calendar month; null = no monthly limit. */
+  monthlyLimitHours: number | null
 }
 export type SaveLeaveType = Omit<LeaveTypeDto, 'id' | 'workflowDefinitionName' | 'rowVersion'> & { rowVersion?: string | null }
 
@@ -51,7 +53,15 @@ export interface SaveLeave {
   employeeId: number | null; leaveTypeId: number; fromDate: string; toDate: string; fromTime: string | null; toTime: string | null
   substituteEmployeeId: number | null; reason: string; rowVersion?: string | null
 }
-export interface LeaveCheckDto { quantity: number; balance: number | null; balanceAfter: number | null; sufficient: boolean; problems: string[] }
+export interface LeaveCheckDto {
+  quantity: number; balance: number | null; balanceAfter: number | null; sufficient: boolean; problems: string[]
+  /** The departures of the month with this request, when the type has a monthly limit. */
+  month: DepartureUsageDto | null
+}
+/** A month's departures of one type against its limit: used are approved, pending still with the approvers. */
+export interface DepartureUsageDto {
+  leaveTypeId: number; leaveTypeName: string; year: number; month: number; limitHours: number; used: number; pending: number; remaining: number; over: number
+}
 export interface LeaveBalanceDto {
   leaveTypeId: number; leaveTypeName: string; unit: string; year: number; entitled: number; taken: number; pending: number; balance: number
   /** HR corrections: balance = entitled + adjusted − taken. */
@@ -165,6 +175,10 @@ export const hrTime = {
   /** The paper form as a PDF; the server records the print. `mine` as in leaveProgress. */
   printLeave: (id: number, mine: boolean) =>
     d(api.post<Blob>(mine ? `/hr/leave/mine/${id}/print` : `/hr/leave/${id}/print`, null, { responseType: 'blob' })),
+  /** employeeId 'me' = the caller's own. */
+  departures: (employeeId: number | 'me', year: number, month: number) =>
+    d(api.get<DepartureUsageDto[]>(`/hr/leave/departures/${employeeId === 'me' ? 'mine' : employeeId}`, { params: { year, month } })),
+  recountYear: (year: number) => d(api.post<{ corrected: number; daysReturned: number; skipped: number }>(`/hr/leave/recount/${year}`)),
   movements: (employeeId: number, year: number) => d(api.get<LeaveMovementDto[]>(`/hr/leave/movements/${employeeId}`, { params: { year } })),
   adjust: (b: { employeeId: number; leaveTypeId: number; year: number; quantity: number; kind: 'Opening' | 'Adjustment'; note: string }) =>
     d(api.post<LeaveMovementDto>('/hr/leave/adjustments', b)),

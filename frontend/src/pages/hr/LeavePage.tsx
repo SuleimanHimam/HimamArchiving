@@ -5,7 +5,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { Ban, Pencil, Plus, Printer, Send, Undo2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { hrTime, type LeaveCheckDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
+import { hrTime, type DepartureUsageDto, type LeaveCheckDto, type LeaveRequestDto, type LeaveStatus, type SaveLeave } from '../../lib/hrTime'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField } from '../../components/ui/expandable-row'
@@ -13,7 +13,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ApprovalTrail, PageHead } from './hrShared'
 import { EmployeeSelect } from './hrtShared'
-import { todayHebron } from '../../lib/hrtUtils'
+import { thisMonth, todayHebron } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
 import RangeCalendar, { type CalendarMark } from '../../components/RangeCalendar'
 import { focusParam } from '../../lib/notificationRoutes'
@@ -91,13 +91,15 @@ function LeaveRequests() {
   )
 }
 
-export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId, onEdit, onChanged }: {
+export function LeaveTable({ rows, loading, failed, showEmployee, mine, readOnly, focusId, onEdit, onChanged }: {
   rows: LeaveRequestDto[] | undefined; loading: boolean; failed: boolean; showEmployee?: boolean
+  /** Shown to be read, as in the employee's file: no button on any row. */
+  readOnly?: boolean
   /** Self-service: the approval trail comes from the caller's own-requests endpoint. */
   mine?: boolean
   /** The request a notification pointed at (`?leave=`): picked out and scrolled into view. */
   focusId?: number | null
-  onEdit?: (r: LeaveRequestDto) => void; onChanged: () => Promise<unknown>
+  onEdit?: (r: LeaveRequestDto) => void; onChanged?: () => Promise<unknown>
 }) {
   const { t } = useTranslation()
   // Stable, so the row scrolls into view once when it appears, not on every render.
@@ -105,7 +107,7 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
   const toast = useToast()
   const { confirm, prompt } = useConfirmDialog()
   const { toggle, isExpanded } = useExpandedRow<number>()
-  const cols = showEmployee ? 8 : 7
+  const cols = 6 + (showEmployee ? 1 : 0) + (readOnly ? 0 : 1)
 
   async function print(r: LeaveRequestDto) {
     try { printPdf(await hrTime.printLeave(r.id, !!mine)) }
@@ -118,7 +120,7 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
     try {
       await hrTime.withdrawLeave(r.id, why)
       toast.success(t('withdraw.done'))
-      await onChanged()
+      await onChanged?.()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
@@ -128,7 +130,7 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
       if (kind === 'submit') await hrTime.submitLeave(r.id)
       else await hrTime.cancelLeave(r.id)
       toast.success(t(kind === 'submit' ? 'hrt.leave.submitted' : 'hrt.leave.cancelled'))
-      await onChanged()
+      await onChanged?.()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
@@ -139,7 +141,7 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
           <tr>
             <ExpandHeadCell />
             <th>{t('hrt.leave.number')}</th><th>{t('hrt.leave.type')}</th>{showEmployee && <th>{t('hrt.common.employee')}</th>}
-            <th>{t('hrt.leave.period')}</th><th>{t('hrt.leave.quantity')}</th><th>{t('hr.common.status')}</th><th aria-label={t('hr.common.actions')} />
+            <th>{t('hrt.leave.period')}</th><th>{t('hrt.leave.quantity')}</th><th>{t('hr.common.status')}</th>{!readOnly && <th aria-label={t('hr.common.actions')} />}
           </tr>
         </thead>
         <tbody>
@@ -162,28 +164,30 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, focusId,
                   <td dir="ltr">{r.fromDate === r.toDate ? day(r.fromDate) : `${day(r.fromDate)} → ${day(r.toDate)}`}{r.fromTime ? ` ${r.fromTime}–${r.toTime}` : ''}</td>
                   <td>{r.quantity} {t(`hrt.unit.${r.unit}`)}</td>
                   <td><LeaveStatusPill status={r.status} /></td>
-                  <td className="row-actions">
-                    {r.status !== 'Draft' && (
-                      <button className="btn btn-ghost btn-sm" title={t('hrt.print.action')} aria-label={t('hrt.print.action')} onClick={() => void print(r)}>
-                        <Printer size={14} aria-hidden /></button>
-                    )}
-                    {canWithdraw(r) && (
-                      <button className="btn btn-ghost btn-sm" title={t('withdraw.action')} aria-label={t('withdraw.action')} onClick={() => void withdraw(r)}>
-                        <Undo2 size={14} aria-hidden /></button>
-                    )}
-                    {editable && onEdit && (
-                      <button className="btn btn-ghost btn-sm" title={t('hr.common.edit')} aria-label={t('hr.common.edit')} onClick={() => onEdit(r)}>
-                        <Pencil size={14} aria-hidden /></button>
-                    )}
-                    {editable && (
-                      <>
-                        <button className="btn btn-ghost btn-sm" title={t('hrt.leave.submit')} aria-label={t('hrt.leave.submit')} onClick={() => act(r, 'submit')}>
-                          <Send size={14} aria-hidden /></button>
-                        <button className="btn btn-ghost btn-sm" title={t('hrt.leave.cancel')} aria-label={t('hrt.leave.cancel')} onClick={() => act(r, 'cancel')}>
-                          <Ban size={14} aria-hidden /></button>
-                      </>
-                    )}
-                  </td>
+                  {!readOnly && (
+                    <td className="row-actions">
+                      {r.status !== 'Draft' && (
+                        <button className="btn btn-ghost btn-sm" title={t('hrt.print.action')} aria-label={t('hrt.print.action')} onClick={() => void print(r)}>
+                          <Printer size={14} aria-hidden /></button>
+                      )}
+                      {canWithdraw(r) && (
+                        <button className="btn btn-ghost btn-sm" title={t('withdraw.action')} aria-label={t('withdraw.action')} onClick={() => void withdraw(r)}>
+                          <Undo2 size={14} aria-hidden /></button>
+                      )}
+                      {editable && onEdit && (
+                        <button className="btn btn-ghost btn-sm" title={t('hr.common.edit')} aria-label={t('hr.common.edit')} onClick={() => onEdit(r)}>
+                          <Pencil size={14} aria-hidden /></button>
+                      )}
+                      {editable && (
+                        <>
+                          <button className="btn btn-ghost btn-sm" title={t('hrt.leave.submit')} aria-label={t('hrt.leave.submit')} onClick={() => act(r, 'submit')}>
+                            <Send size={14} aria-hidden /></button>
+                          <button className="btn btn-ghost btn-sm" title={t('hrt.leave.cancel')} aria-label={t('hrt.leave.cancel')} onClick={() => act(r, 'cancel')}>
+                            <Ban size={14} aria-hidden /></button>
+                        </>
+                      )}
+                    </td>
+                  )}
                 </tr>
                 <ExpandedRow colSpan={cols} expanded={isExpanded(r.id)}>
                   <DetailFields>
@@ -293,6 +297,12 @@ export function LeaveForm({ existing, onBehalf, mine, onDone, onCancel }: {
           <strong>{t('hrt.leave.instantCheck')}</strong>
           <span>{t('hrt.leave.quantity')}: {check.quantity} {type ? t(`hrt.unit.${type.unit}`) : ''}</span>
           {check.balance != null && <span>{t('hrt.leave.balance')}: {check.balance} → {t('hrt.leave.after')}: {check.balanceAfter}</span>}
+          {check.month && (
+            <span style={check.month.over > 0 ? { color: 'var(--seal)' } : undefined}>
+              {t('hrt.depart.withThis', { total: check.month.used + check.month.pending, limit: check.month.limitHours })}
+              {check.month.over > 0 && `. ${t('hrt.depart.over', { hours: check.month.over })}`}
+            </span>
+          )}
           {check.problems.map((p) => <span key={p} style={{ color: 'var(--seal)' }}>• {p}</span>)}
           {!blocked && <span style={{ color: 'var(--ink)' }}>{t('hrt.leave.checkOk')}</span>}
         </div>
@@ -333,6 +343,15 @@ function Balances({ canEdit }: { canEdit: boolean }) {
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
+  async function recount() {
+    if (!await confirm({ message: t('hrt.leave.confirmRecount', { year }) })) return
+    try {
+      const r = await hrTime.recountYear(year)
+      toast.success([t(r.corrected ? 'hrt.leave.recounted' : 'hrt.leave.recountNone', r), r.skipped ? t('hrt.leave.recountSkipped', r) : ''].filter(Boolean).join('. '))
+      await refresh()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+
   async function adjust(e: FormEvent) {
     e.preventDefault()
     if (!employeeId) return
@@ -350,11 +369,17 @@ function Balances({ canEdit }: { canEdit: boolean }) {
         <EmployeeSelect label={t('hrt.common.employee')} value={employeeId} onChange={setEmployeeId} />
         <LabeledInput label={t('hrt.common.year')} type="number" dir="ltr" value={year} min={2000} max={2100}
           onChange={(e) => setYear(Number(e.target.value) || year)} />
-        {canEdit && <div className="form-actions"><button type="button" className="btn btn-ghost" onClick={grant}>{t('hrt.leave.grantYear')}</button></div>}
+        {canEdit && (
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={grant}>{t('hrt.leave.grantYear')}</button>
+            <button type="button" className="btn btn-ghost" title={t('hrt.leave.recountHint')} onClick={recount}>{t('hrt.leave.recount')}</button>
+          </div>
+        )}
       </div>
       {employeeId && (
         <>
           <BalanceTable rows={balances.data} loading={balances.isLoading} />
+          <MonthDepartures employeeId={employeeId} />
           <h4 className="detail-h3">{t('hrt.leave.movements')}</h4>
           <div className="table-scroll">
             <table className="reg-table">
@@ -413,5 +438,42 @@ export function BalanceTable({ rows, loading }: { rows: import('../../lib/hrTime
         </tbody>
       </table>
     </div>
+  )
+}
+
+/** This month's departures against the monthly limit of each type that has one; nothing where none has. */
+export function MonthDepartures({ employeeId }: { employeeId: number | 'me' }) {
+  const { t } = useTranslation()
+  const { year, month } = thisMonth()
+  // Under 'me' the key follows the self-service ones, so a request just sent is counted at once.
+  const { data } = useQuery({
+    queryKey: ['hr', ...(employeeId === 'me' ? ['me', 'departures'] : ['departures', employeeId]), year, month],
+    queryFn: () => hrTime.departures(employeeId, year, month),
+    retry: false,
+  })
+  if (!data?.length) return null
+  return (
+    <>
+      <h4 className="detail-h3">{t('hrt.depart.title', { month: `${year}-${String(month).padStart(2, '0')}` })}</h4>
+      <div className="table-scroll">
+        <table className="reg-table">
+          <thead><tr><th>{t('hrt.leave.type')}</th><th>{t('hrt.depart.limit')}</th><th>{t('hrt.leave.taken')}</th><th>{t('hrt.leave.pending')}</th><th>{t('hrt.depart.remaining')}</th></tr></thead>
+          <tbody>{data.map((u) => <DepartureRow key={u.leaveTypeId} usage={u} />)}</tbody>
+        </table>
+      </div>
+    </>
+  )
+}
+
+function DepartureRow({ usage: u }: { usage: DepartureUsageDto }) {
+  const { t } = useTranslation()
+  return (
+    <tr className="reg-row">
+      <td>{u.leaveTypeName}</td><td>{u.limitHours}</td><td>{u.used}</td><td>{u.pending}</td>
+      <td>
+        <strong>{u.remaining}</strong> {t('hrt.unit.Hours')}
+        {u.over > 0 && <div style={{ color: 'var(--seal)' }}>{t('hrt.depart.over', { hours: u.over })}</div>}
+      </td>
+    </tr>
   )
 }

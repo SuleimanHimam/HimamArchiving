@@ -32,7 +32,9 @@ export default function MyMonth({ month, onMonth, days, leaves }: {
   const state = (d: AttendanceDayDto) => `${t(`hrt.dayState.${d.state}`)}${d.exceptions.map((x) => ` · ${t(`hrt.exKind.${x.kind}`)}`).join('')}`
 
   function tags(d: AttendanceDayDto) {
-    const all = on(d.date).map((l) => ({ tone: l.status === 'Submitted' ? 'pending' : l.kind === 'Mission' ? 'mission' : 'leave', text: l.leaveTypeName }))
+    // A day off inside an approved leave was not taken from the balance, so it shows as the day off it is.
+    const off = d.state === 'Rest' || d.state === 'Holiday'
+    const all = on(d.date).filter((l) => !(off && l.status === 'Approved' && l.kind !== 'Departure')).map((l) => ({ tone: l.status === 'Submitted' ? 'pending' : l.kind === 'Mission' ? 'mission' : 'leave', text: l.leaveTypeName }))
     // Leave says which leave; the bare word is for a leave with no request behind it.
     const covered = (d.state === 'Leave' || d.state === 'Mission') && all.length > 0
     if (!covered && TONE[d.state]) all.unshift({ tone: TONE[d.state], text: d.state === 'Holiday' ? holiday(d.date) ?? state(d) : d.state === 'Planned' ? d.shiftName ?? state(d) : state(d) })

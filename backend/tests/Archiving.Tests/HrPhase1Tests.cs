@@ -837,7 +837,12 @@ public class HrPhase1Tests
         await DecideAsync(c, id, WorkflowStatus.Completed);
         var svc = new ClearanceService(c.Db, new FakeScope(true), new TestCurrentUser(), new NoopAuditWriter());
         var clearance = (await svc.ListAsync(null)).Single();
+        Assert.Equal("لا تُطبع براءة الذمة قبل صدورها", (await svc.PrintAsync(clearance.Id)).Error);
         foreach (var item in clearance.Items) await svc.ClearItemAsync(clearance.Id, item.Id, new ClearItemRequest(null));
+
+        var paper = (await svc.PrintAsync(clearance.Id)).Value!;
+        Assert.Equal(($"{clearance.Number}.pdf", "%PDF"), (paper.FileName, System.Text.Encoding.ASCII.GetString(paper.Content, 0, 4)));
+        Assert.False((await new ClearanceService(c.Db, new FakeScope(false, 999), new TestCurrentUser(), new NoopAuditWriter()).PrintAsync(clearance.Id)).Succeeded);
 
         var again = await svc.ClearItemAsync(clearance.Id, clearance.Items[0].Id, new ClearItemRequest(null));
 
@@ -913,7 +918,7 @@ public class HrPhase1Tests
         foreach (var action in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
             var verb = action.GetCustomAttributes<HttpMethodAttribute>().FirstOrDefault()?.HttpMethods.Single();
-            if (verb is null or "GET" || action.Name == "Reveal") continue;
+            if (verb is null or "GET" || action.Name is "Reveal" or "Print") continue;   // reads that leave a record
             Assert.False(action.GetCustomAttribute<HasPermissionAttribute>()!.Policy!.EndsWith(".View"),
                 $"{controller.Name}.{action.Name} ({verb}) is guarded only by a View permission");
         }

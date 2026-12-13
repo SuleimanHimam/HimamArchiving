@@ -507,12 +507,22 @@ public sealed class WorkflowService(
                 instance.RootInternalMailId),
         };
 
+        var withdrawn = instance.Status == WorkflowStatus.Cancelled && IsApprovalRequest(instance);
         foreach (var t in tasks)
         {
-            entries.Add(new WorkflowTimelineEntry(t.CreatedAt, "Sent", t.Stage.Name,
-                ActingName(t.AssignedToUserId, t), null, t.InternalMailId));
+            // Recorded already approved (the same approver on two stages running): it was never sent to anyone, and its
+            // row is written after its decision, so "sent" would land below the end of the run (QA 9/12, note 1).
+            if (t.CompletedAt is null || t.CreatedAt < t.CompletedAt)
+                entries.Add(new WorkflowTimelineEntry(t.CreatedAt, "Sent", t.Stage.Name,
+                    ActingName(t.AssignedToUserId, t), null, t.InternalMailId));
 
             if (t.CompletedAt is not { } done) continue;
+            // Closed by the engine, not decided by anyone. A withdrawal has its own line at the end (note 2).
+            if (t.ActionTaken == WorkflowActionType.None)
+            {
+                if (!withdrawn) entries.Add(new WorkflowTimelineEntry(done, "Closed", t.Stage.Name, null, t.Note, t.InternalMailId));
+                continue;
+            }
             var kind = t.ActionTaken switch
             {
                 WorkflowActionType.Approve or WorkflowActionType.Close => "Approved",
@@ -525,12 +535,26 @@ public sealed class WorkflowService(
                 ActingName(t.CompletedByUserId, t), t.Note, t.InternalMailId));
         }
 
-        if (instance.CompletedAt is { } end)
-            entries.Add(new WorkflowTimelineEntry(end,
-                instance.Status == WorkflowStatus.Rejected ? "Rejected" : "Completed",
-                "—", null, null, null));
+        // A rejected run ends with the rejection itself, already told with who rejected it.
+        if (instance.CompletedAt is { } end && !entries.Any(e => e.Kind == "Rejected"))
+            entries.Add(withdrawn
+                ? new WorkflowTimelineEntry(end, "Withdrawn", "—", await WithdrawnByAsync(instance, ct), null, null)
+                : new WorkflowTimelineEntry(end, instance.Status == WorkflowStatus.Rejected ? "Rejected" : "Completed", "—", null, null, null));
+
+        var results = await db.InternalMails.AsNoTracking()
+            .Where(m => m.WorkflowInstanceId == instanceId && m.WorkflowRole == WorkflowMailRole.Result)
+            .OrderBy(m => m.Id).Select(m => new { m.Id, m.MailDate, To = m.Recipients.Select(r => r.TargetName).FirstOrDefault() }).ToListAsync(ct);
+        entries.AddRange(results.Select(m => new WorkflowTimelineEntry(m.MailDate, "ResultSent", "—", m.To, null, m.Id)));
 
         return entries.OrderBy(e => e.At).ToList();
+    }
+
+    /// <summary>The requester, or the system administrator who withdrew it for them.</summary>
+    private async Task<string?> WithdrawnByAsync(WorkflowInstance instance, CancellationToken ct)
+    {
+        var by = await db.ApprovalRequests.AsNoTracking().Where(a => a.Id == instance.EntityId).Select(a => a.UpdatedBy).FirstOrDefaultAsync(ct)
+            ?? instance.InitiatedByUserId;
+        return await db.Users.Where(u => u.Id == by).Select(u => u.FullName).FirstOrDefaultAsync(ct);
     }
 
     // ---- Worklist ----

@@ -157,6 +157,9 @@ function label(e: WorkflowTimelineEntry): string {
     case 'ChangesRequested': return `${who} أعادها للتعديل — ${e.stageName}`
     case 'Returned': return `${who} أرجعها للمرحلة السابقة — ${e.stageName}`
     case 'Completed': return 'اكتمل سير العمل'
+    case 'Closed': return `أُغلقت المرحلة — ${e.stageName}`
+    case 'Withdrawn': return `${who} سحب الطلب`
+    case 'ResultSent': return `أُرسلت النتيجة إلى ${who} — مقدّم الطلب`
     default: return `${e.kind} — ${e.stageName}`
   }
 }
@@ -177,4 +180,5 @@ const KIND: Record<string, { tone: string; icon: React.ReactNode }> = {
   ChangesRequested: { tone: 'warn', icon: <CornerUpLeft size={14} /> },
   Returned: { tone: 'warn', icon: <Undo2 size={14} /> },
   Completed: { tone: 'ok', icon: <CheckCircle2 size={14} /> },
+  Withdrawn: { tone: 'warn', icon: <Undo2 size={14} /> },
 }

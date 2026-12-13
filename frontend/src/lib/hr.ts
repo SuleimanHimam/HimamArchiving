@@ -196,6 +196,7 @@ export const hrApi = {
   clearances: (status?: string) => d(api.get<ClearanceDto[]>('/hr/clearances', { params: { status } })),
   clearItem: (id: number, itemId: number, note: string | null) =>
     d(api.post<ClearanceDto>(`/hr/clearances/${id}/items/${itemId}/clear`, { note })),
+  printClearance: (id: number) => d(api.post<Blob>(`/hr/clearances/${id}/print`, null, { responseType: 'blob' })),
 
   myRequests: () => d(api.get<ApprovalRequestDto[]>('/core/approvals/mine')),
 }

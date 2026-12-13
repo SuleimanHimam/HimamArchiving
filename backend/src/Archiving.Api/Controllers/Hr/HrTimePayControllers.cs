@@ -123,6 +123,17 @@ public sealed class HrLeaveController(ILeaveService leave) : ControllerBase
     private IActionResult Form(Result<LeaveFormFile> r) =>
         r.Succeeded ? File(r.Value!.Content, "application/pdf", r.Value.FileName) : BadRequest(new { error = r.Error });
 
+    /// <summary>The caller's departures of a month against the monthly limit.</summary>
+    [HttpGet("departures/mine")]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> MyDepartures([FromQuery] int year, [FromQuery] int month, CancellationToken ct) =>
+        this.From(await leave.DeparturesAsync(null, year, month, ct));
+
+    [HttpGet("departures/{employeeId:long}")]
+    [HasPermission("HrLeave.View")]
+    public async Task<IActionResult> Departures(long employeeId, [FromQuery] int year, [FromQuery] int month, CancellationToken ct) =>
+        this.From(await leave.DeparturesAsync(employeeId, year, month, ct));
+
     [HttpGet("balances/mine")]
     [HasPermission("SelfService.View")]
     public async Task<IActionResult> MyBalances([FromQuery] int year, CancellationToken ct) => this.From(await leave.BalancesAsync(null, year, ct));
@@ -144,6 +155,10 @@ public sealed class HrLeaveController(ILeaveService leave) : ControllerBase
     [HttpPost("grant/{year:int}")]
     [HasPermission("HrLeave.Edit")]
     public async Task<IActionResult> Grant(int year, CancellationToken ct) => this.From(await leave.GrantYearAsync(year, ct));
+
+    [HttpPost("recount/{year:int}")]
+    [HasPermission("HrLeave.Edit")]
+    public async Task<IActionResult> Recount(int year, CancellationToken ct) => this.From(await leave.RecountYearAsync(year, ct));
 }
 
 [ApiController]

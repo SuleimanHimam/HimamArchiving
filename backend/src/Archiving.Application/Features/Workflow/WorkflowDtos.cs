@@ -148,7 +148,7 @@ public sealed record WorkflowActionRequest(
 /// <summary>One entry in the run's timeline, as the participants would narrate it.</summary>
 public sealed record WorkflowTimelineEntry(
     DateTime At,
-    string Kind,               // Submitted | Sent | Approved | Rejected | ChangesRequested | Returned | Completed
+    string Kind,               // Submitted | Sent | Approved | Rejected | ChangesRequested | Returned | Closed | Completed | Withdrawn | ResultSent
     string StageName,
     string? ActorName,
     string? Note,

@@ -84,6 +84,16 @@ internal static class HrCommon
         return days;
     }
 
+    /// <summary>Those of them who work by a roster in the months of the period: it puts them on a shift or at rest some day.</summary>
+    public static async Task<HashSet<long>> RosteredAsync(AppDbContext db, IReadOnlyList<long> employeeIds, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var first = new DateOnly(from.Year, from.Month, 1);
+        var last = new DateOnly(to.Year, to.Month, 1).AddMonths(1).AddDays(-1);
+        return (await db.ShiftAssignments.AsNoTracking()
+            .Where(a => employeeIds.Contains(a.EmployeeId) && a.Date >= first && a.Date <= last && a.Kind != RosterCellKind.Leave)
+            .Select(a => a.EmployeeId).Distinct().ToListAsync(ct)).ToHashSet();
+    }
+
     public static async Task<IReadOnlySet<DateOnly>> HolidaysAsync(AppDbContext db, DateOnly from, DateOnly to, CancellationToken ct) =>
         (await db.PublicHolidays.AsNoTracking().Where(h => h.Date >= from && h.Date <= to).Select(h => h.Date).ToListAsync(ct))
         .ToHashSet();

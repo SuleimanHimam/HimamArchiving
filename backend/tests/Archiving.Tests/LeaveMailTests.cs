@@ -184,6 +184,34 @@ public sealed class LeaveMailTests
         Assert.Equal([$"{number}.pdf", $"{number}.pdf", $"HR-LV-{DateTime.UtcNow.Year}-00001.pdf"], mails.Select(m => m.Attachments.Single().FileName));
     }
 
+    // QA 9/12, note 1
+    [Fact]
+    public async Task The_timeline_ends_with_the_result_going_to_the_requester()
+    {
+        var r = await NewAsync();
+        (await r.Db.Positions.SingleAsync(p => p.Id == TopSeat)).CurrentOccupantUserId = SectionHead;   // both stages are one person's
+        await r.Db.SaveChangesAsync();
+        await r.SubmitAsync();
+        await r.ActAsync(SectionHead);
+
+        var told = (await r.Engine.ContextForInternalMailAsync((await r.MailsAsync())[0].Id))!.Timeline;
+        Assert.Equal(["Submitted", "Sent", "Approved", "Approved"], told.Select(t => t.Kind).Where(k => k is not ("Completed" or "ResultSent")));
+        var result = told.Single(t => t.Kind == "ResultSent");
+        Assert.Equal(($"مستخدم {Clerk}", told[^1]), (result.ActorName, result));
+    }
+
+    // QA 9/12, note 2
+    [Fact]
+    public async Task The_timeline_of_a_withdrawn_request_says_who_withdrew_it()
+    {
+        var r = await NewAsync();
+        var id = await r.SubmitAsync();
+        Assert.True((await r.Leave.WithdrawAsync(id, "سبب السحب")).Succeeded);
+
+        var told = (await r.Engine.ContextForInternalMailAsync((await r.MailsAsync())[0].Id))!.Timeline;
+        Assert.Equal([("Submitted", $"مستخدم {Clerk}"), ("Sent", $"مستخدم {SectionHead}"), ("Withdrawn", $"مستخدم {Clerk}")], told.Select(t => (t.Kind, t.ActorName!)));
+    }
+
     [Fact]
     public async Task Only_the_people_on_the_request_read_it()
     {

@@ -141,6 +141,8 @@ public sealed record ClearanceDto(long Id, string Number, long EmployeeId, strin
     DateTime? IssuedAt, IReadOnlyList<ClearanceItemDto> Items);
 
 public sealed record ClearItemRequest(string? Note);
+/// <summary>The clearance paper, as a PDF.</summary>
+public sealed record ClearanceFile(byte[] Content, string FileName);
 public sealed record CancelActionRequest(string? Reason);
 
 public interface IClearanceService
@@ -150,4 +152,6 @@ public interface IClearanceService
     /// <summary>Marks one party's item cleared. When the last item clears, the certificate is issued
     /// and the employee's login is disabled.</summary>
     Task<Result<ClearanceDto>> ClearItemAsync(long clearanceId, long itemId, ClearItemRequest request, CancellationToken ct = default);
+    /// <summary>The paper of an issued clearance. Printing is audited, so this is not a plain read.</summary>
+    Task<Result<ClearanceFile>> PrintAsync(long id, CancellationToken ct = default);
 }
