@@ -88,7 +88,7 @@ public sealed class LetterheadRenderer : ILetterheadRenderer
             });
         }).WithSettings(new DocumentSettings { PDFA_Conformance = PDFA_Conformance.PDFA_2B });
 
-        return doc.GeneratePdf();
+        return doc.ToPdf();
     }
 
     // ── Header zone: logo, institution, department line, accent rule ──────────────

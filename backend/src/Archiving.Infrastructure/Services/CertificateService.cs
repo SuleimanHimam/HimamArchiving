@@ -108,6 +108,6 @@ public sealed class CertificateService(AppDbContext db, IFileStorage storage) : 
             });
         }).WithSettings(new DocumentSettings { PDFA_Conformance = PDFA_Conformance.PDFA_2B });
 
-        return doc.GeneratePdf();
+        return doc.ToPdf();
     }
 }

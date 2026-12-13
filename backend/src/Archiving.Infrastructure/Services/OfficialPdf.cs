@@ -40,7 +40,7 @@ internal static class OfficialPdf
             page.DefaultTextStyle(t => t.FontFamily(Font).FontSize(11).LineHeight(1.25f));
             page.Content().Element(content);
             page.Footer().BorderTop(.75f).PaddingTop(3).Element(footer);
-        })).GeneratePdf();
+        })).ToPdf();
     }
 
     /// <summary>The state and the institution on either side of its emblem.</summary>
