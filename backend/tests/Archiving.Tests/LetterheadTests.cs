@@ -379,6 +379,40 @@ public class LetterheadTests
         Assert.NotEmpty(pdf);
     }
 
+    /// <summary>
+    /// The bug this catches: two papers generated at the same moment came out with part of their text
+    /// layer zeroed. The page looked right, but searching or copying from the file found nothing.
+    /// </summary>
+    [Fact]
+    public void Letters_rendered_at_the_same_moment_keep_their_text()
+    {
+        const int atOnce = 12;
+        var letterhead = new ResolvedLetterhead(
+            OrgSlots.Default, new DepartmentSlots(null, null), new SignerSlots(null, null, null));
+        var content = new LetterContent("DIW-2026-0142", "موضوع", "2026-08-01", null, "جهة", null, null, "نص", null, null);
+
+        for (var round = 0; round < 5; round++)
+        {
+            var pdfs = new byte[atOnce][];
+            using var start = new Barrier(atOnce);
+            var threads = Enumerable.Range(0, atOnce).Select(i => new Thread(() =>
+            {
+                start.SignalAndWait();
+                pdfs[i] = new LetterheadRenderer().Render(letterhead, content, "مؤسسة");
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+
+            foreach (var pdf in pdfs)
+            {
+                using var doc = PdfDocument.Open(pdf);
+                var text = string.Concat(doc.GetPages().Select(p => p.Text));
+                Assert.DoesNotContain('\0', text);
+                Assert.Contains("DIW-2026-0142", text);
+            }
+        }
+    }
+
     private static void AssertRendered(string expected, string normalizedExtract)
     {
         foreach (var ch in expected.Normalize(NormalizationForm.FormKC).Where(char.IsLetter))
