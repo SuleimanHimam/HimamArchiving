@@ -627,6 +627,56 @@ public partial class SupplyTests
         Assert.False((await counts.SettleAsync(c.Id)).Succeeded);   // once
     }
 
+    // QA 84, decision 66: the committee counts and submits, the supply manager only approves.
+    [Fact]
+    public async Task The_committee_counts_ends_the_count_and_submits_it_and_nobody_else_does()
+    {
+        var f = NewDb();
+        await ReceiveAsync(f);
+        f.Db.Users.Add(new User { Id = 9, FullName = "مدير اللوازم", Email = "m@test.invalid" });
+        f.Db.Roles.Add(new Role { Id = 60, Name = "مدير لوازم تجريبي" });
+        f.Db.Permissions.Add(new Permission { Id = 600, Resource = "SupplyAdmin", Action = PermissionAction.View, Code = "SupplyAdmin.View", Description = "كل المستودعات" });
+        f.Db.RolePermissions.Add(new RolePermission { RoleId = 60, PermissionId = 600 });
+        f.Db.UserRoles.Add(new UserRole { UserId = 9, RoleId = 60 });
+        var boss = new Employee { EmployeeNumber = "T-9", FullName = "مدير ج", OrgUnitId = Unit, JobTitle = "مدير", UserId = 9 };
+        var noLogin = new Employee { EmployeeNumber = "T-8", FullName = "موظف د", OrgUnitId = Unit, JobTitle = "موظف" };
+        f.Db.Employees.AddRange(boss, noLogin);
+        await f.Db.SaveChangesAsync();
+        SupplyCountService As(long user, Scope scope) => new(f.Db, scope, new MutableCurrentUser { UserId = user }, new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
+        var manager = As(9, new Scope(false, "SupplyAdmin.View", "SupplyCount.View", "SupplyCount.Create", "SupplyCount.Edit"));
+        var member = As(6, new Scope(false));          // an ordinary employee: no supply right at all
+        var admin = As(5, new Scope());                // not on the committee either
+        SaveCountCycleRequest Cycle(params long[] members) => new("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), true, members);
+
+        // Whoever will approve the result is not put on the committee, and one nobody can sign in to does not start.
+        Assert.Contains("مدير ج", (await manager.CreateAsync(Cycle(boss.Id, f.Staff.Id))).Error);
+        var stuck = (await manager.CreateAsync(Cycle(noLogin.Id))).Value!;
+        Assert.Contains("حساب دخول", (await manager.StartAsync(stuck.Id)).Error);
+
+        var c = (await manager.CreateAsync(Cycle(f.Staff.Id))).Value!;
+        Assert.True((await manager.StartAsync(c.Id)).Succeeded);
+        Assert.Equal([c.Id], (await member.ListAsync()).Select(x => x.Id));   // their own only
+        Assert.False((await member.GetAsync(stuck.Id)).Succeeded);
+
+        foreach (var outsider in new[] { manager, admin })
+        {
+            Assert.False((await outsider.SheetAsync(c.Id)).Succeeded);
+            Assert.False((await outsider.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 18, null, null, null))).Succeeded);
+            Assert.False((await outsider.ReconcileAsync(c.Id)).Succeeded);
+        }
+        Assert.Contains((await member.SheetAsync(c.Id)).Value!, l => l.ItemId == f.Paper.Id && l.WarehouseId == W1);
+        Assert.True((await member.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 18, null, null, null))).Succeeded);
+        var found = (await member.ReconcileAsync(c.Id)).Value!;
+        Assert.True((await manager.VariancesAsync(c.Id)).Succeeded);          // they read the result they will decide on
+        foreach (var v in found)
+        {
+            Assert.False((await manager.JustifyAsync(c.Id, v.Id, "تبرير")).Succeeded);
+            Assert.True((await member.JustifyAsync(c.Id, v.Id, "تبرير")).Succeeded);
+        }
+        Assert.False((await manager.SettleAsync(c.Id)).Succeeded);
+        Assert.Equal("Settling", (await member.SettleAsync(c.Id)).Value!.Status);
+    }
+
     [Fact]
     public async Task Blind_count_hides_expected_then_settles_by_an_approved_adjustment()
     {

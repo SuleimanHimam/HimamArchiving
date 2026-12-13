@@ -115,7 +115,9 @@ export default function AppLayout() {
     const key = sectionKeyForPath(location.pathname)
     if (!key) return
     const item = ALL_NAV.find((n) => n.key === key)
-    const lacksPermission = !isSysAdmin && !!item?.perm && !auth.hasPermission(item.perm)
+    // A count reached from its notification, by a committee member whose role has no counts section.
+    const record = !!item?.recordPerm && location.pathname !== item.to && auth.hasPermission(item.recordPerm)
+    const lacksPermission = !isSysAdmin && !!item?.perm && !auth.hasPermission(item.perm) && !record
     if ((key !== 'settings' && hiddenNav.includes(key)) || lacksPermission) {
       navigate(NAV[0]?.to ?? '/app', { replace: true })
     }

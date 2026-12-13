@@ -25,6 +25,9 @@ export interface NavItem {
   /** Match the route exactly (only the home entry needs this). */
   end?: boolean
   perm: string | null
+  /** Enough to open one record of the section from a link, without the section itself in the sidebar: the page
+      then shows only what the server lets this person see. */
+  recordPerm?: string
   group: 'workspace' | 'records' | 'supply' | 'hr' | 'oversight' | 'system'
 }
 
@@ -53,7 +56,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'supply-requests',    to: '/app/supply-requests',    labelKey: 'nav.supplyRequests',    Icon: ClipboardCheck, perm: 'SupplyRequests.Create', group: 'supply' },
   { key: 'supply-documents',   to: '/app/supply-documents',   labelKey: 'nav.supplyDocuments',   Icon: ClipboardList, perm: 'SupplyDocuments.View', group: 'supply' },
   { key: 'supply-custody',     to: '/app/supply-custody',     labelKey: 'nav.supplyCustody',     Icon: Users, perm: 'SupplyStock.View', group: 'supply' },
-  { key: 'supply-counts',      to: '/app/supply-counts',      labelKey: 'nav.supplyCounts',      Icon: ListChecks, perm: 'SupplyCount.View', group: 'supply' },
+  { key: 'supply-counts',      to: '/app/supply-counts',      labelKey: 'nav.supplyCounts',      Icon: ListChecks, perm: 'SupplyCount.View', recordPerm: 'SupplyRequests.Create', group: 'supply' },
   { key: 'supply-maintenance', to: '/app/supply-maintenance', labelKey: 'nav.supplyMaintenance', Icon: Wrench, perm: 'SupplyMaintenance.Create', group: 'supply' },
   { key: 'supply-opening',     to: '/app/supply-opening',     labelKey: 'nav.supplyOpening',     Icon: Upload, perm: 'SupplyOpening.View', group: 'supply' },
   { key: 'supply-reports',     to: '/app/supply-reports',     labelKey: 'nav.supplyReports',     Icon: FileSpreadsheet, perm: 'SupplyStock.View', group: 'supply' },

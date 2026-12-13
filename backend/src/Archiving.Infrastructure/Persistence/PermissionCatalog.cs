@@ -74,7 +74,7 @@ public static class PermissionCatalog
         ("SupplyStock",       [V]),                      // balances, assets, custody sheets, dashboard, reports
         ("SupplyDocuments",   [V, C, E]),                // المحاضر: C = draft, submit, cancel; E = confirm receipt of a transfer
         ("SupplyRequests",    [V, C, E]),                // طلبات الصرف: C = my own; V = others in scope; E = fulfil, suspend, quotas, on behalf
-        ("SupplyCount",       [V, C, E]),                // الجرد: C = plan, start, reconcile, justify, settle; E = enter counts
+        ("SupplyCount",       [V, C, E]),                // الجرد: C = plan, start, cancel. Counting to settling is the committee's, by membership; E opens nothing more
         ("SupplyMaintenance", [V, C, E]),                // الصيانة: C = report a fault; E = manage work orders, issue parts
         ("SupplyOpening",     [V, E]),                   // الأرصدة الافتتاحية: import, lock
         // Print designs (الترويسات) for documents — the block designer. Correspondence no longer
