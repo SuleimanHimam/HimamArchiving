@@ -303,6 +303,62 @@ public class HrPhase2Tests
         Assert.Equal((1.5m, 0m), (check.Month!.Over, check.Month.Remaining));
     }
 
+    [Fact]
+    public void Doubtful_punches_are_told_by_device_point_accuracy_and_speed()
+    {
+        var at = new DateTime(2026, 12, 1, 6, 0, 0, DateTimeKind.Utc);
+        PunchFact P(long id, long who, int day, double hour, decimal lat, int accuracy, string? device) =>
+            new(id, who, at.AddDays(day).AddHours(hour), DateOnly.FromDateTime(at.AddDays(day)), lat, 35m, accuracy, device);
+        List<PunchFact> punches =
+        [
+            P(1, 1, 0, 0, 32.000001m, 12, "A"), P(2, 2, 0, 0.1, 32.000002m, 12, "A"),                                             // one phone, two people
+            P(3, 3, 0, 0, 32.1m, 12, "C"), P(4, 3, 1, 0, 32.1m, 12, "C"), P(5, 3, 2, 0, 32.1m, 12, "C"),                         // the same point on three days
+            P(6, 4, 0, 0, 32.2m, 1, "D"),                                                                                         // to the metre
+            P(7, 5, 0, 0, 32.0m, 12, "E"), P(8, 5, 0, 0.1, 32.5m, 12, "E"),                                                       // 55 km in six minutes
+            P(9, 6, 0, 0, 32.3m, 12, "F"), P(10, 6, 1, 0, 32.300005m, 12, "G"), P(11, 6, 2, 0, 32.300009m, 12, "G"),             // a new phone, once
+            P(12, 7, 0, 0, 32.4m, 12, null),
+        ];
+        var first = punches.Where(p => p.DeviceId != null).GroupBy(p => (p.EmployeeId, p.DeviceId!)).ToDictionary(g => g.Key, g => g.Min(p => p.Id));
+        var doubts = PunchReview.Check(punches, first, new Dictionary<long, string> { [1] = "A", [2] = "A", [3] = "C", [4] = "D", [5] = "E", [6] = "F" });
+        Assert.Equal([1L, 2, 3, 4, 5, 6, 8, 10], doubts.Keys.Order());
+        Assert.Equal([PunchDoubt.SharedDevice, PunchDoubt.SharedDevice, PunchDoubt.SamePoint, PunchDoubt.TooExact, PunchDoubt.TooFast, PunchDoubt.NewDevice],
+            new long[] { 1, 2, 3, 6, 8, 10 }.Select(id => Assert.Single(doubts[id])));
+    }
+
+    [Fact]
+    public async Task The_report_of_doubtful_punches_keeps_to_the_callers_units_but_sees_a_phone_shared_beyond_them()
+    {
+        var db = NewDb();
+        db.OrgUnits.Add(new OrgUnit { Id = 20, InstitutionId = 1, Name = "دائرة أخرى" });
+        var (mine, other) = (AddEmployee(db, "T-1"), AddEmployee(db, "T-2"));
+        other.OrgUnitId = 20;
+        foreach (var e in new[] { mine, other })
+            db.AttendancePunches.Add(new AttendancePunch { EmployeeId = e.Id, Source = PunchSource.Mobile, PunchedAt = new(2026, 12, 1, 7, 0, 0, DateTimeKind.Utc),
+                Latitude = 32m + e.Id / 1000m, Longitude = 35, AccuracyMeters = 10, DeviceId = "A", DeviceInfo = DeviceName.Of("Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile Safari/537") });
+        db.SaveChanges();
+        var svc = new AttendanceService(db, new StaffScope(Unit, "HrAttendance.View"), new TestCurrentUser(), new NoopAuditWriter());
+        var report = (await svc.DoubtfulAsync(new(2026, 12, 1), new(2026, 12, 31))).Value!;
+        var only = Assert.Single(report.Punches);
+        Assert.Equal((1, mine.Id, "SharedDevice", "Android · Chrome", other.FullName), (report.Checked, only.EmployeeId, Assert.Single(only.Doubts), only.DeviceInfo, Assert.Single(only.SharedWith)));
+        Assert.False((await svc.DoubtfulAsync(new(2026, 1, 1), new(2026, 12, 31))).Succeeded);
+    }
+
+    [Fact]
+    public async Task An_employee_picks_a_substitute_from_around_their_unit_without_the_register()
+    {
+        var db = NewDb();
+        db.OrgUnits.AddRange(new OrgUnit { Id = 11, InstitutionId = 1, ParentId = Unit, Name = "قسم ب" }, new OrgUnit { Id = 12, InstitutionId = 1, ParentId = 11, Name = "شعبة" },
+            new OrgUnit { Id = 13, InstitutionId = 1, ParentId = Unit, Name = "قسم ج" });
+        foreach (var (number, unit, user) in new (string, long, long?)[] { ("ME", 11, 5), ("SAME", 11, null), ("BELOW", 12, null), ("ABOVE", Unit, null), ("BESIDE", 13, null), ("GONE", 11, null) })
+        {
+            var e = AddEmployee(db, number, user);
+            (e.OrgUnitId, e.Status) = (unit, number == "GONE" ? EmployeeStatus.Terminated : EmployeeStatus.Active);
+        }
+        db.SaveChanges();
+        var list = (await LeaveAs(db, new StaffScope(11)).SubstitutesAsync()).Value!;
+        Assert.Equal(["ABOVE", "BELOW", "SAME"], list.Select(s => s.EmployeeNumber).Order());
+    }
+
     // QA 9/12, note 4
     [Fact]
     public async Task Leaves_that_took_the_weekend_give_it_back_once_and_the_calendar_shows_it_as_rest()

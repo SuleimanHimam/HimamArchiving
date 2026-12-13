@@ -25,7 +25,8 @@ public sealed record BoxDto(long Id, long? ShelfId, long? RoomId, string BoxCode
 public sealed record BoxRequest(long? ShelfId, long? RoomId, string BoxCode, string? Barcode, int? Capacity, string? Notes, bool IsActive = true);
 
 // ---- Tree + breadcrumb ----
-public sealed record LocationTreeNode(long Id, string Type, string Name, string? Code, IReadOnlyList<LocationTreeNode> Children);
+public sealed record LocationTreeNode(long Id, string Type, string Name, string? Code, IReadOnlyList<LocationTreeNode> Children,
+    bool IsActive = true);
 public sealed record BreadcrumbDto(long BoxId, string Path, string LocationCode, IReadOnlyList<string> Parts);
 
 /// <summary>The chain of parent ids above a box, used to pre-fill the cascading location picker.</summary>

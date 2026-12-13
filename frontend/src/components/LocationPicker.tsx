@@ -135,14 +135,27 @@ export default function LocationPicker({ value, onChange }: { value: number | nu
   const [sel, setSel] = useState({ b: '', r: '', c: '', s: '' })
   const [bc, setBc] = useState<Breadcrumb | null>(null)
   const filledFor = useRef<number | null>(null)
+  const [initial] = useState(value)
 
   useEffect(() => {
     Promise.all([locations.buildings(), locations.rooms(), locations.cabinets(), locations.shelves(), locations.boxes({})])
       .then(([b, r, c, s, bx]) => {
-        setBuildings(b); setRooms(r); setCabinets(c); setShelves(s); setBoxes(bx)
+        // A disabled place takes nothing new, and neither does anything inside it. Where the document already is stays listed.
+        const kept = bx.find((x) => x.id === initial)
+        const keptShelf = s.find((x) => x.id === kept?.shelfId)
+        const keptCabinet = c.find((x) => x.id === keptShelf?.cabinetId)
+        const keptRoom = r.find((x) => x.id === (keptCabinet?.roomId ?? kept?.roomId))
+        const bs = b.filter((x) => x.isActive || x.id === keptRoom?.buildingId)
+        const open = <T extends { id: number; isActive: boolean }>(list: T[], inside: (x: T) => boolean, keep?: number) =>
+          list.filter((x) => (x.isActive && inside(x)) || x.id === keep)
+        const rs = open(r, (x) => bs.some((y) => y.isActive && y.id === x.buildingId), keptRoom?.id)
+        const cs = open(c, (x) => rs.some((y) => y.isActive && y.id === x.roomId), keptCabinet?.id)
+        const ss = open(s, (x) => cs.some((y) => y.isActive && y.id === x.cabinetId), keptShelf?.id)
+        setBuildings(bs); setRooms(rs); setCabinets(cs); setShelves(ss)
+        setBoxes(open(bx, (x) => (x.shelfId ? ss.some((y) => y.isActive && y.id === x.shelfId) : rs.some((y) => y.isActive && y.id === x.roomId)), kept?.id))
         if (b.length === 1) setSel((p) => (p.b ? p : { ...p, b: String(b[0].id) }))
       }).catch(() => {})
-  }, [])
+  }, [initial])
 
   const chainFromShelf = (shelfId: number) => {
     const sh = shelves.find((x) => x.id === shelfId)

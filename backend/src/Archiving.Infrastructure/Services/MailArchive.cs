@@ -8,19 +8,24 @@ using System.Text.RegularExpressions;
 
 namespace Archiving.Infrastructure.Services;
 
+/// <summary>A letter as its archived copy starts from. <paramref name="OwnerUserId"/> and <paramref name="OwnerUnitId"/> are
+/// whose letter it is (decision on QA 81: the document stays with their unit, the archive keeps it for them).</summary>
+internal sealed record ArchivedLetter(string Subject, string Number, string? Body, string? Description, string? Keywords,
+    ConfidentialityLevel Classification, DateTime Date, long? OwnerUserId, long? OwnerUnitId, IReadOnlyList<ArchivedLetterFile> Files);
+
+internal sealed record ArchivedLetterFile(string StorageKey, string Name, string? ContentType);
+
 /// <summary>Shared filing step used when a Diwan letter or an internal message is archived: writes its
-/// official copy into the Documents table (owned by قسم الأرشيف, typed "مراسلة مؤرشفة") and notifies the
+/// official copy with its attachments into the Documents table (typed "مراسلة مؤرشفة") and notifies the
 /// archive department's staff plus every Archive Officer. Best-effort — archiving never fails because the
-/// document copy or notification could not be written.</summary>
+/// document copy or notification could not be written; a file that could not be copied is named in the document.</summary>
 internal static class MailArchive
 {
     private const string TypeName = "مراسلة مؤرشفة";
     private const string ArchiveUnitName = "قسم الأرشيف";
 
     public static async Task<long?> FileAndNotifyAsync(
-        AppDbContext db, IDocumentService documents, IAuditWriter audit,
-        long actorUserId, string subject, string number, string? body, string? description,
-        string? keywords, ConfidentialityLevel classification, DateTime mailDate, CancellationToken ct)
+        AppDbContext db, IDocumentService documents, IFileStorage storage, long actorUserId, ArchivedLetter letter, CancellationToken ct)
     {
         long? docId = null;
         try
@@ -49,31 +54,63 @@ internal static class MailArchive
                 await db.SaveChangesAsync(ct);
             }
 
-            var owningUnit = await db.OrgUnits.Where(u => u.Name == ArchiveUnitName).Select(u => (long?)u.Id).FirstOrDefaultAsync(ct)
+            // Someone in no unit (the system administrator) leaves it with the archive itself.
+            var owningUnit = letter.OwnerUnitId
+                ?? await db.Users.Where(u => u.Id == letter.OwnerUserId).Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct)
                 ?? await db.Users.Where(u => u.Id == actorUserId).Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct)
+                ?? await db.OrgUnits.Where(u => u.Name == ArchiveUnitName).Select(u => (long?)u.Id).FirstOrDefaultAsync(ct)
                 ?? await db.OrgUnits.OrderBy(u => u.Id).Select(u => (long?)u.Id).FirstOrDefaultAsync(ct);
             if (owningUnit is null) return null;
 
-            var plain = string.IsNullOrWhiteSpace(body) ? description : Regex.Replace(body, "<[^>]+>", " ").Trim();
-            var descr = $"مؤرشف من المراسلة {number}." + (string.IsNullOrWhiteSpace(plain) ? "" : $"\n\n{plain}");
+            var plain = string.IsNullOrWhiteSpace(letter.Body) ? letter.Description : Regex.Replace(letter.Body, "<[^>]+>", " ").Trim();
+            var descr = $"مؤرشف من المراسلة {letter.Number}." + (string.IsNullOrWhiteSpace(plain) ? "" : $"\n\n{plain}");
 
             var created = await documents.CreateAsync(new CreateDocumentRequest(
-                Title: subject,
+                Title: letter.Subject,
                 Description: descr,
                 DocumentTypeId: type.Id,
                 CategoryId: null,
                 OwningOrgUnitId: owningUnit.Value,
                 OwnerPositionId: null,
-                Confidentiality: classification,
-                Keywords: keywords,
-                DocumentDate: DateOnly.FromDateTime(mailDate),
+                Confidentiality: letter.Classification,
+                Keywords: letter.Keywords,
+                DocumentDate: DateOnly.FromDateTime(letter.Date),
                 ArchiveMode: ArchiveMode.Manual), ct);
             docId = created.Succeeded ? created.Value!.Id : null;
+            if (docId is { } id) await CompleteAsync(db, documents, storage, id, actorUserId, letter, ct);
         }
         catch { /* filing is best-effort */ }
 
-        try { await NotifyAsync(db, actorUserId, subject, number, docId, ct); } catch { /* ignore */ }
+        try { await NotifyAsync(db, actorUserId, letter.Subject, letter.Number, docId, ct); } catch { /* ignore */ }
         return docId;
+    }
+
+    /// <summary>The letter's readers and files, put on its document.</summary>
+    private static async Task CompleteAsync(AppDbContext db, IDocumentService documents, IFileStorage storage, long docId, long actorUserId,
+        ArchivedLetter letter, CancellationToken ct)
+    {
+        var doc = await db.Documents.FirstAsync(d => d.Id == docId, ct);
+        // Correspondence is between its parties: its copy does not open to their whole department.
+        doc.IsRestricted = true;
+        if (letter.OwnerUserId is { } owner && owner != actorUserId)
+            db.DocumentShares.Add(new DocumentShare { DocumentId = docId, SharedWithUserId = owner, SharedByUserId = actorUserId, CanEdit = false });
+        await db.SaveChangesAsync(ct);
+
+        var lost = new List<string>();
+        foreach (var f in letter.Files)
+        {
+            try
+            {
+                // The bytes are copied, not the key shared: deleting one never takes the other's file.
+                await using var content = await storage.OpenAsync(f.StorageKey, ct);
+                if (content is null || !(await documents.AddAttachmentAsync(docId, f.Name, f.ContentType ?? string.Empty, content, isScanned: false, ct)).Succeeded)
+                    lost.Add(f.Name);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { lost.Add(f.Name); }
+        }
+        if (lost.Count == 0) return;
+        doc.Description += $"\n\nتعذّر نقل مرفقات من المراسلة: {string.Join("، ", lost)}. أضفها يدوياً من المراسلة الأصلية.";
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task NotifyAsync(AppDbContext db, long actorUserId, string subject, string number, long? docId, CancellationToken ct)

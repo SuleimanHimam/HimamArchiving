@@ -35,17 +35,40 @@ public static class ScopeFilters
             || db.DiwanBureaus.Any(bu => bu.DiwanMailId == x.Id && managed.Contains(bu.OrgUnitId))
             || db.Users.Any(u => u.Id == x.CreatedBy && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value)));
 
-    /// <summary>Documents the caller may list: their own, their departments', and anything shared
-    /// with them personally. Mirrors <c>DocumentService.ListAsync</c>.</summary>
+    /// <summary>Documents the caller may list: their own, their departments' (a restricted one only as the head of its
+    /// unit), and anything shared with them personally.</summary>
     public static IQueryable<Document> VisibleDocuments(
-        this IQueryable<Document> q, AppDbContext db, long? me, IReadOnlyList<long> depts) =>
-        q.Where(d => d.CreatedBy == me
-            || depts.Contains(d.OwningOrgUnitId)
+        this IQueryable<Document> q, AppDbContext db, long? me, IReadOnlyList<long> depts, IReadOnlyList<long> managed) =>
+        q.Where(d => (me != null && d.CreatedBy == me)
+            || (!d.IsRestricted && depts.Contains(d.OwningOrgUnitId))
+            || managed.Contains(d.OwningOrgUnitId)
             || db.DocumentShares.Any(sh => sh.DocumentId == d.Id && sh.SharedWithUserId == me));
 
-    /// <summary>The name the archive department is seeded under. Renaming the unit breaks nothing
-    /// else, so the lookup falls back to the department of whoever holds the custody right.</summary>
-    private const string ArchiveUnitName = "قسم الأرشيف";
+    /// <summary>
+    /// The documents this person may open: the one rule for the register, the archive tree, every read by id and every
+    /// export. Whoever filed a document reads it whatever their clearance (QA 81: an employee archived their own leave
+    /// and lost sight of it), and so does whoever it was shared with; everyone else needs the clearance and the scope.
+    /// </summary>
+    public static async Task<IQueryable<Document>> ReadableAsync(
+        this IQueryable<Document> q, AppDbContext db, IAccessScope scope, ICurrentUser user, CancellationToken ct)
+    {
+        var me = user.UserId;
+        var clearance = (int)user.Clearance;
+        if (await scope.SeesAllDocumentsAsync(ct))
+            return q.Where(d => (int)d.Confidentiality <= clearance || (me != null && d.CreatedBy == me)
+                || db.DocumentShares.Any(sh => sh.DocumentId == d.Id && sh.SharedWithUserId == me));
+        var depts = await scope.OrgUnitIdsAsync(ct);
+        var managed = await scope.ManagedOrgUnitIdsAsync(ct);
+        return q.Where(d => (me != null && d.CreatedBy == me)
+            || db.DocumentShares.Any(sh => sh.DocumentId == d.Id && sh.SharedWithUserId == me)
+            || ((int)d.Confidentiality <= clearance
+                && ((!d.IsRestricted && depts.Contains(d.OwningOrgUnitId)) || managed.Contains(d.OwningOrgUnitId))));
+    }
+
+    /// <summary>Whether this person may open this document, deleted or not. Every read by id asks here.</summary>
+    public static async Task<bool> CanReadDocumentAsync(
+        AppDbContext db, IAccessScope scope, ICurrentUser user, long documentId, CancellationToken ct) =>
+        await (await db.Documents.IgnoreQueryFilters().ReadableAsync(db, scope, user, ct)).AnyAsync(d => d.Id == documentId, ct);
 
     /// <summary>
     /// Disposal requests the caller may see. مدير قسم الأرشيف ratifies every destruction in the
@@ -64,34 +87,19 @@ public static class ScopeFilters
     {
         if (await scope.IsSystemAdminAsync(ct)
             || await scope.HasPermissionAsync("Archive.Archive", ct)
-            || await ArchiveManagerAsync(db, ct) == me) return q;
+            || await DispositionRoute.ArchiveManagerAsync(db, ct) == me) return q;
 
-        var depts = await scope.OrgUnitIdsAsync(ct);
-        if (await scope.HasPermissionAsync("Disposition.Approve", ct) && depts.Count > 0)
+        // A head answers for their unit by the seat they hold, whatever their role; a deputy by the approval right.
+        var depts = (await scope.ManagedOrgUnitIdsAsync(ct)).ToList();
+        if (await scope.HasPermissionAsync("Disposition.Approve", ct)) depts = depts.Union(await scope.OrgUnitIdsAsync(ct)).ToList();
+        if (depts.Count > 0)
             return q.Where(r => r.RequestedByUserId == me
                 || db.Users.Any(u => u.Id == r.RequestedByUserId
-                    && u.OrgUnitId != null && depts.Contains(u.OrgUnitId.Value)));
+                    && u.OrgUnitId != null && depts.Contains(u.OrgUnitId.Value))
+                // Raised by the system when the retention ended: the owning unit's to decide.
+                || (r.RequestedByUserId == 0 && db.Documents.Any(d => d.Id == r.DocumentId && depts.Contains(d.OwningOrgUnitId))));
 
         return q.Where(r => r.RequestedByUserId == me);
-    }
-
-    /// <summary>مدير قسم الأرشيف — the seat that ratifies every destruction, whichever department
-    /// asked for it.</summary>
-    public static async Task<long?> ArchiveManagerAsync(AppDbContext db, CancellationToken ct)
-    {
-        var unitId = await db.OrgUnits.Where(o => o.Name == ArchiveUnitName)
-            .Select(o => (long?)o.Id).FirstOrDefaultAsync(ct)
-            ?? await db.Users
-                .Where(u => u.IsActive && u.OrgUnitId != null && db.UserRoles.Any(ur => ur.UserId == u.Id
-                    && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId
-                        && db.Permissions.Any(p => p.Id == rp.PermissionId && p.Code == "Archive.Archive"))))
-                .Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct);
-        if (unitId is not { } uid) return null;
-
-        var seat = await db.OrgUnits.Where(o => o.Id == uid).Select(o => o.ManagerPositionId).FirstOrDefaultAsync(ct);
-        return seat is not { } pid
-            ? null
-            : await db.Positions.Where(p => p.Id == pid).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
     }
 
     /// <summary>Workflow tasks the caller is answerable for: assigned to them personally, or to a

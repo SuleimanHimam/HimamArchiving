@@ -110,46 +110,15 @@ public static class PermissionCatalog
         ("Manager", "اعتماد وتظهير المعاملات ومراجعة التقارير",
             // HrSensitive is excluded: revealing personal data is granted to named HR roles only.
             // HrPayroll is excluded too: salaries are visible with the payroll permission only (standards §7.3).
-            p => (p.Action == PermissionAction.View && p.Resource is not ("Settings" or "Archive" or "HrSensitive" or "HrPayroll" or "SupplyAdmin" or "SupplyOpening"))
-                || p.Resource == "SelfService" || IsEveryoneSupply(p)
-                || (p.Resource == "Correspondence" && p.Action is PermissionAction.Create or PermissionAction.Edit
-                    or PermissionAction.Forward or PermissionAction.Print or PermissionAction.Archive)
-                || (p.Resource == "Documents" && p.Action is PermissionAction.Approve or PermissionAction.Print
-                    or PermissionAction.Archive)
-                // Heads of department maintain their own department's letterhead. The Edit code
-                // only reaches department slots — org-locked slots additionally require the
-                // System Administrator role, so a manager cannot rebrand the institution.
-                || (p.Resource == "PrintDesign" && p.Action is PermissionAction.Create or PermissionAction.Edit)
-                || (p.Resource == "Letterhead" && p.Action is PermissionAction.View or PermissionAction.Edit)
-                // Legal / department head: the SECOND (final) approval step of disposition
-                || (p.Resource == "Disposition" && p.Action == PermissionAction.Approve)
-                // Managers may request, approve, and execute destruction directly
-                || (p.Resource == "Destruction" && p.Action is PermissionAction.Create or PermissionAction.Delete
-                    or PermissionAction.Approve)
-                // Workflow.Edit (approval paths, escalation rules) is not here: a path is institution-wide,
-                // so a department head editing one would change how every other department's requests
-                // are approved. It stays with the System Administrator (migration RevokeWorkflowEditFromManager).
-                || (p.Resource == "LegalHold" && p.Action == PermissionAction.Edit)
-                // A department head curates their own department's monitoring log. AuditController
-                // scopes both reading and hiding to their department, so this never reaches another
-                // department's entries — and hiding is a soft-hide: the hash chain stays intact and
-                // the act of hiding is itself audited.
-                || (p.Resource == "Audit" && p.Action == PermissionAction.Delete)
-                || (p.Resource == "Notes" && p.Action == PermissionAction.Create)
-                /* A head staffs and maintains their own department: adding a person, changing what
-                 * role they hold, activating or deactivating them, resetting a forgotten password.
-                 * This is department-wide, not institution-wide, and UserAdminService is what makes
-                 * that true — every write checks the target is inside the caller's departments,
-                 * refuses an administrator's account outright, and refuses to grant the System
-                 * Administrator role at all, so the scope cannot be escaped through the very
-                 * screen that manages it.
-                 *
-                 * Role *definitions* and the permission matrix stay with the administrator, even
-                 * though Users.Edit is the code that reaches them: a role is institution-wide, so a
-                 * head editing one would be changing what every other department can do. The
-                 * service refuses those four calls for anyone but the administrator. */
-                || (p.Resource == "Users" && p.Action is PermissionAction.Create or PermissionAction.Edit)
-                || (p.Resource is "Scanner" or "TableColumns" && p.Action == PermissionAction.Edit)),
+            ManagerPick),
+
+        // مدير الأرشيف: a department manager who also keeps the archive — edits, adds files, moves boxes. Not the clerk's
+        // request for destruction: the archive manager is who approves it (decision on QA 82).
+        ("Archive Manager", "مدير قسم الأرشيف: صلاحيات المدير مع حفظ الوثائق وتعديلها وإدارة المواقع",
+            p => ManagerPick(p)
+                || (p.Resource == "Documents" && p.Action is PermissionAction.Create or PermissionAction.Edit)
+                || (p.Resource == "Archive" && p.Action != PermissionAction.Approve)
+                || (p.Resource == "Classification" && p.Action == PermissionAction.Edit)),
 
         // Intake, classification and custody of the records themselves.
         ("Archive Officer", "إدخال وتصنيف وحفظ الوثائق وإدارة المواقع",
@@ -217,6 +186,49 @@ public static class PermissionCatalog
                 || (p.Resource == "SupplyMaintenance" && p.Action == PermissionAction.View)
                 || (p.Resource is "Employees" or "Organization" or "Approvals" && p.Action == PermissionAction.View)),
     ];
+
+    /// <summary>What a department manager starts with; the archive manager builds on it.</summary>
+    private static bool ManagerPick(Permission p) =>
+        (p.Action == PermissionAction.View && p.Resource is not ("Settings" or "Archive" or "HrSensitive" or "HrPayroll" or "SupplyAdmin" or "SupplyOpening"))
+            || p.Resource == "SelfService" || IsEveryoneSupply(p)
+            || (p.Resource == "Correspondence" && p.Action is PermissionAction.Create or PermissionAction.Edit
+                or PermissionAction.Forward or PermissionAction.Print or PermissionAction.Archive)
+            || (p.Resource == "Documents" && p.Action is PermissionAction.Approve or PermissionAction.Print
+                or PermissionAction.Archive)
+            // Heads of department maintain their own department's letterhead. The Edit code
+            // only reaches department slots — org-locked slots additionally require the
+            // System Administrator role, so a manager cannot rebrand the institution.
+            || (p.Resource == "PrintDesign" && p.Action is PermissionAction.Create or PermissionAction.Edit)
+            || (p.Resource == "Letterhead" && p.Action is PermissionAction.View or PermissionAction.Edit)
+            // Legal / department head: the SECOND (final) approval step of disposition
+            || (p.Resource == "Disposition" && p.Action == PermissionAction.Approve)
+            // Managers may request, approve, and execute destruction directly
+            || (p.Resource == "Destruction" && p.Action is PermissionAction.Create or PermissionAction.Delete
+                or PermissionAction.Approve)
+            // Workflow.Edit (approval paths, escalation rules) is not here: a path is institution-wide,
+            // so a department head editing one would change how every other department's requests
+            // are approved. It stays with the System Administrator (migration RevokeWorkflowEditFromManager).
+            || (p.Resource == "LegalHold" && p.Action == PermissionAction.Edit)
+            // A department head curates their own department's monitoring log. AuditController
+            // scopes both reading and hiding to their department, so this never reaches another
+            // department's entries — and hiding is a soft-hide: the hash chain stays intact and
+            // the act of hiding is itself audited.
+            || (p.Resource == "Audit" && p.Action == PermissionAction.Delete)
+            || (p.Resource == "Notes" && p.Action == PermissionAction.Create)
+            /* A head staffs and maintains their own department: adding a person, changing what
+             * role they hold, activating or deactivating them, resetting a forgotten password.
+             * This is department-wide, not institution-wide, and UserAdminService is what makes
+             * that true — every write checks the target is inside the caller's departments,
+             * refuses an administrator's account outright, and refuses to grant the System
+             * Administrator role at all, so the scope cannot be escaped through the very
+             * screen that manages it.
+             *
+             * Role *definitions* and the permission matrix stay with the administrator, even
+             * though Users.Edit is the code that reaches them: a role is institution-wide, so a
+             * head editing one would be changing what every other department can do. The
+             * service refuses those four calls for anyone but the administrator. */
+            || (p.Resource == "Users" && p.Action is PermissionAction.Create or PermissionAction.Edit)
+            || (p.Resource is "Scanner" or "TableColumns" && p.Action == PermissionAction.Edit);
 
     /// <summary>Every employee may ask for supplies and report a fault (§6.3, §7.2).</summary>
     private static bool IsEveryoneSupply(Permission p) =>

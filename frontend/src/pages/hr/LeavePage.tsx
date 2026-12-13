@@ -236,6 +236,8 @@ export function LeaveForm({ existing, onBehalf, mine, onDone, onCancel }: {
   const [busy, setBusy] = useState(false)
   const type = types.find((x) => x.id === f.leaveTypeId)
   const departure = type?.kind === 'Departure'
+  // For themselves an employee picks from those around them; the register is not theirs to read.
+  const around = useQuery({ queryKey: ['hr', 'substitutes'], queryFn: hrTime.substitutes, enabled: !onBehalf, retry: false }).data ?? []
   const set = (patch: Partial<SaveLeave>) => setF((x) => ({ ...x, ...patch }))
 
   // Instant check (فحص فوري): re-asked of the server whenever the inputs change.
@@ -282,7 +284,8 @@ export function LeaveForm({ existing, onBehalf, mine, onDone, onCancel }: {
         </>
       )}
       <EmployeeSelect label={type?.requiresSubstitute ? `${t('hrt.leave.substitute')} *` : t('hrt.leave.substitute')}
-        value={f.substituteEmployeeId} onChange={(v) => set({ substituteEmployeeId: v })} exclude={f.employeeId} />
+        value={f.substituteEmployeeId} onChange={(v) => set({ substituteEmployeeId: v })} exclude={f.employeeId}
+        options={onBehalf ? undefined : around} />
       {!departure && (
         <div className="field--wide">
           <RangeCalendar from={f.fromDate} to={f.toDate} onChange={(fromDate, toDate) => set({ fromDate, toDate })}

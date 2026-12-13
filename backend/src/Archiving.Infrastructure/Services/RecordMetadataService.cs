@@ -12,7 +12,8 @@ namespace Archiving.Infrastructure.Services;
 public sealed class RecordMetadataService(
     AppDbContext db,
     ICurrentUser currentUser,
-    IAuditWriter audit) : IRecordMetadataService
+    IAuditWriter audit,
+    IAccessScope scope) : IRecordMetadataService
 {
     private const string DocType = "Document";
 
@@ -20,7 +21,7 @@ public sealed class RecordMetadataService(
     {
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null) return Result<RecordMetadataDto>.Fail("الوثيقة غير موجودة");
-        if ((int)doc.Confidentiality > (int)currentUser.Clearance)
+        if (!await ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, documentId, ct))
             return Result<RecordMetadataDto>.Fail("لا تملك صلاحية الوصول لهذه الوثيقة");
 
         await EnsureDerivedAsync(doc, ct);

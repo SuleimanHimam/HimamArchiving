@@ -3,6 +3,7 @@ using System.Text;
 using Archiving.Api.Authorization;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Infrastructure.Persistence;
+using Archiving.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,7 @@ namespace Archiving.Api.Controllers;
 [Route("api/documents")]
 [Authorize]
 [HasPermission("Documents.View")]
-public sealed class ExportController(AppDbContext db, IFileStorage storage, ICurrentUser currentUser) : ControllerBase
+public sealed class ExportController(AppDbContext db, IFileStorage storage, ICurrentUser currentUser, IAccessScope scope) : ControllerBase
 {
     private static string Safe(string s) => string.Concat(s.Split(Path.GetInvalidFileNameChars())).Trim();
 
@@ -25,8 +26,7 @@ public sealed class ExportController(AppDbContext db, IFileStorage storage, ICur
     {
         var doc = await db.Documents.Include(d => d.Attachments).FirstOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return NotFound();
-        var shared = await db.DocumentShares.AnyAsync(s => s.DocumentId == id && s.SharedWithUserId == currentUser.UserId, ct);
-        if ((int)doc.Confidentiality > (int)currentUser.Clearance && !shared) return Forbid();
+        if (!await ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, id, ct)) return Forbid();
 
         var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
@@ -40,8 +40,7 @@ public sealed class ExportController(AppDbContext db, IFileStorage storage, ICur
     [HasPermission("Export.View")]
     public async Task<IActionResult> Export([FromQuery] bool favoritesOnly, [FromQuery] long? folderId, CancellationToken ct)
     {
-        var q = db.Documents.Include(d => d.Attachments)
-            .Where(d => d.IsLatestVersion && (int)d.Confidentiality <= (int)currentUser.Clearance);
+        var q = (await db.Documents.Include(d => d.Attachments).ReadableAsync(db, scope, currentUser, ct)).Where(d => d.IsLatestVersion);
         if (favoritesOnly) q = q.Where(d => db.DocumentFavorites.Any(f => f.DocumentId == d.Id && f.UserId == currentUser.UserId));
         if (folderId is { } fid) q = q.Where(d => d.FolderId == fid);
 

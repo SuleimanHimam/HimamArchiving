@@ -23,7 +23,7 @@ public class RecordMetadataTests
         db.Documents.Add(new Document { Id = 9, DocumentNumber = "DOC-8", Title = "v1", DocumentTypeId = 1, OwningOrgUnitId = 1 });
         await db.SaveChangesAsync();
 
-        var svc = new RecordMetadataService(db, new TestCurrentUser(), new NoopAuditWriter());
+        var svc = new RecordMetadataService(db, new TestCurrentUser(), new NoopAuditWriter(), new AccessScope(db, new TestCurrentUser()));
         var result = await svc.GetForDocumentAsync(10);
 
         Assert.True(result.Succeeded);
@@ -42,7 +42,7 @@ public class RecordMetadataTests
         db.Users.Add(new User { Id = 5, FullName = "A", Email = "a@x" });
         await db.SaveChangesAsync();
 
-        var svc = new RecordMetadataService(db, new TestCurrentUser(), new NoopAuditWriter());
+        var svc = new RecordMetadataService(db, new TestCurrentUser(), new NoopAuditWriter(), new AccessScope(db, new TestCurrentUser()));
         await svc.GetForDocumentAsync(1);
         await svc.GetForDocumentAsync(1);
 

@@ -6,6 +6,9 @@ import { disposition, type DispositionCertificate as Cert } from '../lib/disposi
 import { getBranding } from '../lib/branding'
 import { formatDateTime } from '../lib/datetime'
 
+/** The print window is written as text: what people typed goes in as characters, never as markup. */
+const esc = (v: string) => v.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
+
 /** Printable/exportable Certificate of Destruction. Opens an isolated print window (→ "Save as PDF"). */
 export default function DestructionCertificate({ requestId, onClose }: { requestId: number; onClose: () => void }) {
   const { t, i18n } = useTranslation()
@@ -17,6 +20,14 @@ export default function DestructionCertificate({ requestId, onClose }: { request
 
   const branding = getBranding()
   const org = (i18n.language.startsWith('ar') ? branding.nameAr : branding.nameEn || branding.nameAr) || t('app.name')
+
+  // Said as it happened (QA 82): whether the retention had ended, and only the approvals there were.
+  const facts = c && [
+    c.retentionEndDate
+      ? t(c.retentionWasOver ? 'destruction.cert.afterRetention' : 'destruction.cert.beforeRetention', { date: c.retentionEndDate })
+      : t('destruction.cert.noRetention'),
+    t(c.verifiedByName ? 'destruction.cert.twoSteps' : 'destruction.cert.oneStep'),
+  ].join(' ')
 
   function print() {
     if (!c) return
@@ -43,13 +54,14 @@ export default function DestructionCertificate({ requestId, onClose }: { request
       <div class="num">${c.certificateNumber}</div>
       <div class="meta">
         <span><strong>${t('destruction.cert.issuedAt')}:</strong> ${formatDateTime(c.generatedAtUtc, lang)}</span>
-        <span><strong>${t('destruction.cert.method')}:</strong> ${c.destructionMethod}</span>
+        <span><strong>${t('destruction.cert.method')}:</strong> ${esc(c.destructionMethod)}</span>
       </div>
       <table><thead><tr><th>#</th><th>${t('destruction.cert.docNumber')}</th><th>${t('destruction.cert.docId')}</th></tr></thead><tbody>${rows}</tbody></table>
-      <p>${t('destruction.cert.attestation')}</p>
+      <p>${t('destruction.cert.attestation')} ${facts}</p>
+      ${c.reason ? `<p><strong>${t('destruction.cert.reason')}:</strong> ${esc(c.reason)}</p>` : ''}
       <div class="sign">
-        <div>${t('destruction.cert.verifier')}<br><br>${c.verifiedByName ?? '—'}</div>
-        <div>${t('destruction.cert.approver')}<br><br>${c.finalApprovedByName ?? '—'}</div>
+        ${c.verifiedByName ? `<div>${t('destruction.cert.verifier')}<br><br>${esc(c.verifiedByName)}</div>` : ''}
+        <div>${t('destruction.cert.approver')}<br><br>${esc(c.finalApprovedByName ?? '—')}</div>
       </div>
       </body></html>`
     const w = window.open('', '_blank', 'width=820,height=900')
@@ -77,10 +89,12 @@ export default function DestructionCertificate({ requestId, onClose }: { request
                 <dt>طريقة الإتلاف</dt><dd>{c.destructionMethod}</dd>
                 <dt>عدد الوثائق</dt><dd>{c.documentNumbers.length}</dd>
                 <dt>الوثائق</dt><dd className="mono">{c.documentNumbers.join('، ') || '—'}</dd>
-                <dt>المحقِّق</dt><dd>{c.verifiedByName ?? '—'}</dd>
-                <dt>المعتمِد النهائي</dt><dd>{c.finalApprovedByName ?? '—'}</dd>
+                {c.retentionEndDate && <><dt>انتهاء مدة الحفظ</dt><dd className="mono">{c.retentionEndDate}</dd></>}
+                {c.verifiedByName && <><dt>{t('destruction.cert.verifier')}</dt><dd>{c.verifiedByName}</dd></>}
+                <dt>{t('destruction.cert.approver')}</dt><dd>{c.finalApprovedByName ?? '—'}</dd>
                 <dt>تاريخ الإصدار</dt><dd className="mono">{formatDateTime(c.generatedAtUtc, i18n.language)}</dd>
               </dl>
+              <p style={c.retentionEndDate && !c.retentionWasOver ? { color: 'var(--seal)' } : undefined}>{facts}</p>
             </>
           )}
         </div>

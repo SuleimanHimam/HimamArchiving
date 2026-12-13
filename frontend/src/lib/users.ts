@@ -144,6 +144,7 @@ const BUILT_IN_ROLES: Record<string, string> = {
   'System Administrator': 'systemAdmin',
   Manager: 'manager',
   'Archive Officer': 'archiveOfficer',
+  'Archive Manager': 'archiveManager',
   Employee: 'employee',
   'Supply Manager': 'supplyManager',
   'Warehouse Keeper': 'warehouseKeeper',

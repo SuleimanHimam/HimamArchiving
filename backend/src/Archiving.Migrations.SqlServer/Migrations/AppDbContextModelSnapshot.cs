@@ -2009,6 +2009,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<bool>("IsLatestVersion")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsRestricted")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsTombstone")
                         .HasColumnType("bit");
 
@@ -2180,6 +2183,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     b.Property<long?>("UpdatedBy")
                         .HasColumnType("bigint");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -5712,6 +5718,16 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(64)")
                         .HasColumnName("device_code");
 
+                    b.Property<string>("DeviceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DeviceInfo")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)")
+                        .HasColumnName("device_info");
+
                     b.Property<int?>("DistanceMeters")
                         .HasColumnType("int")
                         .HasColumnName("distance_meters");
@@ -5719,6 +5735,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<long>("EmployeeId")
                         .HasColumnType("bigint")
                         .HasColumnName("employee_id");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("ip_address");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit")

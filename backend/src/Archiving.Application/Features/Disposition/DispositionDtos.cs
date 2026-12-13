@@ -55,4 +55,9 @@ public record DispositionCertificateDto(
     string DestructionMethod,
     string? VerifiedByName,
     string? FinalApprovedByName,
-    DateTime GeneratedAtUtc);
+    DateTime GeneratedAtUtc,
+    /// <summary>When the retention of what was destroyed ended, the latest when there are several; null when not known.</summary>
+    DateOnly? RetentionEndDate = null,
+    /// <summary>Whether it had ended by then: the certificate says which.</summary>
+    bool RetentionWasOver = false,
+    string? Reason = null);

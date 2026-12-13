@@ -25,7 +25,7 @@ export const TABLE_DEFS: Record<string, ColDef[]> = {
     { key: 'location', labelKey: 'documents.columns.location' },
     { key: 'date', labelKey: 'documents.columns.date' },
     // Extra data fields (off by default):
-    { key: 'documentDate', label: 'تاريخ الوثيقة', defaultHidden: true },
+    { key: 'expiryDate', label: 'تاريخ الانتهاء', defaultHidden: true },
     { key: 'version', label: 'الإصدار', defaultHidden: true },
     { key: 'box', label: 'رقم الصندوق', defaultHidden: true },
     { key: 'file', label: 'رقم الملف', defaultHidden: true },

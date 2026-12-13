@@ -41,11 +41,16 @@ public sealed class RetentionDispositionBackgroundService(
     private async Task SweepAsync(CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var audit = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var (raised, warned) = await SweepAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(), Hr.HrCommon.TodayLocal(), ct);
+        if (raised > 0 || warned > 0) logger.LogInformation("Retention sweep: {Gen} request(s), {Warn} warning(s)", raised, warned);
+    }
 
+    internal static async Task<(int Raised, int Warned)> SweepAsync(AppDbContext db, IAuditWriter audit, DateOnly today, CancellationToken ct)
+    {
         var officerIds = await RecipientsAsync(db, "Disposition.Edit", ct);
+        // The archive manager ratifies every destruction, and may hold no clerk's permission.
+        if (await DispositionRoute.ArchiveManagerAsync(db, ct) is { } archiveManager && !officerIds.Contains(archiveManager)) officerIds.Add(archiveManager);
 
         // ── (1) Auto-generate disposition requests for expired documents ──
         var expired = await db.Documents
@@ -69,13 +74,15 @@ public sealed class RetentionDispositionBackgroundService(
             var action = policy?.DefaultAction == RetentionDefaultAction.AutoRenew
                 ? DispositionAction.Renew : DispositionAction.Destroy;
 
+            var first = await DispositionRoute.FirstApproverAsync(db, 0, d.Id, ct);
             db.DispositionRequests.Add(new DispositionRequest
             {
                 DocumentId = d.Id,
                 RequestedAction = action,
                 Reason = "تم بلوغ نهاية مدة الحفظ (إنشاء تلقائي)",
                 RequestedByUserId = 0,        // system
-                Status = DispositionStatus.PendingVerification,
+                // The head of the owning unit first; straight to the archive manager where there is none.
+                Status = first is null ? DispositionStatus.PendingFinalApproval : DispositionStatus.PendingVerification,
             });
 
             // Track retention state (lazily create the row if missing).
@@ -90,15 +97,17 @@ public sealed class RetentionDispositionBackgroundService(
 
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("DispositionAutoCreated", "Document", d.Id, d.DocumentNumber, ct: ct);
-            foreach (var uid in officerIds)
-                db.Notifications.Add(Note(uid, "طلب تصرّف تلقائي بانتظار التحقق", d.DocumentNumber, d.Id));
+            foreach (var uid in officerIds.Append(first ?? 0).Where(u => u > 0).Distinct())
+                db.Notifications.Add(Note(uid, "انتهت مدة الحفظ: طلب تصرّف بانتظار الموافقة", d.DocumentNumber, d.Id, entity: "Disposition"));
             generated++;
         }
         if (generated > 0) await db.SaveChangesAsync(ct);
 
         // ── (2) Advance expiry warnings at 90/60/30/7 days ──
+        // One warning a document a day, the nearest: a record first seen a week before its end used to set off all four.
         var warned = 0;
-        foreach (var (days, stage) in Checkpoints)
+        var told = new HashSet<long>();
+        foreach (var (days, stage) in Checkpoints.OrderBy(c => c.Days))
         {
             var horizon = today.AddDays(days);
             var due = await db.Documents
@@ -114,23 +123,24 @@ public sealed class RetentionDispositionBackgroundService(
                 {
                     DocumentId = d.Id, Stage = stage, DueDate = d.ExpiryDate!.Value, NotifiedAt = DateTime.UtcNow,
                 });
+                if (!told.Add(d.Id)) continue;
                 foreach (var uid in officerIds)
-                    db.Notifications.Add(Note(uid, $"تنبيه: تنتهي مدة الحفظ خلال {days} يومًا", d.DocumentNumber, d.Id, NotificationType.Warning));
+                    db.Notifications.Add(Note(uid, $"تنبيه: تنتهي مدة الحفظ خلال {d.ExpiryDate!.Value.DayNumber - today.DayNumber} يومًا",
+                        d.DocumentNumber, d.Id, NotificationType.Warning));
                 warned++;
             }
         }
-        if (warned > 0) await db.SaveChangesAsync(ct);
-
-        if (generated > 0 || warned > 0)
-            logger.LogInformation("Retention sweep: {Gen} request(s), {Warn} warning(s)", generated, warned);
+        if (told.Count > 0) await db.SaveChangesAsync(ct);
+        return (generated, warned);
     }
 
-    private static Notification Note(long uid, string title, string? body, long docId, NotificationType type = NotificationType.Task) =>
+    private static Notification Note(long uid, string title, string? body, long docId, NotificationType type = NotificationType.Task,
+        string entity = "Document") =>
         new()
         {
             RecipientUserId = uid, Title = title, Body = body,
             Type = type, Channels = NotificationChannel.InApp,
-            EntityType = "Disposition", EntityId = docId,
+            EntityType = entity, EntityId = docId,
         };
 
     private static Task<List<long>> RecipientsAsync(AppDbContext db, string permCode, CancellationToken ct) =>

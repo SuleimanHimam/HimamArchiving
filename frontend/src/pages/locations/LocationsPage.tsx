@@ -64,10 +64,13 @@ interface EditorForm {
   /** What the user typed or picked for the parent. Resolved to an id on save; a name
    *  matching nothing creates the place (see resolveParentId). */
   parentText: string;
+  isActive: boolean;
 }
 interface EditorState {
   mode: "add" | "edit"; type: NodeType; id?: number;
   parentType?: NodeType; parentId?: number; form: EditorForm; loading: boolean;
+  /** The place as stored: what this form does not show (notes, barcode, address…) is sent back as it was. */
+  stored?: Record<string, unknown>;
 }
 
 export default function LocationsPage() {
@@ -116,7 +119,7 @@ export default function LocationsPage() {
       const self = { type: n.type as NodeType, id: n.id };
       const isContainer = n.type !== "Box";
       return {
-        id, name: n.name, code: n.code, kind: n.type,
+        id, name: n.name, code: n.code, kind: n.type, off: !n.isActive,
         ...(isContainer ? { children: n.children.map((c) => convert(c, self)) } : {}),
       };
     };
@@ -182,7 +185,7 @@ export default function LocationsPage() {
       ? (byType[parentTypeOf(type)] ?? []).find((o) => o.id === parentId)
       : undefined;
     setEditor({ mode: "add", type, parentType, parentId, loading: false,
-      form: { name: "", code: "", capacity: "", parentText: preset?.label ?? "" } });
+      form: { name: "", code: "", capacity: "", parentText: preset?.label ?? "", isActive: true } });
   }
 
   async function openEdit(uiNode: UiNode) {
@@ -190,13 +193,20 @@ export default function LocationsPage() {
     const p = parentOf[uiNode.id];
     const current = p ? (byType[p.type] ?? []).find((o) => o.id === p.id) : undefined;
     setEditor({ mode: "edit", type, id, parentType: p?.type, parentId: p?.id, loading: true,
-      form: { name: uiNode.name, code: uiNode.code ?? "", capacity: "", parentText: current?.label ?? "" } });
+      form: { name: uiNode.name, code: uiNode.code ?? "", capacity: "", parentText: current?.label ?? "", isActive: true } });
     try {
-      let cap = "";
-      if (type === "Shelf" && p) cap = String((await locations.shelves(p.id)).find((x) => x.id === id)?.capacity ?? "");
-      else if (type === "Box" && p) cap = String((await locations.boxes({ shelfId: p.id })).find((x) => x.id === id)?.capacity ?? "");
-      setEditor((e) => e && { ...e, loading: false, form: { ...e.form, capacity: cap === "null" ? "" : cap } });
-    } catch { setEditor((e) => e && { ...e, loading: false }); }
+      const list: Record<NodeType, () => Promise<{ id: number; isActive: boolean; capacity?: number | null }[]>> = {
+        Building: locations.buildings, Room: locations.rooms, Cabinet: locations.cabinets, Shelf: locations.shelves, Box: () => locations.boxes({}),
+      };
+      const stored = (await list[type]()).find((x) => x.id === id);
+      if (!stored) throw new Error("gone");
+      setEditor((e) => e && { ...e, loading: false, stored: { ...stored },
+        form: { ...e.form, capacity: stored.capacity == null ? "" : String(stored.capacity), isActive: stored.isActive } });
+    } catch {
+      // Saving over a place that could not be read would wipe what the form does not show.
+      toast.error("تعذّر تحميل بيانات المكان");
+      setEditor(null);
+    }
   }
 
   /** Turn the parent combobox text into an id. A picked suggestion or a typed name that matches
@@ -241,7 +251,7 @@ export default function LocationsPage() {
       if (resolved === undefined) return;
       pid = resolved;
     }
-    const body: Record<string, unknown> = (() => {
+    const fields: Record<string, unknown> = (() => {
       switch (editor.type) {
         case "Building": return { nameAr: f.name.trim(), code: f.code.trim() || null };
         case "Room": return { nameAr: f.name.trim(), roomNumber: f.code.trim() || null, buildingId: pid };
@@ -250,6 +260,7 @@ export default function LocationsPage() {
         case "Box": return { boxCode: f.name.trim(), capacity: cap, shelfId: pid };
       }
     })();
+    const body = { ...editor.stored, ...fields, isActive: f.isActive };
 
     setEditor((e) => e && { ...e, loading: true });
     try {
@@ -268,7 +279,7 @@ export default function LocationsPage() {
 
   async function remove(uiNode: UiNode) {
     const { type, id } = parseNid(uiNode.id);
-    if (!(await confirm({ message: `حذف "${uiNode.name}"؟ سيُحذف كل ما بداخله.`, destructive: true }))) return;
+    if (!(await confirm({ message: `حذف «${uiNode.name}»؟ لا يُحذف إلا مكان فارغ. إن كان فيه وثائق أو أماكن أخرى فعطّله من «تعديل»: يبقى ما فيه ظاهراً ولا يُحفظ فيه جديد.`, destructive: true }))) return;
     try {
       const del = { Building: locations.deleteBuilding, Room: locations.deleteRoom, Cabinet: locations.deleteCabinet, Shelf: locations.deleteShelf, Box: locations.deleteBox } as const;
       await del[type](id);
@@ -437,6 +448,7 @@ export default function LocationsPage() {
               return <Ico className={`h-4 w-4 ${type === "Box" ? "text-blue-500" : open ? "text-blue-600" : "text-blue-500"}`} />;
             }}
             rowEnd={rowEnd}
+            badge={(node) => node.off && <span className="status-pill s-archived">معطّل</span>}
             nodeMenu={nodeMenu}
           />
         )}
@@ -527,6 +539,12 @@ function EditorDialog({
               onValueChange={(v) => set("parentText", v)}
               onKeyDown={(e) => { if (e.key === "Enter") onSave(); }}
             />
+          )}
+          {editor.mode === "edit" && (
+            <label style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
+              <input type="checkbox" checked={f.isActive} disabled={editor.loading} onChange={(e) => onChange({ ...f, isActive: e.target.checked })} />
+              <span>مفعّل <span className="muted">(المعطّل لا يُحفظ فيه ولا فيما بداخله جديد، وتبقى وثائقه ظاهرة)</span></span>
+            </label>
           )}
         </div>
         <DialogFooter>

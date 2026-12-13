@@ -12,7 +12,7 @@ export const LOCATION_KIND_LABELS: Record<LocationKind, string> = {
   Building: 'مبنى', Room: 'غرفة', Cabinet: 'خزانة', Shelf: 'رف', Box: 'صندوق',
 }
 
-export interface TreeNode { id: number; type: string; name: string; code: string | null; children: TreeNode[] }
+export interface TreeNode { id: number; type: string; name: string; code: string | null; children: TreeNode[]; isActive: boolean }
 
 /** One place per row, depth-first, each carrying the full path to it ("مبنى › غرفة ٣ › ..."),
  *  so the tree can be offered as a flat list of choices without losing where each one sits. */

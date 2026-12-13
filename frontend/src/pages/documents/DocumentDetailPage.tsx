@@ -68,7 +68,7 @@ export default function DocumentDetailPage() {
       const status = (err as AxiosError).response?.status
       setError(
         status === 404 ? 'هذه الوثيقة لم تعد موجودة — ربما حُذفت بعد إرسال الإشعار.'
-        : status === 403 ? 'لا تملك صلاحية الوصول إلى هذه الوثيقة.'
+        : status === 403 ? 'هذه الوثيقة موجودة، لكنك لا تملك صلاحية الاطلاع عليها.'
         : 'تعذّر تحميل الوثيقة — حاول مرة أخرى.',
       )
     }
@@ -409,7 +409,7 @@ export default function DocumentDetailPage() {
           {auth.hasPermission('Organization.View') && (
             <button className="btn btn-ghost" onClick={openShare}><Users size={16} aria-hidden /> مشاركة</button>
           )}
-          {auth.hasPermission('Documents.Edit') && (
+          {doc.canEdit && (
             <Link to={`/app/documents/${docId}/edit`} className="btn btn-primary"><Pencil size={16} aria-hidden /> تعديل</Link>
           )}
           {canPrintDoc && (
@@ -418,8 +418,7 @@ export default function DocumentDetailPage() {
           {auth.hasPermission('Disposition.Create') && !doc.isTombstone && (
             <button className="btn btn-seal" onClick={() => setReqOpen(true)}>⊗ طلب إتلاف</button>
           )}
-          {auth.hasPermission('Documents.Archive') && !doc.isTombstone
-            && (doc.status === 'Draft' || doc.status === 'Active') && (
+          {doc.canSendToArchive && (
             <button className="btn btn-primary" disabled={busy} onClick={sendToArchive}><PackageCheck size={16} aria-hidden /> إرسال إلى قسم الأرشيف</button>
           )}
           <Link to="/app/documents" className="btn btn-ghost"><ArrowRight size={16} className="icon-dir" aria-hidden /> رجوع للقائمة</Link>
@@ -493,7 +492,7 @@ export default function DocumentDetailPage() {
                   <Archive size={16} aria-hidden /> {doc.boxId ? 'تغيير مكان الحفظ' : 'تحديد مكان الحفظ'}
                 </button>
               )}
-              {auth.hasPermission('Documents.Delete') && (
+              {auth.hasPermission('Documents.Delete') && doc.status !== 'Archived' && doc.status !== 'PendingDisposal' && (
                 <button className="btn btn-ghost" disabled={busy} onClick={remove}>حذف الوثيقة</button>
               )}
             </div>
@@ -523,6 +522,7 @@ export default function DocumentDetailPage() {
                     <span className="attach-fname">
                       {a.fileName}
                       {a.isScanned && <span className="attach-scanned" title="ممسوحة ضوئيًا">مسح ضوئي</span>}
+                      {a.version > 1 && <span className="attach-scanned" title="أُضيف بعد الأرشفة">الإصدار {a.version}</span>}
                     </span>
                     <span className="attach-time mono">{dateTime(a.createdAt)}</span>
                   </span>
@@ -537,7 +537,7 @@ export default function DocumentDetailPage() {
                       onClick={() => printToPrinter(a)}><Printer size={14} /></button>
                   )}
                   <button className="attach-view" title="تنزيل" onClick={() => documents.download(docId, a.id, a.fileName)}><Download size={14} aria-hidden /></button>
-                  {auth.hasPermission('Documents.Edit') && (
+                  {doc.canRemoveAttachments && (
                     <button className="attach-remove" title="حذف المرفق" disabled={busy}
                       onClick={() => removeAttachment(a.id, a.fileName)}><X size={14} aria-hidden /></button>
                   )}
@@ -546,7 +546,10 @@ export default function DocumentDetailPage() {
             ))}
           </ul>
 
-          {auth.hasPermission('Documents.Edit') && (
+          {doc.status === 'Archived' && (
+            <p className="muted">الوثيقة مؤرشفة ومقفلة: لا يُحذف منها مرفق، وما يضيفه الأرشيف يُسجَّل كإصدار جديد.</p>
+          )}
+          {doc.canAttach && (
             <>
               {/* No accept filter: the server takes any type, and a narrower picker here
                   would only make the browser hide files it would have accepted. */}
@@ -659,7 +662,7 @@ export default function DocumentDetailPage() {
       )}
 
       {reqOpen && doc && (
-        <RequestDispositionModal documentId={docId} documentNumber={doc.documentNumber}
+        <RequestDispositionModal documentId={docId} documentNumber={doc.documentNumber} expiryDate={doc.expiryDate}
           onClose={() => setReqOpen(false)} onDone={load} />
       )}
 

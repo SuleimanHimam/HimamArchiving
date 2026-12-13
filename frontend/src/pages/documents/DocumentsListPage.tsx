@@ -45,9 +45,9 @@ function cellText(key: string, d: DocumentListItem): string {
     case 'confidentiality':return CONFIDENTIALITY_LABELS[d.confidentiality]?.ar ?? d.confidentiality
     case 'status':         return DOC_STATUS_LABELS[d.status] ?? d.status
     case 'location':       return d.boxCode ? d.boxCode : d.physicalLocationName ? `${d.physicalLocationName}${d.boxNumber ? ` · ${d.boxNumber}` : ''}` : '—'
-    case 'date':           return d.expiryDate ?? '—'
+    case 'date':           return d.documentDate ?? '—'
     case 'documentNumber': return d.documentNumber ?? ''
-    case 'documentDate':   return d.documentDate ?? '—'
+    case 'expiryDate':     return d.expiryDate ?? '—'
     case 'version':        return String(d.version ?? '')
     case 'box':            return d.boxNumber ?? '—'
     case 'file':           return d.fileNumber ?? '—'
@@ -85,7 +85,7 @@ export default function DocumentsListPage() {
   const { prompt, confirm } = useConfirmDialog()
   const canDestroy = auth.hasPermission('Disposition.Create')
   const canDelete = auth.hasPermission('Documents.Delete')
-  const [reqFor, setReqFor] = useState<{ id: number; number: string } | null>(null)
+  const [reqFor, setReqFor] = useState<{ id: number; number: string; ends?: string | null } | null>(null)
   const [propsFor, setPropsFor] = useState<{ id: number; title: string } | null>(null)
   const [filePropsFor, setFilePropsFor] = useState<{ id: number; name: string } | null>(null)
 
@@ -268,21 +268,6 @@ export default function DocumentsListPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, loadTrash])
 
-  const purgeDocument = useCallback(async (id: number, title: string) => {
-    if (!(await confirm({
-      message: `حذف «${title}» نهائيًا؟ يُتلَف محتواها تشفيريًا ولا يمكن استرجاعها.`,
-      destructive: true,
-    }))) return
-    try {
-      await documents.purge(id)
-      toast.success('أُتلفت الوثيقة نهائيًا.')
-      await loadTrash()
-    } catch {
-      toast.error('تعذّر الإتلاف النهائي.')
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadTrash])
-
   /** One trash holds two kinds of thing; these send each to its own endpoint. */
   const restoreTrashed = useCallback(async (row: BrowserFile) => {
     if (row.origin !== 'file') { await restoreDocument(row.id, row.name); return }
@@ -295,7 +280,6 @@ export default function DocumentsListPage() {
   }, [restoreDocument, loadTrash, loadFiles])
 
   const purgeTrashed = useCallback(async (row: BrowserFile) => {
-    if (row.origin !== 'file') { await purgeDocument(row.id, row.name); return }
     if (!(await confirm({
       message: `حذف «${row.name}» نهائيًا؟ يُتلَف محتواه تشفيريًا ولا يمكن استرجاعه.`,
       destructive: true,
@@ -306,23 +290,22 @@ export default function DocumentsListPage() {
       await loadTrash()
     } catch { toast.error('تعذّر الإتلاف النهائي.') }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [purgeDocument, loadTrash])
+  }, [loadTrash])
 
   const emptyTrash = useCallback(async () => {
     if (!(await confirm({
-      message: `إفراغ سلة المحذوفات (${trashItems.length + trashPlain.length} عنصرًا)؟ يُتلَف محتواها تشفيريًا ولا يمكن استرجاعه.`,
+      message: `حذف ملفاتك المحذوفة (${trashPlain.length}) نهائيًا؟ يُتلَف محتواها تشفيريًا ولا يمكن استرجاعه. الوثائق تبقى في السلة: لا تُتلَف وثيقة إلا بطلب إتلاف معتمد.`,
       destructive: true,
     }))) return
     try {
       for (const f of trashPlain) await filesApi.purge(f.id)
-      const { destroyed } = canDelete ? await documents.emptyTrash() : { destroyed: 0 }
-      toast.success(`أُتلف ${destroyed + trashPlain.length} عنصرًا نهائيًا.`)
+      toast.success(`أُتلف ${trashPlain.length} ملفًا نهائيًا.`)
       await loadTrash()
     } catch {
       toast.error('تعذّر إفراغ السلة.')
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trashItems.length, trashPlain, canDelete, loadTrash])
+  }, [trashPlain, loadTrash])
 
   const trashFiles = useMemo<BrowserFile[]>(() => trashItems.map<BrowserFile>((t) => ({
     id: t.id,
@@ -689,11 +672,14 @@ export default function DocumentsListPage() {
                 <RotateCcw className="ml-2 h-4 w-4 opacity-60" />
                 استعادة
               </ContextMenuItem>
-              <ContextMenuItem className="text-destructive focus:text-destructive"
-                onSelect={() => purgeTrashed(file)}>
-                <Trash2 className="ml-2 h-4 w-4 opacity-60" />
-                حذف نهائي
-              </ContextMenuItem>
+              {/* A document is never destroyed from the bin: only by an approved destruction request. */}
+              {file.origin === 'file' && (
+                <ContextMenuItem className="text-destructive focus:text-destructive"
+                  onSelect={() => purgeTrashed(file)}>
+                  <Trash2 className="ml-2 h-4 w-4 opacity-60" />
+                  حذف نهائي
+                </ContextMenuItem>
+              )}
             </>
           ) : (
             <>
@@ -756,7 +742,7 @@ export default function DocumentsListPage() {
               )}
               {canDestroy && (
                 <ContextMenuItem className="text-destructive focus:text-destructive"
-                  onSelect={() => setReqFor({ id: file.id, number: file.caption ?? '' })}>
+                  onSelect={() => setReqFor({ id: file.id, number: file.caption ?? '', ends: rows.find((x) => x.id === file.id)?.expiryDate })}>
                   <Trash2 className="ml-2 h-4 w-4 opacity-60" />
                   طلب إتلاف
                 </ContextMenuItem>
@@ -831,9 +817,9 @@ export default function DocumentsListPage() {
                           case 'confidentiality': return <td key={col.key}><span className={`badge ${c.cls}`}>{c.ar}</span></td>
                           case 'status': return <td key={col.key}><span className={`status-pill s-${d.status.toLowerCase()}`}>{DOC_STATUS_LABELS[d.status] ?? d.status}</span></td>
                           case 'location': return <td key={col.key}>{d.boxCode ? d.boxCode : d.physicalLocationName ? `${d.physicalLocationName}${d.boxNumber ? ` · ${d.boxNumber}` : ''}` : '—'}</td>
-                          case 'date': return <td key={col.key} className="mono">{d.expiryDate ?? '—'}</td>
+                          case 'date': return <td key={col.key} className="mono">{d.documentDate ?? '—'}</td>
                           case 'documentNumber': return <td key={col.key} className="mono num">{d.documentNumber}</td>
-                          case 'documentDate': return <td key={col.key} className="mono">{d.documentDate ?? '—'}</td>
+                          case 'expiryDate': return <td key={col.key} className="mono">{d.expiryDate ?? '—'}</td>
                           case 'version': return <td key={col.key} className="mono">{d.version}</td>
                           case 'box': return <td key={col.key} className="mono">{d.boxNumber ?? '—'}</td>
                           case 'file': return <td key={col.key} className="mono">{d.fileNumber ?? '—'}</td>
@@ -910,7 +896,7 @@ export default function DocumentsListPage() {
                       </ContextMenuItem>
                     )}
                     {canDestroy && (
-                      <ContextMenuItem className="text-destructive focus:text-destructive" onSelect={() => setReqFor({ id: d.id, number: d.documentNumber })}>
+                      <ContextMenuItem className="text-destructive focus:text-destructive" onSelect={() => setReqFor({ id: d.id, number: d.documentNumber, ends: d.expiryDate })}>
                         <Trash2 className="ml-2 h-4 w-4 opacity-60" />
                         طلب إتلاف
                       </ContextMenuItem>
@@ -940,7 +926,7 @@ export default function DocumentsListPage() {
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => copyNumber(d.documentNumber)}>نسخ الرقم</button>
                     {canDestroy && (
                       <button type="button" className="btn btn-ghost btn-sm text-destructive"
-                        onClick={() => setReqFor({ id: d.id, number: d.documentNumber })}>طلب إتلاف</button>
+                        onClick={() => setReqFor({ id: d.id, number: d.documentNumber, ends: d.expiryDate })}>طلب إتلاف</button>
                     )}
                   </DetailActions>
                 </ExpandedRow>
@@ -970,7 +956,7 @@ export default function DocumentsListPage() {
       </Card>
 
       {reqFor && (
-        <RequestDispositionModal documentId={reqFor.id} documentNumber={reqFor.number}
+        <RequestDispositionModal documentId={reqFor.id} documentNumber={reqFor.number} expiryDate={reqFor.ends}
           onClose={() => setReqFor(null)} />
       )}
       {propsFor && (

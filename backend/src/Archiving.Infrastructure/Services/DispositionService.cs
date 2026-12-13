@@ -43,59 +43,15 @@ public sealed class DispositionService(
         // Shared with the dashboard tile that counts these — see ScopeFilters.
         => await q.VisibleDispositionsAsync(db, scope, Uid, ct);
 
-    /// <summary>The name the archive department is seeded under (<see cref="DbSeeder"/>). Renaming
-    /// the unit in the org chart breaks nothing else, so the lookup falls back to the department of
-    /// whoever holds the archive custody right.</summary>
-    private const string ArchiveUnitName = "قسم الأرشيف";
+    private Task<long?> ArchiveManagerAsync(CancellationToken ct) => DispositionRoute.ArchiveManagerAsync(db, ct);
 
-    /// <summary>The archive department, or null if the institution has none yet.</summary>
-    private async Task<long?> ArchiveUnitIdAsync(CancellationToken ct)
-    {
-        var byName = await db.OrgUnits.Where(o => o.Name == ArchiveUnitName)
-            .Select(o => (long?)o.Id).FirstOrDefaultAsync(ct);
-        if (byName is not null) return byName;
-        // Fallback: the department of an active holder of Archive.Archive — the custody right.
-        return await db.Users
-            .Where(u => u.IsActive && u.OrgUnitId != null && db.UserRoles.Any(ur => ur.UserId == u.Id
-                && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId
-                    && db.Permissions.Any(p => p.Id == rp.PermissionId && p.Code == "Archive.Archive"))))
-            .Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct);
-    }
+    private Task<long?> FirstApproverAsync(DispositionRequest r, CancellationToken ct) =>
+        DispositionRoute.FirstApproverAsync(db, r.RequestedByUserId, r.DocumentId, ct);
 
-    /// <summary>Whoever occupies a department's manager seat (OrgUnit.ManagerPositionId).</summary>
-    private async Task<long?> ManagerOfUnitAsync(long? orgUnitId, CancellationToken ct)
-    {
-        if (orgUnitId is not { } uid) return null;
-        var seat = await db.OrgUnits.Where(o => o.Id == uid).Select(o => o.ManagerPositionId).FirstOrDefaultAsync(ct);
-        if (seat is not { } pid) return null;
-        return await db.Positions.Where(p => p.Id == pid).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
-    }
-
-    /// <summary>مدير قسم الأرشيف — the seat that ratifies every destruction, whichever department
-    /// asked for it.</summary>
-    private async Task<long?> ArchiveManagerAsync(CancellationToken ct) =>
-        await ManagerOfUnitAsync(await ArchiveUnitIdAsync(ct), ct);
-
-    /// <summary>The manager who owes the first approval: the head of the requester's own department.
-    /// Null when the requester is archive staff (their step is skipped) or their department has no
-    /// manager seat filled.</summary>
-    private async Task<long?> DepartmentApproverAsync(long requesterId, CancellationToken ct)
-    {
-        var dept = await db.Users.Where(u => u.Id == requesterId).Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct);
-        if (dept is null) return null;
-        if (dept == await ArchiveUnitIdAsync(ct)) return null;   // archive staff go straight to their manager
-        if (await ManagerOfUnitAsync(dept, ct) is { } seated) return seated;
-
-        // Most org charts fill departments long before they fill the manager *seat*. Rather than
-        // skip the department step whenever ManagerPositionId is unset, fall back to an active
-        // member of that department who holds Disposition.Approve — a department head by role.
-        return await db.Users
-            .Where(u => u.IsActive && u.OrgUnitId == dept && u.Id != requesterId
-                && db.UserRoles.Any(ur => ur.UserId == u.Id
-                    && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId
-                        && db.Permissions.Any(p => p.Id == rp.PermissionId && p.Code == "Disposition.Approve"))))
-            .Select(u => (long?)u.Id).FirstOrDefaultAsync(ct);
-    }
+    /// <summary>A document is destroyed only after its retention ends. Checked when asked for and again at each approval:
+    /// the date may have been put later in between.</summary>
+    private static string? Blocked(DispositionAction action, Document doc) =>
+        action == DispositionAction.Destroy ? doc.RetentionBlock(Hr.HrCommon.TodayLocal()) : null;
 
     // ── queries ──────────────────────────────────────────────────────────────
 
@@ -145,8 +101,9 @@ public sealed class DispositionService(
     {
         if (string.IsNullOrWhiteSpace(r.Reason)) return Fail("السبب مطلوب");
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == r.DocumentId, ct);
-        if (doc is null) return Fail("الوثيقة غير موجودة");
+        if (doc is null || !await ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, r.DocumentId, ct)) return Fail("الوثيقة غير موجودة");
         if (doc.IsTombstone) return Fail("الوثيقة مُتلَفة مسبقًا");
+        if (Blocked((DispositionAction)r.RequestedAction, doc) is { } kept) return Fail(kept);
         if (await HasActiveHoldAsync(doc, ct)) return Fail("الوثيقة تحت حجز قانوني ولا يمكن التصرّف بها");
         if (await db.DispositionRequests.AnyAsync(x => x.DocumentId == r.DocumentId &&
                 (x.Status == DispositionStatus.PendingVerification || x.Status == DispositionStatus.PendingFinalApproval), ct))
@@ -168,7 +125,7 @@ public sealed class DispositionService(
            manager — so their request starts at the final one. A department with no manager seat
            filled would otherwise leave the request stranded, so it takes the same shortcut and the
            archive manager decides alone. */
-        var deptApprover = await DepartmentApproverAsync(Uid, ct);
+        var deptApprover = await FirstApproverAsync(req, ct);
         req.Status = deptApprover is null
             ? DispositionStatus.PendingFinalApproval
             : DispositionStatus.PendingVerification;
@@ -199,6 +156,9 @@ public sealed class DispositionService(
         // This step belongs to one seat: the head of the department the request came from.
         if (!await IsCurrentApproverAsync(req, ct))
             return Fail("هذه الخطوة من صلاحية مدير القسم الذي قدّم الطلب");
+        var subject = await db.Documents.FirstOrDefaultAsync(d => d.Id == req.DocumentId, ct);
+        if (subject is null) return Fail("الوثيقة غير موجودة");
+        if (!string.Equals(r.Decision, "Reject", StringComparison.OrdinalIgnoreCase) && Blocked(req.RequestedAction, subject) is { } kept) return Fail(kept);
 
         var now = DateTime.UtcNow;
         if (string.Equals(r.Decision, "Reject", StringComparison.OrdinalIgnoreCase))
@@ -270,6 +230,7 @@ public sealed class DispositionService(
 
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == req.DocumentId, ct);
         if (doc is null) return Fail("الوثيقة غير موجودة");
+        if (Blocked(req.RequestedAction, doc) is { } kept) return Fail(kept);
 
         req.FinalApprovedByUserId = Uid; req.FinalApprovedAtUtc = now; req.FinalApprovalNotes = r.Notes.Trim();
         req.Status = DispositionStatus.Approved;
@@ -355,12 +316,19 @@ public sealed class DispositionService(
 
         var ids = cert.DocumentIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(long.Parse).ToList();
-        var numbers = await db.Documents.Where(d => ids.Contains(d.Id)).Select(d => d.DocumentNumber).ToListAsync(ct);
+        var docs = await db.Documents.Where(d => ids.Contains(d.Id)).Select(d => new { d.Id, d.DocumentNumber, d.ExpiryDate }).ToListAsync(ct);
+        var numbers = ids.Select(i => docs.FirstOrDefault(d => d.Id == i)?.DocumentNumber ?? $"#{i}").ToList();
+        // What happened, not what should have: an older certificate may cover a document destroyed too soon (QA 82).
+        var ends = docs.Select(d => d.ExpiryDate).ToList();
+        DateOnly? retentionEnd = ends.Count > 0 && ends.All(d => d != null) ? ends.Max() : null;
+        var issued = DateOnly.FromDateTime(Hr.HrCommon.ToLocal(cert.GeneratedAtUtc));
+        var reason = await db.DispositionRequests.Where(r => r.Id == requestId).Select(r => r.Reason).FirstOrDefaultAsync(ct);
         var verifier = await db.Users.Where(u => u.Id == cert.VerifiedByUserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
         var approver = await db.Users.Where(u => u.Id == cert.FinalApprovedByUserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
 
         return Result<DispositionCertificateDto>.Ok(new DispositionCertificateDto(
-            requestId, cert.CertificateNumber, ids, numbers, cert.DestructionMethod, verifier, approver, cert.GeneratedAtUtc));
+            requestId, cert.CertificateNumber, ids, numbers, cert.DestructionMethod, verifier, approver, cert.GeneratedAtUtc,
+            retentionEnd, retentionEnd is { } end && end <= issued, reason));
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -438,8 +406,9 @@ public sealed class DispositionService(
     private async Task<bool> IsCurrentApproverAsync(DispositionRequest req, CancellationToken ct)
     {
         if (await scope.IsSystemAdminAsync(ct)) return true;
+        // With nobody in the department to give the first approval, the request does not wait for ever: the archive manager may.
         return req.Status == DispositionStatus.PendingVerification
-            ? await DepartmentApproverAsync(req.RequestedByUserId, ct) == Uid
+            ? (await FirstApproverAsync(req, ct) ?? await ArchiveManagerAsync(ct)) == Uid
             : await ArchiveManagerAsync(ct) == Uid;
     }
 

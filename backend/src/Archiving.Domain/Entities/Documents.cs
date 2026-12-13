@@ -76,6 +76,11 @@ public class Document : SoftDeleteEntity
     public long? ParentDocumentId { get; set; }
     public bool IsLatestVersion { get; set; } = true;
 
+    /// <summary>Filed from correspondence, which only its parties and the head of their department read: so the copy is
+    /// for whoever filed it, those it is shared with, the head of the owning unit and the archive, and not for the
+    /// whole unit as an ordinary document is.</summary>
+    public bool IsRestricted { get; set; }
+
     public long? FolderId { get; set; }                        // optional personal folder of the creator
     public long? BoxId { get; set; }                           // exact physical box (normalized location hierarchy)
 
@@ -100,6 +105,15 @@ public class Document : SoftDeleteEntity
     public Document? ParentDocument { get; set; }
     public ICollection<DocumentAttachment> Attachments { get; set; } = new List<DocumentAttachment>();
 
+    /// <summary>In the archive's hands, from the moment it is sent: its files are no longer its owner's to change.</summary>
+    public bool IsWithArchive => Status is DocumentStatus.PendingArchive or DocumentStatus.Archived or DocumentStatus.PendingDisposal or DocumentStatus.Disposed;
+
+    /// <summary>Why it may not be destroyed yet, or null when its retention is over. Nothing is destroyed before that
+    /// (interim, until the Authority rules on exceptions). Without an end date it is kept.</summary>
+    public string? RetentionBlock(DateOnly today) =>
+        ExpiryDate is not { } end ? "لم تُحدَّد نهاية مدة حفظ هذه الوثيقة، فلا تُتلَف. حدّدها من «تعديل» أولاً"
+        : end > today ? $"لا تُتلَف الوثيقة قبل انتهاء مدة حفظها في {end:yyyy-MM-dd}" : null;
+
     /// <summary>Moves the document to <paramref name="newStatus"/> after validating the transition against
     /// <see cref="StateMachine.DocumentLifecycle"/>. Raises <see cref="Events.DocumentStatusChangedEvent"/>.
     /// Throws <see cref="Common.DomainException"/> on an illegal transition. (Permission is enforced by the caller.)</summary>
@@ -121,6 +135,8 @@ public class Document : SoftDeleteEntity
 public class DocumentAttachment : BaseEntity
 {
     public long DocumentId { get; set; }
+    /// <summary>The version of the document it came in with: 1, or the one opened when it was added after archiving.</summary>
+    public int Version { get; set; } = 1;
     public string FileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = string.Empty;   // MIME
     public string FileExtension { get; set; } = string.Empty;  // pdf|docx|xlsx|jpg|png|zip

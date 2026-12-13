@@ -123,6 +123,11 @@ public sealed class HrLeaveController(ILeaveService leave) : ControllerBase
     private IActionResult Form(Result<LeaveFormFile> r) =>
         r.Succeeded ? File(r.Value!.Content, "application/pdf", r.Value.FileName) : BadRequest(new { error = r.Error });
 
+    /// <summary>Whom the caller may name as their substitute.</summary>
+    [HttpGet("substitutes")]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> Substitutes(CancellationToken ct) => this.From(await leave.SubstitutesAsync(ct));
+
     /// <summary>The caller's departures of a month against the monthly limit.</summary>
     [HttpGet("departures/mine")]
     [HasPermission("SelfService.View")]
@@ -237,6 +242,12 @@ public sealed class HrAttendanceController(IAttendanceService attendance) : Cont
     [HasPermission("SelfService.Create")]
     public async Task<IActionResult> Punch([FromBody] LocationPunchRequest request, CancellationToken ct) =>
         this.From(await attendance.PunchAsync(request, ct));
+
+    /// <summary>Location punches that deserve a second look.</summary>
+    [HttpGet("punches/doubtful")]
+    [HasPermission("HrAttendance.View")]
+    public async Task<IActionResult> Doubtful([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
+        this.From(await attendance.DoubtfulAsync(from, to, ct));
 
     [HttpGet("exceptions")]
     [HasPermission("HrAttendance.View")]

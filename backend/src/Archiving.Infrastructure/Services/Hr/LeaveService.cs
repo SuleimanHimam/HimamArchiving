@@ -189,6 +189,17 @@ public sealed class LeaveService(
         (approvalRequestId is { } rid ? await approvals.ProgressAsync(rid, ct) : null)
         ?? new ApprovalProgressDto("NotSubmitted", null, null, null, []);
 
+    public async Task<Result<IReadOnlyList<SubstituteDto>>> SubstitutesAsync(CancellationToken ct = default)
+    {
+        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
+        if (me is null) return Result<IReadOnlyList<SubstituteDto>>.Fail("حسابك غير مرتبط بسجل موظف");
+        var units = await UnitTree.WithUnitsBelowAsync(db, [me.OrgUnitId], ct);
+        if (await db.OrgUnits.Where(u => u.Id == me.OrgUnitId).Select(u => u.ParentId).FirstOrDefaultAsync(ct) is { } above) units.Add(above);
+        return Result<IReadOnlyList<SubstituteDto>>.Ok(await db.Employees.AsNoTracking()
+            .Where(e => units.Contains(e.OrgUnitId) && e.Id != me.Id && e.Status == EmployeeStatus.Active)
+            .OrderBy(e => e.FullName).Take(500).Select(e => new SubstituteDto(e.Id, e.EmployeeNumber, e.FullName)).ToListAsync(ct));
+    }
+
     // ---- balances ----
 
     public async Task<Result<IReadOnlyList<LeaveBalanceDto>>> BalancesAsync(long? employeeId, int year, CancellationToken ct = default)

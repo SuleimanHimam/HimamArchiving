@@ -8,15 +8,14 @@ namespace Archiving.Infrastructure.Services;
 
 /// <summary>Builds a document's unified timeline by merging audit, workflow, correspondence, sharing,
 /// fixity and escalation records into one chronological list.</summary>
-public sealed class DocumentTimelineService(AppDbContext db, ICurrentUser currentUser) : IDocumentTimelineService
+public sealed class DocumentTimelineService(AppDbContext db, ICurrentUser currentUser, IAccessScope scope) : IDocumentTimelineService
 {
     public async Task<Result<IReadOnlyList<TimelineEntryDto>>> GetTimelineAsync(
         long documentId, TimelineFilter? filter, CancellationToken ct = default)
     {
         var doc = await db.Documents.IgnoreQueryFilters().FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null) return Result<IReadOnlyList<TimelineEntryDto>>.Fail("الوثيقة غير موجودة");
-        // Clearance gate (mirrors document access).
-        if ((int)doc.Confidentiality > (int)currentUser.Clearance)
+        if (!await ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, documentId, ct))
             return Result<IReadOnlyList<TimelineEntryDto>>.Fail("لا تملك صلاحية الوصول لهذه الوثيقة");
 
         var entries = new List<(TimelineEntryDto Dto, long? UserId)>();

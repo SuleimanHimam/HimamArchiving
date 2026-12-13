@@ -3,15 +3,21 @@ import { X, Check } from 'lucide-react'
 
 /** Horizontal stepper: Verification → Final Approval → Done. Highlights the current stage,
  * and turns red if the request was rejected. */
-export default function DispositionTimeline({ status }: { status: number }) {
+export default function DispositionTimeline({ status, skippedFirst }: {
+  status: number
+  /** The archive's own requests go straight to its manager: a step nobody took is not drawn as done. */
+  skippedFirst?: boolean
+}) {
   const rejected = status === DISPOSITION_STATUS.Rejected
   // step index reached: 0 verification, 1 final approval, 2 done
-  const reached =
+  const at =
     status === DISPOSITION_STATUS.PendingVerification ? 0
     : status === DISPOSITION_STATUS.PendingFinalApproval ? 1
     : 2
 
-  const steps = ['التحقق', 'الموافقة النهائية', 'الإنجاز']
+  const all = ['موافقة مدير القسم', 'مصادقة مدير الأرشيف', 'الإنجاز']
+  const steps = skippedFirst ? all.slice(1) : all
+  const reached = skippedFirst ? at - 1 : at
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 0, width: '100%' }}>

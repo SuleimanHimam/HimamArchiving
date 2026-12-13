@@ -287,6 +287,8 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         {
             EmployeeId = me.Id, PunchedAt = now, Source = PunchSource.Mobile, SiteId = site.Id,
             Latitude = Math.Round(r.Latitude, 6), Longitude = Math.Round(r.Longitude, 6), AccuracyMeters = accuracy, DistanceMeters = meters,
+            DeviceId = CoreGuards.CleanOrNull(r.DeviceId) is { Length: <= 64 } device ? device : null,
+            DeviceInfo = DeviceName.Of(user.UserAgent), IpAddress = user.IpAddress is { Length: <= 64 } ip ? ip : null,
         };
         db.AttendancePunches.Add(punch);
         await db.SaveChangesAsync(ct);
@@ -294,6 +296,40 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         await audit.WriteAsync("Created", "AttendancePunch", punch.Id, me.FullName,
             newValues: CoreGuards.Json(new { Site = site.Name, DistanceMeters = meters, AccuracyMeters = accuracy }), ct: ct);
         return Result<MyPunchDto>.Ok(new MyPunchDto(now, nameof(PunchSource.Mobile), site.Name, meters));
+    }
+
+    private const int MaxReviewDays = 93;
+
+    public async Task<Result<PunchReviewDto>> DoubtfulAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        if (to < from || to.DayNumber - from.DayNumber >= MaxReviewDays) return Result<PunchReviewDto>.Fail($"الفترة غير صالحة (حتى {MaxReviewDays} يوماً)");
+        var staff = await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).Select(e => new { e.Id, e.EmployeeNumber, e.FullName }).ToDictionaryAsync(e => e.Id, ct);
+        var (start, end) = (HrCommon.ToUtc(from.ToDateTime(TimeOnly.MinValue)), HrCommon.ToUtc(to.AddDays(1).ToDateTime(TimeOnly.MinValue)));
+        // Everybody's, not only the caller's: a phone may be shared with someone of another unit.
+        var all = await db.AttendancePunches.AsNoTracking()
+            .Where(p => p.Source == PunchSource.Mobile && p.Latitude != null && p.Longitude != null && p.PunchedAt >= start && p.PunchedAt < end).ToListAsync(ct);
+        var mine = all.Where(p => staff.ContainsKey(p.EmployeeId)).ToList();
+        if (mine.Count == 0) return Result<PunchReviewDto>.Ok(new PunchReviewDto(0, []));
+
+        var ids = mine.Select(p => p.EmployeeId).Distinct().ToList();
+        var uses = await db.AttendancePunches.AsNoTracking().Where(p => ids.Contains(p.EmployeeId) && p.DeviceId != null && p.PunchedAt < end)
+            .GroupBy(p => new { p.EmployeeId, p.DeviceId }).Select(g => new { g.Key.EmployeeId, g.Key.DeviceId, First = g.Min(p => p.Id) }).ToListAsync(ct);
+        static DateOnly Day(DateTime utc) => DateOnly.FromDateTime(HrCommon.ToLocal(utc));
+        var doubts = PunchReview.Check(
+            all.Select(p => new PunchFact(p.Id, p.EmployeeId, p.PunchedAt, Day(p.PunchedAt), p.Latitude!.Value, p.Longitude!.Value, p.AccuracyMeters, p.DeviceId)).ToList(),
+            uses.ToDictionary(u => (u.EmployeeId, u.DeviceId!), u => u.First),
+            uses.GroupBy(u => u.EmployeeId).ToDictionary(g => g.Key, g => g.MinBy(u => u.First)!.DeviceId!));
+
+        var flagged = mine.Where(p => doubts.ContainsKey(p.Id)).OrderByDescending(p => p.PunchedAt).Take(1000).ToList();
+        var sites = await SiteNamesAsync(flagged, ct);
+        var others = all.Where(p => p.DeviceId != null).ToLookup(p => (p.DeviceId, Day(p.PunchedAt)), p => p.EmployeeId);
+        var names = await HrCommon.NamesAsync(db, all.Select(p => p.EmployeeId), ct);
+        return Result<PunchReviewDto>.Ok(new PunchReviewDto(mine.Count, flagged.Select(p => new DoubtfulPunchDto(
+            p.Id, p.EmployeeId, staff[p.EmployeeId].EmployeeNumber, staff[p.EmployeeId].FullName, p.PunchedAt,
+            p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters, p.AccuracyMeters, p.Latitude!.Value, p.Longitude!.Value, p.DeviceInfo,
+            doubts[p.Id].Order().Select(d => d.ToString()).ToList(),
+            p.DeviceId is null ? [] : others[(p.DeviceId, Day(p.PunchedAt))].Distinct().Where(e => e != p.EmployeeId)
+                .Select(e => names.GetValueOrDefault(e)).OfType<string>().Order().ToList())).ToList()));
     }
 
     /// <summary>

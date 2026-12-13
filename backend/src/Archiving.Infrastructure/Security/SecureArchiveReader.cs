@@ -104,7 +104,8 @@ public sealed class SecureArchiveReader(
         if (document.CreatedBy == currentUser.UserId) return true;
 
         var units = await scope.OrgUnitIdsAsync(ct).ConfigureAwait(false);
-        if (document.OwningOrgUnitId is { } owner && units.Contains(owner)) return true;
+        if (!document.IsRestricted && units.Contains(document.OwningOrgUnitId)) return true;
+        if ((await scope.ManagedOrgUnitIdsAsync(ct).ConfigureAwait(false)).Contains(document.OwningOrgUnitId)) return true;
 
         return await db.DocumentShares
             .AnyAsync(s => s.DocumentId == document.Id && s.SharedWithUserId == currentUser.UserId, ct)

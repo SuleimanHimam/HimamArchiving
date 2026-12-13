@@ -43,6 +43,10 @@ export interface DispositionCertificate {
   verifiedByName: string | null
   finalApprovedByName: string | null
   generatedAtUtc: string
+  retentionEndDate: string | null
+  /** Whether the retention had ended when it was destroyed. */
+  retentionWasOver: boolean
+  reason: string | null
 }
 
 export interface Paged<T> { items: T[]; page: number; pageSize: number; totalCount: number; totalPages: number }

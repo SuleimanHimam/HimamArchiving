@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, MapPin, UserRound } from 'lucide-react'
 import { apiError, hrApi, type MyFileDto } from '../../lib/hr'
 import { hrTime, money, punchTime } from '../../lib/hrTime'
-import { currentFix, FixError, locationBlocked } from '../../lib/geo'
+import { currentFix, FixError, locationBlocked, deviceId } from '../../lib/geo'
 import { day } from '../../lib/hrHooks'
 import { useToast } from '../../components/toast'
 
@@ -86,7 +86,7 @@ export function LocationPunch() {
     setProblem(null)
     try {
       const fix = await currentFix()
-      const done = await hrTime.punch({ latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy })
+      const done = await hrTime.punch({ latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy, deviceId: deviceId() })
       toast.success(t('hrt.punch.done', { time: punchTime(done.at), site: done.siteName, meters: done.distanceMeters }))
       await qc.invalidateQueries({ queryKey: MY_PUNCH })
       await qc.invalidateQueries({ queryKey: ['hr', 'me', 'attendance'] })
@@ -106,6 +106,7 @@ export function LocationPunch() {
           ? t('hrt.punch.noPlace')
           : placed.map((x) => <span key={x.id}><MapPin size={13} aria-hidden /> {t('hrt.punch.within', { site: x.name, meters: x.radiusMeters })} </span>)}
       </span>
+      <span className="muted field--wide" style={{ fontSize: '.8rem' }}>{t('hrt.punch.kept')}</span>
       {blocked && <p className="field--wide" role="alert" style={{ margin: 0, color: 'var(--seal)' }}>{t(`geo.${blocked}`)}</p>}
       {problem && <p className="field--wide" role="alert" style={{ margin: 0, color: 'var(--seal)' }}>{problem}</p>}
       <span className="muted field--wide">

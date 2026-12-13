@@ -294,7 +294,8 @@ export default function DispositionPage() {
             </header>
 
             <div style={{ padding: '1rem', overflow: 'auto', color: 'var(--ink-text, #211d17)' }}>
-              <DispositionTimeline status={sel.status} />
+              <DispositionTimeline status={sel.status}
+                skippedFirst={!sel.verifiedByUserId && sel.status !== DISPOSITION_STATUS.PendingVerification && sel.status !== DISPOSITION_STATUS.Rejected} />
 
               <dl className="detail-list" style={{ marginTop: '1rem' }}>
                 <dt>الوثيقة</dt><dd>{sel.documentTitle ?? '—'}</dd>
@@ -302,7 +303,7 @@ export default function DispositionPage() {
                 <dt>السبب</dt><dd>{sel.reason}</dd>
                 <dt>الموقع الفعلي</dt><dd className="mono">{sel.boxCode ?? '—'}</dd>
                 <dt>انتهاء الحفظ</dt><dd className="mono">{sel.expiryDate ?? '—'}</dd>
-                <dt>مُقدِّم الطلب</dt><dd>{sel.requestedByName ?? '—'}</dd>
+                <dt>مُقدِّم الطلب</dt><dd>{sel.requestedByName ?? 'النظام (انتهت مدة الحفظ)'}</dd>
               </dl>
 
               {/* At step 2, the verifier's notes are read-only context. */}

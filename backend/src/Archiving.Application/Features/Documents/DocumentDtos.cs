@@ -105,7 +105,8 @@ public sealed record DocumentAttachmentDto(
     string Kind = "Original",            // Original | PreservationMaster
     long? SourceAttachmentId = null,
     string? PdfAConformance = null,
-    bool PreservationValidated = false);
+    bool PreservationValidated = false,
+    int Version = 1);
 
 /// <summary>One attached file as the properties panel shows it: what it is, how big, and
 /// who put it there. Separate from <see cref="DocumentAttachmentDto"/> because that one is the
@@ -193,7 +194,12 @@ public sealed record DocumentDetail(
     /// <summary>Why the archive department sent this back, if it did. The submitter has to be able
     /// to read the objection on the document itself, not only in the notification that announced it.</summary>
     string? ArchiveReturnReason = null,
-    DateTime? SentToArchiveAtUtc = null);
+    DateTime? SentToArchiveAtUtc = null,
+    /// <summary>What the caller may do with it now, as the server will decide it: the buttons follow these.</summary>
+    bool CanSendToArchive = false,
+    bool CanEdit = false,
+    bool CanAttach = false,
+    bool CanRemoveAttachments = false);
 
 public sealed record CreateDocumentRequest(
     string Title,

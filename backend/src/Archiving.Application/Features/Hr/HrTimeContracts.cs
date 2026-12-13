@@ -86,6 +86,9 @@ public sealed record LeaveGrantResult(int Granted, int CarriedOver, int Skipped)
 /// alone because the employee works by a roster.</summary>
 public sealed record LeaveRecountResult(int Corrected, decimal DaysReturned, int Skipped);
 
+/// <summary>Someone who may stand in during a leave: enough to pick them by, and nothing of their file.</summary>
+public sealed record SubstituteDto(long Id, string EmployeeNumber, string FullName);
+
 public sealed record LeaveListQuery(long? EmployeeId = null, string? Status = null, int Page = 1, int PageSize = 20);
 
 public interface ILeaveTypeService
@@ -111,6 +114,10 @@ public interface ILeaveService
     Task<Result<ApprovalProgressDto>> ProgressAsync(long id, bool mineOnly, CancellationToken ct = default);
     /// <summary>The paper form. Printing is audited, so this is not a plain read.</summary>
     Task<Result<LeaveFormFile>> PrintAsync(long id, bool mineOnly, CancellationToken ct = default);
+
+    /// <summary>Whom the caller may name as their substitute: those in service in their unit, the units under it, and the
+    /// unit just above. Open to every employee, who may not read the register itself.</summary>
+    Task<Result<IReadOnlyList<SubstituteDto>>> SubstitutesAsync(CancellationToken ct = default);
 
     /// <summary>EmployeeId null = the caller's own balances.</summary>
     Task<Result<IReadOnlyList<LeaveBalanceDto>>> BalancesAsync(long? employeeId, int year, CancellationToken ct = default);
@@ -172,7 +179,15 @@ public sealed record ImportPunchesResult(int Imported, int Duplicates, IReadOnly
 public sealed record ProcessAttendanceRequest(DateOnly From, DateOnly To);
 
 /// <summary>Where the employee's device says it is, and how sure it is (metres).</summary>
-public sealed record LocationPunchRequest(decimal Latitude, decimal Longitude, decimal Accuracy);
+/// <param name="DeviceId">A random id the browser keeps for itself, to tell one device from another.</param>
+public sealed record LocationPunchRequest(decimal Latitude, decimal Longitude, decimal Accuracy, string? DeviceId = null);
+
+/// <summary>A location punch that deserves a second look, and why (<see cref="Archiving.Domain.Hr.PunchDoubt"/> by name).</summary>
+public sealed record DoubtfulPunchDto(long Id, long EmployeeId, string EmployeeNumber, string EmployeeName, DateTime At, string? SiteName,
+    int? DistanceMeters, int? AccuracyMeters, decimal Latitude, decimal Longitude, string? DeviceInfo, IReadOnlyList<string> Doubts,
+    /// <summary>Who else punched from the same device that day.</summary>
+    IReadOnlyList<string> SharedWith);
+public sealed record PunchReviewDto(int Checked, IReadOnlyList<DoubtfulPunchDto> Punches);
 /// <summary>A site the employee may punch at today; without a location set it takes no location punch.</summary>
 public sealed record PunchSiteDto(long Id, string Name, bool HasLocation, int RadiusMeters);
 public sealed record MyPunchDto(DateTime At, string Source, string? SiteName, int? DistanceMeters);
@@ -209,4 +224,6 @@ public interface IAttendanceService
     Task<Result<MyPunchStatusDto>> MyPunchStatusAsync(CancellationToken ct = default);
     /// <summary>Records the caller's punch when their device is near enough one of today's sites.</summary>
     Task<Result<MyPunchDto>> PunchAsync(LocationPunchRequest request, CancellationToken ct = default);
+    /// <summary>Location punches of the caller's employees that deserve a second look, newest first.</summary>
+    Task<Result<PunchReviewDto>> DoubtfulAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
 }

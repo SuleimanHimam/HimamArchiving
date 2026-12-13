@@ -17,7 +17,8 @@ public sealed class PreservationPackageService(
     AppDbContext db,
     IFileStorage storage,
     ICurrentUser currentUser,
-    IAuditWriter audit) : IPreservationPackageService
+    IAuditWriter audit,
+    IAccessScope scope) : IPreservationPackageService
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -100,7 +101,7 @@ public sealed class PreservationPackageService(
     {
         var doc = await db.Documents.Include(d => d.Attachments).FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null) return Result<(Document, List<DocumentAttachment>, List<RepresentationInfo>)>.Fail("الوثيقة غير موجودة");
-        if ((int)doc.Confidentiality > (int)currentUser.Clearance)
+        if (!await ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, documentId, ct))
             return Result<(Document, List<DocumentAttachment>, List<RepresentationInfo>)>.Fail("لا تملك صلاحية الوصول لهذه الوثيقة");
 
         var atts = doc.Attachments.OrderBy(a => a.Id).ToList();

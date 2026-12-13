@@ -728,7 +728,17 @@
       "Replied": "رد",
       "SentToArchive": "إرسال للأرشيف",
       "PasswordReset": "إعادة تعيين كلمة المرور",
-      "RolesUpdated": "تحديث الأدوار"
+      "RolesUpdated": "تحديث الأدوار",
+      "ArchiveReturned": "إرجاع من الأرشيف",
+      "Destroyed": "إتلاف",
+      "Renewed": "تجديد الحفظ",
+      "DispositionRequested": "طلب تصرّف",
+      "DispositionVerified": "موافقة على طلب تصرّف",
+      "DispositionRejected": "رفض طلب تصرّف",
+      "AttachmentAdded": "إضافة مرفق",
+      "ScannedAttachmentAdded": "إضافة مسح ضوئي",
+      "AttachmentRemoved": "حذف مرفق",
+      "DispositionAutoCreated": "انتهاء مدة الحفظ"
     },
     "entity": {
       "Documents": "الوثائق",
@@ -753,9 +763,15 @@
       "docNumber": "رقم الوثيقة",
       "docId": "المعرّف",
       "loadError": "تعذّر تحميل الشهادة",
-      "verifier": "المحقِّق (مسؤول السجلات)",
-      "approver": "المعتمِد النهائي (الشؤون القانونية)",
-      "attestation": "تشهد هذه الوثيقة بأن السجلات المذكورة أعلاه قد أُتلِفت إتلافًا نهائيًا بعد اكتمال مدة حفظها النظامية، وفق دورة موافقة من خطوتين (تحقّق ثم موافقة نهائية)."
+      "verifier": "مدير القسم",
+      "approver": "مدير قسم الأرشيف",
+      "attestation": "تشهد هذه الوثيقة بأن السجلات المذكورة أعلاه قد أُتلِفت إتلافًا نهائيًا.",
+      "reason": "سبب الإتلاف",
+      "afterRetention": "تم ذلك بعد انتهاء مدة حفظها في {{date}}،",
+      "beforeRetention": "تم ذلك قبل انتهاء مدة حفظها المقررة في {{date}}،",
+      "noRetention": "لا توجد نهاية مسجّلة لمدة حفظها،",
+      "twoSteps": "بموافقة مدير القسم ثم مصادقة مدير قسم الأرشيف.",
+      "oneStep": "بمصادقة مدير قسم الأرشيف."
     }
   },
   "dash": {
@@ -827,7 +843,20 @@
       "Print": "طُبع",
       "Download": "نُزِّل",
       "DownloadAttachment": "نُزِّل مرفق",
-      "Act": "أُجري إجراء على"
+      "Act": "أُجري إجراء على",
+      "SentToArchive": "أُرسل للأرشيف",
+      "Archived": "أُرشف",
+      "ArchiveReturned": "أُعيد من الأرشيف",
+      "AttachmentAdded": "أُضيف مرفق إلى",
+      "ScannedAttachmentAdded": "أُضيف مسح ضوئي إلى",
+      "AttachmentRemoved": "حُذف مرفق من",
+      "Restored": "استُرجع",
+      "DispositionRequested": "طُلب التصرّف بـ",
+      "DispositionAutoCreated": "انتهت مدة حفظ",
+      "DispositionVerified": "وُوفق على طلب تصرّف",
+      "DispositionRejected": "رُفض طلب تصرّف",
+      "Destroyed": "أُتلف",
+      "Renewed": "جُدّد حفظ"
     },
     "entity": {
       "Document": "وثيقة",
@@ -1987,7 +2016,8 @@
       "today": "بصماتك اليوم: {{list}}",
       "all": "كل البصمات ({{n}})",
       "at": "{{site}}، على بعد {{meters}} م",
-      "mark": "بصمات: {{n}}"
+      "mark": "بصمات: {{n}}",
+      "kept": "يُحفظ مع البصمة موقعك ودقته ونوع جهازك."
     },
     "depart": {
       "title": "مغادرات شهر {{month}}",
@@ -1995,6 +2025,24 @@
       "remaining": "المتبقي",
       "withThis": "مغادرات الشهر مع هذا الطلب: {{total}} من {{limit}} ساعات",
       "over": "تجاوز الحد الشهري بـ {{hours}} ساعة"
+    },
+    "doubt": {
+      "tab": "بصمات للمراجعة",
+      "hint": "بصمات من الموقع تستحق المراجعة. العلامة ليست إثباتاً لمخالفة، والمعايير مؤقتة إلى أن تعتمد الهيئة غيرها.",
+      "count": "{{found}} للمراجعة من أصل {{checked}} بصمة",
+      "none": "لا توجد بصمات للمراجعة في هذه الفترة",
+      "why": "السبب",
+      "accuracy": "الدقة",
+      "device": "الجهاز",
+      "point": "الإحداثيات",
+      "meters": "{{n}} م",
+      "reason": {
+        "SharedDevice": "الجهاز نفسه بصم لموظف آخر في اليوم نفسه",
+        "SamePoint": "الإحداثيات نفسها تماماً في ثلاثة أيام أو أكثر",
+        "TooExact": "دقة أعلى مما تصل إليه الجوالات",
+        "TooFast": "انتقال أسرع من الممكن عن البصمة السابقة",
+        "NewDevice": "أول بصمة من جهاز جديد"
+      }
     }
   },
   "sup": {
@@ -2671,7 +2719,8 @@
     "archiveOfficer": "موظف أرشيف",
     "employee": "موظف",
     "supplyManager": "مدير اللوازم",
-    "warehouseKeeper": "أمين مستودع"
+    "warehouseKeeper": "أمين مستودع",
+    "archiveManager": "مدير الأرشيف"
   },
   "datePicker": {
     "placeholder": "يوم/شهر/سنة",

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { hrTime, RESOLUTIONS, type AttendanceExceptionDto, type ImportResult } from '../../lib/hrTime'
+import { hrTime, punchTime, RESOLUTIONS, type AttendanceExceptionDto, type ImportResult } from '../../lib/hrTime'
 import { day, useSites } from '../../lib/hrHooks'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
@@ -28,11 +28,13 @@ export default function AttendancePage() {
           <TabsTrigger value="day">{t('hrt.att.daily')}</TabsTrigger>
           <TabsTrigger value="pending">{t('hrt.att.pending')}</TabsTrigger>
           <TabsTrigger value="resolved">{t('hrt.att.resolved')}</TabsTrigger>
+          <TabsTrigger value="doubtful">{t('hrt.doubt.tab')}</TabsTrigger>
           {canEdit && <TabsTrigger value="import">{t('hrt.att.importTab')}</TabsTrigger>}
         </TabsList>
         <TabsContent value="day"><Daily /></TabsContent>
         <TabsContent value="pending"><Exceptions status="Pending" canEdit={canEdit} /></TabsContent>
         <TabsContent value="resolved"><Exceptions status="Resolved" canEdit={false} /></TabsContent>
+        <TabsContent value="doubtful"><Doubtful /></TabsContent>
         {canEdit && <TabsContent value="import"><ImportAndClose /></TabsContent>}
       </Tabs>
     </div>
@@ -67,6 +69,46 @@ function Daily() {
                 <td dir="ltr">{d.firstIn ?? '—'}</td><td dir="ltr">{d.lastOut ?? '—'}</td>
                 <td>{d.sources.map((s) => t(`hrt.source.${s}`)).join('، ') || '—'}</td>
                 <td>{t(`hrt.dayState.${d.state}`)}{d.exceptions.map((x) => ` · ${t(`hrt.exKind.${x.kind}`)}`).join('')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+}
+
+/** Location punches that deserve a second look: a lead for HR to follow, not a verdict. */
+function Doubtful() {
+  const { t } = useTranslation()
+  const [from, setFrom] = useState(`${todayHebron().slice(0, 8)}01`)
+  const [to, setTo] = useState(todayHebron())
+  const q = useQuery({ queryKey: ['hr', 'doubtful', from, to], queryFn: () => hrTime.doubtfulPunches(from, to), retry: false })
+  return (
+    <section className="doc-card">
+      <p className="muted" style={{ marginTop: 0 }}>{t('hrt.doubt.hint')}</p>
+      <div className="form-grid">
+        <LabeledInput label={t('hrt.leave.from')} type="date" dir="ltr" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <LabeledInput label={t('hrt.leave.to')} type="date" dir="ltr" value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      {q.data && <p>{t('hrt.doubt.count', { found: q.data.punches.length, checked: q.data.checked })}</p>}
+      <div className="table-scroll">
+        <table className="reg-table">
+          <thead><tr><th>{t('hrt.common.employee')}</th><th>{t('hrt.common.at')}</th><th>{t('hrt.common.site')}</th><th>{t('hrt.doubt.why')}</th>
+            <th>{t('hrt.doubt.accuracy')}</th><th>{t('hrt.doubt.device')}</th><th>{t('hrt.doubt.point')}</th></tr></thead>
+          <tbody>
+            {q.isLoading && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+            {q.isError && <tr><td colSpan={7} className="reg-empty">{apiError(q.error, t('hr.common.loadFailed'))}</td></tr>}
+            {q.data?.punches.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('hrt.doubt.none')}</td></tr>}
+            {q.data?.punches.map((p) => (
+              <tr key={p.id} className="reg-row">
+                <td>{p.employeeNumber} · {p.employeeName}</td>
+                <td dir="ltr">{day(p.at)} {punchTime(p.at)}</td>
+                <td>{p.siteName ?? '—'}{p.distanceMeters != null && <div className="muted">{t('hrt.doubt.meters', { n: p.distanceMeters })}</div>}</td>
+                <td>{p.doubts.map((x) => <div key={x}>{t(`hrt.doubt.reason.${x}`)}{x === 'SharedDevice' && p.sharedWith.length > 0 && `: ${p.sharedWith.join('، ')}`}</div>)}</td>
+                <td>{p.accuracyMeters == null ? '—' : t('hrt.doubt.meters', { n: p.accuracyMeters })}</td>
+                <td>{p.deviceInfo ?? '—'}</td>
+                <td dir="ltr" className="mono">{p.latitude}, {p.longitude}</td>
               </tr>
             ))}
           </tbody>
