@@ -277,7 +277,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
             {unitSelect(t('hr.employees.unit'))}
             {positionSelect}
             <LabeledInput label={t('hr.employees.jobTitle')} required value={p.jobTitle ?? ''} onChange={(e) => setP({ jobTitle: e.target.value })} />
-            {siteSelect(t('hr.employees.site'))}
+            {siteSelect(t('hr.employees.site'), true)}
             {lookupSelect(t('hr.file.grade'), grades, p.gradeId, (v) => setP({ gradeId: v }), false)}
             {lookupSelect(t('hr.file.appointmentType'), appointments, p.appointmentTypeId, (v) => setP({ appointmentTypeId: v }), false)}
           </>

@@ -14,7 +14,7 @@ import CustodyTable from '../supply/CustodyTable'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ActionStatusPill, EmployeeStatusPill, PageHead } from './hrShared'
-import { day, lookupName, useAccounts, useLookups } from '../../lib/hrHooks'
+import { day, lookupName, useAccounts, useLookups, useSites } from '../../lib/hrHooks'
 import { hrTime } from '../../lib/hrTime'
 import { BalanceTable, LeaveTable, MonthDepartures } from './LeavePage'
 import { organization } from '../../lib/organization'
@@ -301,7 +301,8 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
           </Field>
         )}
         <Field label={t('hr.employees.site')}>
-          {e.secondedSiteName ? t('hr.file.seconded', { site: e.secondedSiteName, until: e.secondedUntil, home: e.siteName ?? '—' }) : e.siteName ?? '—'}
+          {e.secondedSiteName && <div>{t('hr.file.seconded', { site: e.secondedSiteName, until: e.secondedUntil, home: e.siteName ?? '—' })}</div>}
+          {e.siteId == null ? <MissingSite file={file} /> : !e.secondedSiteName && e.siteName}
         </Field>
         <Field label={t('hrt.org.directManager')}>{manager ? manager.fullName : t('hrt.org.noManagerFound')}</Field>
         <Field label={t('hr.account.label')}><AccountLink file={file} /></Field>
@@ -309,6 +310,40 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
         <Field label={t('hr.file.appointmentType')}>{lookupName(appointments, file.profile.appointmentTypeId) ?? '—'}</Field>
       </div>
     </section>
+  )
+}
+
+/** The work site of somebody registered without one: filled in here once, changed afterwards by a transfer. */
+function MissingSite({ file }: { file: EmployeeFileDto }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const refresh = useRefresh(file.employee.id)
+  const sites = useSites()
+  const [siteId, setSiteId] = useState<number | ''>('')
+  const [busy, setBusy] = useState(false)
+  if (!auth.hasPermission('Employees.Edit')) return <span className="muted">{t('hr.file.siteMissing')}</span>
+
+  async function save() {
+    setBusy(true)
+    try {
+      await hrApi.setSite(file.employee.id, Number(siteId), file.employee.rowVersion)
+      toast.success(t('hr.common.saved'))
+      await refresh()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <>
+      <span className="row-actions">
+        <select aria-label={t('hr.employees.site')} value={siteId} onChange={(ev) => setSiteId(ev.target.value ? Number(ev.target.value) : '')}>
+          <option value="">{t('hr.file.sitePick')}</option>
+          {sites.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || siteId === ''} onClick={save}>{t('hr.common.save')}</button>
+      </span>
+      <div className="muted">{t('hr.file.siteOnceHint')}</div>
+    </>
   )
 }
 

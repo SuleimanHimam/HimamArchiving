@@ -20,7 +20,7 @@ public class CoreEmployeeSiteTests
 {
     private const long UnitA = 10, UnitB = 20;
     private const long UserOne = 100, UserTwo = 200;
-    private const long SeatA = 1000, SeatB = 2000;
+    private const long SeatA = 1000, SeatB = 2000, Hq = 900;
 
     private sealed class FakeScope(bool admin, params long[] units) : IAccessScope
     {
@@ -43,6 +43,7 @@ public class CoreEmployeeSiteTests
         db.Institutions.Add(new Institution { Id = 1, Name = "مؤسسة الاختبار" });
         db.OrgUnits.Add(new OrgUnit { Id = UnitA, InstitutionId = 1, Name = "دائرة أ" });
         db.OrgUnits.Add(new OrgUnit { Id = UnitB, InstitutionId = 1, Name = "دائرة ب" });
+        db.Sites.Add(new Site { Id = Hq, Code = "HQ", Name = "المقر التجريبي" });
         db.Users.Add(new User { Id = UserOne, FullName = "مستخدم تجريبي ١", Email = "one@test.invalid" });
         db.Users.Add(new User { Id = UserTwo, FullName = "مستخدم تجريبي ٢", Email = "two@test.invalid" });
         db.Positions.Add(new Position { Id = SeatA, Title = "مقعد تجريبي أ", OrgUnitId = UnitA });
@@ -58,7 +59,7 @@ public class CoreEmployeeSiteTests
 
     private static SaveEmployeeRequest Request(string number = "T-0001", long unit = UnitA, long? user = null,
         long? site = null, string category = "Civil", string? rowVersion = null, long? seat = null) =>
-        new(number, "موظف تجريبي", null, category, unit, seat, "محاسب", site, new DateOnly(2020, 1, 15), user, rowVersion);
+        new(number, "موظف تجريبي", null, category, unit, seat, "محاسب", site ?? Hq, new DateOnly(2020, 1, 15), user, rowVersion);
 
     // ---- Employees ----
 
@@ -112,6 +113,40 @@ public class CoreEmployeeSiteTests
         Assert.False((await svc.CreateAsync(Request(unit: 999))).Succeeded);
         Assert.False((await svc.CreateAsync(Request(site: 999))).Succeeded);
         Assert.False((await svc.CreateAsync(Request(user: 999))).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_new_employee_needs_a_place_of_work_and_a_recorded_one_is_not_cleared()
+    {
+        using var db = NewDb();
+        var svc = Employees(db);
+        Assert.Equal("مكان العمل مطلوب", (await svc.CreateAsync(Request() with { SiteId = null })).Error);
+
+        var created = (await svc.CreateAsync(Request())).Value!;
+        Assert.Equal("مكان العمل مطلوب", (await svc.UpdateAsync(created.Id, Request(rowVersion: created.RowVersion) with { SiteId = null })).Error);
+    }
+
+    [Fact]
+    public async Task A_missing_place_of_work_is_filled_in_once()
+    {
+        using var db = NewDb();
+        db.Sites.Add(new Site { Id = 901, Code = "OFF", Name = "موقع موقوف", IsActive = false });
+        db.Sites.Add(new Site { Id = 902, Code = "X", Name = "معبر تجريبي" });
+        var e = new Employee { EmployeeNumber = "T-0009", FullName = "موظف قديم", OrgUnitId = UnitA, JobTitle = "محاسب" };
+        db.Employees.Add(e);
+        await db.SaveChangesAsync();
+        var version = Convert.ToBase64String(e.RowVersion);
+
+        Assert.False((await Employees(db, admin: false, UnitB).SetSiteAsync(e.Id, new SetEmployeeSiteRequest(Hq, version))).Succeeded);
+        Assert.Contains("غير نشط", (await Employees(db).SetSiteAsync(e.Id, new SetEmployeeSiteRequest(901, version))).Error);
+
+        var set = await Employees(db).SetSiteAsync(e.Id, new SetEmployeeSiteRequest(Hq, version));
+        Assert.True(set.Succeeded, set.Error);
+        Assert.Equal("المقر التجريبي", set.Value!.SiteName);
+
+        var again = await Employees(db).SetSiteAsync(e.Id, new SetEmployeeSiteRequest(902, set.Value.RowVersion));
+        Assert.Contains("حركة نقل", again.Error);
+        Assert.Equal(Hq, (await db.Employees.AsNoTracking().SingleAsync()).SiteId);
     }
 
     [Fact]

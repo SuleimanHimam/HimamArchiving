@@ -1484,7 +1484,10 @@
       "actingSeat": "{{seat}} · {{unit}}",
       "actingSeatUntil": "{{seat}} · {{unit}} (حتى {{until}})",
       "former": "{{name}} (سابقاً)",
-      "gender": "الجنس"
+      "gender": "الجنس",
+      "siteMissing": "لم يُسجَّل مكان عمل",
+      "sitePick": "اختر مكان العمل",
+      "siteOnceHint": "يُسجَّل هنا مرة واحدة، وبعدها يتغيّر بحركة نقل معتمدة."
     },
     "actionStatus": {
       "Draft": "مسودة",
