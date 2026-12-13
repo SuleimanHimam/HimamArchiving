@@ -33,9 +33,17 @@ public class PersonnelActionType : CoreEntity
 }
 
 /// <summary>The personnel file around a <see cref="Employee"/>; the core row is never copied.</summary>
+public enum Gender
+{
+    Male = 1,
+    Female = 2,
+}
+
 public class EmployeeProfile : CoreEntity
 {
     public long EmployeeId { get; set; }
+    /// <summary>Null until it is entered or imported.</summary>
+    public Gender? Gender { get; set; }
     public DateOnly? BirthDate { get; set; }
     public long? MaritalStatusId { get; set; }      // lookup marital_status
     public string? Address { get; set; }

@@ -37,6 +37,7 @@ public class PayElement : CoreEntity
     public bool AppliesToMilitary { get; set; } = true;
     public bool AppliesToCivil { get; set; } = true;
     public bool AppliesToContract { get; set; } = true;
+    public bool AppliesToDailyWage { get; set; }
     public int SortOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
@@ -45,6 +46,7 @@ public class PayElement : CoreEntity
         EmployeeCategory.Military => AppliesToMilitary,
         EmployeeCategory.Civil => AppliesToCivil,
         EmployeeCategory.Contract => AppliesToContract,
+        EmployeeCategory.DailyWage => AppliesToDailyWage,
         _ => false,
     };
 }

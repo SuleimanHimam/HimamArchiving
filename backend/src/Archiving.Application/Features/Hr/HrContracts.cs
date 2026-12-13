@@ -23,7 +23,7 @@ public interface IActionTypeService
 // ---- Employee file ----
 
 public sealed record ProfileDto(DateOnly? BirthDate, long? MaritalStatusId, string? Address,
-    long? AppointmentTypeId, long? GradeId, string? NationalIdMasked, string? MobileMasked, string? RowVersion);
+    long? AppointmentTypeId, long? GradeId, string? NationalIdMasked, string? MobileMasked, string? RowVersion, string? Gender = null);
 
 /// <summary>
 /// NationalId / Mobile: null keeps the stored value, an empty string clears it.
@@ -31,7 +31,7 @@ public sealed record ProfileDto(DateOnly? BirthDate, long? MaritalStatusId, stri
 /// through a Confirm or Promote action.
 /// </summary>
 public sealed record SaveProfileRequest(DateOnly? BirthDate, long? MaritalStatusId, string? Address,
-    long? AppointmentTypeId, long? GradeId, string? NationalId, string? Mobile, string? RowVersion = null);
+    long? AppointmentTypeId, long? GradeId, string? NationalId, string? Mobile, string? RowVersion = null, string? Gender = null);
 
 public sealed record FamilyMemberDto(long Id, string FullName, long RelationshipId, DateOnly? BirthDate, string? Notes, string RowVersion);
 public sealed record SaveFamilyMemberRequest(string FullName, long RelationshipId, DateOnly? BirthDate, string? Notes, string? RowVersion = null);

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Pencil } from 'lucide-react'
 import { auth } from '../../lib/auth'
-import { apiError } from '../../lib/hr'
+import { apiError, EMPLOYEE_CATEGORIES } from '../../lib/hr'
 import { hrTime, money, PAY_METHODS, PAY_SOURCES, type PayElementDto, type SavePayElement } from '../../lib/hrTime'
 import { useLookups, day } from '../../lib/hrHooks'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
@@ -57,7 +57,7 @@ function Elements({ canEdit }: { canEdit: boolean }) {
   const elements = useElements()
   const empty: SavePayElement = {
     code: '', name: '', kind: 'Earning', method: 'Fixed', source: 'Manual', isTaxable: true, isPreTax: false,
-    appliesToMilitary: true, appliesToCivil: true, appliesToContract: true, sortOrder: 0, isActive: true,
+    appliesToMilitary: true, appliesToCivil: true, appliesToContract: true, appliesToDailyWage: false, sortOrder: 0, isActive: true,
   }
   const [editing, setEditing] = useState<PayElementDto | null>(null)
   const [f, setF] = useState<SavePayElement>(empty)
@@ -127,7 +127,7 @@ function CategorySelect({ value, onChange }: { value: string; onChange: (v: stri
   return (
     <LabeledSelect label={t('hrt.common.category')} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">{t('hrt.paySet.allCategories')}</option>
-      {(['Military', 'Civil', 'Contract'] as const).map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
+      {EMPLOYEE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
     </LabeledSelect>
   )
 }

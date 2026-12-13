@@ -9,6 +9,7 @@ import { connection } from '../../lib/connection'
 import {
   apiError, hrApi, type ActionEffect, type ActionPayload, type ActionTypeDto, type EmployeeCategory,
   type PersonnelActionDto, type SavePersonnelAction,
+  EMPLOYEE_CATEGORIES,
 } from '../../lib/hr'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField } from '../../components/ui/expandable-row'
@@ -271,7 +272,7 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
             <LabeledInput label={t('hr.employees.nameEn')} dir="ltr" value={p.fullNameEn ?? ''} onChange={(e) => setP({ fullNameEn: e.target.value || null })} />
             <LabeledSelect label={t('hr.employees.category')} required value={p.category ?? ''} onChange={(e) => setP({ category: (e.target.value || null) as EmployeeCategory | null })}>
               <option value="" />
-              {(['Military', 'Civil', 'Contract'] as const).map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
+              {EMPLOYEE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
             </LabeledSelect>
             {unitSelect(t('hr.employees.unit'))}
             {positionSelect}

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
-import { apiError, type EmployeeCategory } from '../../lib/hr'
+import { apiError, EMPLOYEE_CATEGORIES, type EmployeeCategory } from '../../lib/hr'
 import {
   hrTime, money, PAYROLL_STAGES, type DisbursementRule, type DisbursementSimulation, type PayrollPeriodDto, type PayslipDto,
 } from '../../lib/hrTime'
@@ -17,7 +17,7 @@ import { thisMonth } from '../../lib/hrtUtils'
 import { day } from '../../lib/hrHooks'
 import './hrTime.css'
 
-const CATEGORIES: EmployeeCategory[] = ['Military', 'Civil', 'Contract']
+const CATEGORIES = EMPLOYEE_CATEGORIES
 const RULE_LABEL = { percentOfSalary: 'hrt.pay.pctSalary', minimumAmount: 'hrt.pay.minimum', percentOfAccumulated: 'hrt.pay.pctAccumulated' } as const
 
 /** شهر الرواتب (slides 16–18, image 29): eight stages, totals, differences, inputs, disbursement decision, payslips. */

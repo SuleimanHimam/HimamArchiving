@@ -11,7 +11,7 @@ public sealed class AuditVerificationService(AppDbContext db) : IAuditVerificati
     public async Task<AuditChainReport> VerifyChainAsync(CancellationToken ct = default)
     {
         // Loaded in full so the chain can be walked end-to-end; batch if the log grows very large.
-        var entries = await db.AuditLogs.OrderBy(a => a.Id).ToListAsync(ct);
+        var entries = await db.AuditLogs.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct);
         var r = AuditChainVerifier.Verify(entries);
         return new AuditChainReport(r.Intact, r.Total, r.Verified, r.FirstBrokenId, r.Detail);
     }

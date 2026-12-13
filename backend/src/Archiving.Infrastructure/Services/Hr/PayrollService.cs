@@ -386,7 +386,7 @@ public sealed class PayrollService(AppDbContext db, IAccessScope scope, ICurrent
             MoveTo(p, PayrollStage.Disbursed, false, r.AvailableLiquidity is { } liq ? $"السيولة {liq:N2}" : null);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("Disbursed", "PayrollPeriod", p.Id, $"{p.Year}-{p.Month:00}",
-                newValues: CoreGuards.Json(sim.Categories), ct: ct);
+                newValues: CoreGuards.Json(sim.Categories.Select(c => new { c.Category, c.Employees })), ct: ct);
             return await GetAsync(p.Id, ct);
         }, x => x.Succeeded, ct);
     }

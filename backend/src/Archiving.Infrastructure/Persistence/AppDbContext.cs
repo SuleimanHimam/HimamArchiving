@@ -1,4 +1,4 @@
-﻿using Archiving.Domain.Common;
+using Archiving.Domain.Common;
 using Archiving.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +17,10 @@ public class AppDbContext : DbContext
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
 
     // Identity & access
+    /// <summary>Audit entries of the open transaction, linked to the chain just before it commits (see DbTransactions).</summary>
+    internal List<AuditLog> PendingAudit { get; } = [];
+    internal bool HoldsAuditUntilCommit { get; set; }
+
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Permission> Permissions => Set<Permission>();

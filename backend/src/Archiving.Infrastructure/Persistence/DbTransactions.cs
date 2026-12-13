@@ -10,7 +10,8 @@ namespace Archiving.Infrastructure.Persistence;
 /// inside the execution strategy, so the body runs as the strategy's delegate. On a retry the change
 /// tracker is cleared first, so the body starts from the database again rather than from half-applied
 /// entities. Non-relational providers (the in-memory test store) have no transactions: the body runs as is.
-/// A call made while a transaction is already open joins it.
+/// A call made while a transaction is already open joins it. Audit entries written inside are added to the chain
+/// just before the commit, and dropped with the work when it is undone.
 /// </summary>
 internal static class DbTransactions
 {
@@ -39,11 +40,17 @@ internal static class DbTransactions
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             if (attempt++ > 0) db.ChangeTracker.Clear();
+            db.PendingAudit.Clear();
+            db.HoldsAuditUntilCommit = true;
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             try
             {
                 var result = await body();
-                if (commit(result)) await tx.CommitAsync(ct);
+                if (commit(result))
+                {
+                    if (db.PendingAudit.Count > 0) await Services.AuditWriter.AppendAsync(db, db.PendingAudit, ct);
+                    await tx.CommitAsync(ct);
+                }
                 else
                 {
                     await tx.RollbackAsync(ct);
@@ -55,6 +62,11 @@ internal static class DbTransactions
             {
                 db.ChangeTracker.Clear();
                 throw;
+            }
+            finally
+            {
+                db.HoldsAuditUntilCommit = false;
+                db.PendingAudit.Clear();
             }
         });
     }

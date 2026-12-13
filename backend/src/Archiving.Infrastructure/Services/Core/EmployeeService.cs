@@ -221,11 +221,17 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
     internal static async Task<IQueryable<Employee>> ScopedQueryAsync(AppDbContext db, IAccessScope scope, CancellationToken ct)
     {
         var query = db.Employees.AsNoTracking();
-        if (await scope.IsSystemAdminAsync(ct)) return query;
+        return await ReachedUnitsAsync(db, scope, ct) is { } units ? query.Where(e => units.Contains(e.OrgUnitId)) : query;
+    }
+
+    /// <summary>The units whose employees the caller reaches; null = all of them.</summary>
+    internal static async Task<IReadOnlyList<long>?> ReachedUnitsAsync(AppDbContext db, IAccessScope scope, CancellationToken ct)
+    {
+        if (await scope.IsSystemAdminAsync(ct)) return null;
 
         var units = (await scope.OrgUnitIdsAsync(ct)).Concat(await scope.ManagedOrgUnitIdsAsync(ct)).Distinct().ToList();
         if (units.Count > 0 && await scope.HasPermissionAsync("HrLeave.Create", ct)) units = await UnitTree.WithUnitsBelowAsync(db, units, ct);
-        return query.Where(e => units.Contains(e.OrgUnitId));
+        return units;
     }
 
     private Task<IReadOnlyList<EmployeeDto>> ToDtosAsync(IReadOnlyList<Employee> rows, CancellationToken ct) => DtosAsync(db, rows, ct);

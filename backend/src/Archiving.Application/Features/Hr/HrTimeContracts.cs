@@ -36,12 +36,12 @@ public interface IHrCalendarService
 public sealed record LeaveTypeDto(long Id, string Code, string Name, string Kind, string Unit, bool DeductsBalance,
     bool CountWorkingDaysOnly, bool RequiresSubstitute, decimal AnnualEntitlement, decimal? MaxCarryOver,
     bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, long? WorkflowDefinitionId,
-    string? WorkflowDefinitionName, bool IsActive, string RowVersion, decimal? MonthlyLimitHours = null);
+    string? WorkflowDefinitionName, bool IsActive, string RowVersion, decimal? MonthlyLimitHours = null, bool AppliesToDailyWage = false);
 
 public sealed record SaveLeaveTypeRequest(string Code, string Name, string Kind, string Unit, bool DeductsBalance,
     bool CountWorkingDaysOnly, bool RequiresSubstitute, decimal AnnualEntitlement, decimal? MaxCarryOver,
     bool AppliesToMilitary, bool AppliesToCivil, bool AppliesToContract, long? WorkflowDefinitionId,
-    bool IsActive = true, string? RowVersion = null, decimal? MonthlyLimitHours = null);
+    bool IsActive = true, string? RowVersion = null, decimal? MonthlyLimitHours = null, bool AppliesToDailyWage = false);
 
 public sealed record LeaveRequestDto(long Id, string? Number, long EmployeeId, string? EmployeeName, long LeaveTypeId,
     string LeaveTypeName, string Kind, string Unit, DateOnly FromDate, DateOnly ToDate, string? FromTime, string? ToTime,
