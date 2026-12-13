@@ -290,16 +290,16 @@ public sealed class LocationService(AppDbContext db, IAuditWriter audit) : ILoca
         var shelves = await db.Shelves.ToListAsync(ct);
         var boxes = await db.Boxes.ToListAsync(ct);
 
-        LocationTreeNode BoxNode(Box x) => new(x.Id, "Box", x.BoxCode, x.Barcode, []);
+        LocationTreeNode BoxNode(Box x) => new(x.Id, "Box", x.BoxCode, x.Barcode, [], x.IsActive);
         LocationTreeNode ShelfNode(Shelf x) => new(x.Id, "Shelf", x.ShelfNumber, null,
-            boxes.Where(b => b.ShelfId == x.Id).Select(BoxNode).ToList());
+            boxes.Where(b => b.ShelfId == x.Id).Select(BoxNode).ToList(), x.IsActive);
         LocationTreeNode CabinetNode(Cabinet x) => new(x.Id, "Cabinet", x.NameAr, x.CabinetCode,
-            shelves.Where(s => s.CabinetId == x.Id).Select(ShelfNode).ToList());
+            shelves.Where(s => s.CabinetId == x.Id).Select(ShelfNode).ToList(), x.IsActive);
         LocationTreeNode RoomNode(Room x) => new(x.Id, "Room", x.NameAr, x.RoomNumber,
             cabinets.Where(c => c.RoomId == x.Id).Select(CabinetNode).ToList()
-                .Concat(boxes.Where(b => b.RoomId == x.Id).Select(BoxNode)).ToList());
+                .Concat(boxes.Where(b => b.RoomId == x.Id).Select(BoxNode)).ToList(), x.IsActive);
         LocationTreeNode BuildingNode(Building x) => new(x.Id, "Building", x.NameAr, x.Code,
-            rooms.Where(r => r.BuildingId == x.Id).Select(RoomNode).ToList());
+            rooms.Where(r => r.BuildingId == x.Id).Select(RoomNode).ToList(), x.IsActive);
 
         return buildings.Select(BuildingNode).ToList();
     }

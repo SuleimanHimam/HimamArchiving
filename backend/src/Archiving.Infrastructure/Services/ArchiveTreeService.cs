@@ -26,7 +26,7 @@ public sealed class ArchiveTreeService(AppDbContext db, IAccessScope scope, ICur
     private static int YearOf(Document d) => d.DocumentDate?.Year ?? d.CreatedAt.Year;
 
     /// <summary>
-    /// The documents this caller may be told about — the same two gates <c>DocumentService.ListAsync</c>
+    /// The documents this caller may be told about — the same rule <c>DocumentService.ListAsync</c>
     /// applies, because a tree is a summary of that list and the two have to agree.
     ///
     /// The tree was built over <c>db.Documents</c> wholesale, so holding Archive.View showed every
@@ -37,14 +37,7 @@ public sealed class ArchiveTreeService(AppDbContext db, IAccessScope scope, ICur
     /// </summary>
     private async Task<IQueryable<Document>> VisibleAsync(CancellationToken ct)
     {
-        var q = db.Documents.Where(d => (int)d.Confidentiality <= (int)currentUser.Clearance);
-        if (await scope.SeesAllDocumentsAsync(ct)) return q;
-
-        var me = currentUser.UserId;
-        var depts = await scope.OrgUnitIdsAsync(ct);
-        return q.Where(d => d.CreatedBy == me
-            || depts.Contains(d.OwningOrgUnitId)
-            || db.DocumentShares.Any(sh => sh.DocumentId == d.Id && sh.SharedWithUserId == me));
+        return await db.Documents.ReadableAsync(db, scope, currentUser, ct);
     }
 
     public async Task<IReadOnlyList<ArchiveTreeNodeDto>> GetTreeAsync(

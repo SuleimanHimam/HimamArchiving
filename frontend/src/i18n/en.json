@@ -729,7 +729,17 @@
       "Replied": "Replied",
       "SentToArchive": "Sent to archive",
       "PasswordReset": "Password reset",
-      "RolesUpdated": "Roles updated"
+      "RolesUpdated": "Roles updated",
+      "ArchiveReturned": "Returned by the archive",
+      "Destroyed": "Destroyed",
+      "Renewed": "Retention renewed",
+      "DispositionRequested": "Disposition requested",
+      "DispositionVerified": "Disposition approved by the head",
+      "DispositionRejected": "Disposition refused",
+      "AttachmentAdded": "File added",
+      "ScannedAttachmentAdded": "Scan added",
+      "AttachmentRemoved": "File removed",
+      "DispositionAutoCreated": "Retention ended"
     },
     "entity": {
       "Documents": "Documents",
@@ -754,9 +764,15 @@
       "docNumber": "Document number",
       "docId": "Identifier",
       "loadError": "Could not load the certificate",
-      "verifier": "Verifier (Records Officer)",
-      "approver": "Final approver (Legal Affairs)",
-      "attestation": "This document certifies that the records listed above were permanently destroyed after their statutory retention period elapsed, under a two-stage approval cycle (verification followed by final approval)."
+      "verifier": "Head of department",
+      "approver": "Archive manager",
+      "attestation": "This certifies that the records listed above were permanently destroyed.",
+      "reason": "Reason",
+      "afterRetention": "This took place after their retention ended on {{date}},",
+      "beforeRetention": "This took place before their retention was due to end on {{date}},",
+      "noRetention": "No end of retention was recorded for them,",
+      "twoSteps": "approved by the head of department and then by the archive manager.",
+      "oneStep": "approved by the archive manager."
     }
   },
   "dash": {
@@ -828,7 +844,20 @@
       "Print": "printed",
       "Download": "downloaded",
       "DownloadAttachment": "downloaded an attachment",
-      "Act": "acted on"
+      "Act": "acted on",
+      "SentToArchive": "sent to the archive",
+      "Archived": "archived",
+      "ArchiveReturned": "returned from the archive",
+      "AttachmentAdded": "added a file to",
+      "ScannedAttachmentAdded": "added a scan to",
+      "AttachmentRemoved": "removed a file from",
+      "Restored": "restored",
+      "DispositionRequested": "asked for disposition of",
+      "DispositionAutoCreated": "retention ended for",
+      "DispositionVerified": "approved a disposition request",
+      "DispositionRejected": "refused a disposition request",
+      "Destroyed": "destroyed",
+      "Renewed": "renewed the retention of"
     },
     "entity": {
       "Document": "document",
@@ -1988,7 +2017,8 @@
       "today": "Your punches today: {{list}}",
       "all": "All punches ({{n}})",
       "at": "{{site}}, {{meters}} m away",
-      "mark": "Punches: {{n}}"
+      "mark": "Punches: {{n}}",
+      "kept": "Your location, its accuracy and the kind of device are kept with the punch."
     },
     "depart": {
       "title": "Departures of {{month}}",
@@ -1996,6 +2026,24 @@
       "remaining": "Remaining",
       "withThis": "Departures this month with this request: {{total}} of {{limit}} hours",
       "over": "Over the monthly limit by {{hours}} hours"
+    },
+    "doubt": {
+      "tab": "Punches to review",
+      "hint": "Location punches that deserve a second look. A mark proves nothing, and the criteria are interim until the Authority sets its own.",
+      "count": "{{found}} to review out of {{checked}} punches",
+      "none": "Nothing to review in this period",
+      "why": "Why",
+      "accuracy": "Accuracy",
+      "device": "Device",
+      "point": "Coordinates",
+      "meters": "{{n}} m",
+      "reason": {
+        "SharedDevice": "The same device punched for someone else that day",
+        "SamePoint": "Exactly the same coordinates on three days or more",
+        "TooExact": "More exact than phones can be",
+        "TooFast": "Too far from the previous punch for the time between",
+        "NewDevice": "First punch from a new device"
+      }
     }
   },
   "sup": {
@@ -2672,7 +2720,8 @@
     "archiveOfficer": "Archive officer",
     "employee": "Employee",
     "supplyManager": "Supply manager",
-    "warehouseKeeper": "Warehouse keeper"
+    "warehouseKeeper": "Warehouse keeper",
+    "archiveManager": "Archive manager"
   },
   "datePicker": {
     "placeholder": "dd/mm/yyyy",

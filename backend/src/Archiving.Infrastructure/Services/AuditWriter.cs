@@ -14,8 +14,16 @@ public sealed class AuditWriter(AppDbContext db, ICurrentUser currentUser) : IAu
     // not recorded. Audit-on-audit (e.g. hiding a log entry) is never recorded either.
     private static readonly string[] JournaledStems = { "create", "edit", "delete", "download", "print" };
 
+    /// <summary>The life of a record in the archive, which the project standards (§5.3) require in the journal: its hand-over, its
+    /// files, and every decision on destroying it.</summary>
+    private static readonly HashSet<string> ArchiveActions = new(StringComparer.Ordinal)
+    {
+        "SentToArchive", "Archived", "ArchiveReturned", "AttachmentAdded", "ScannedAttachmentAdded", "AttachmentRemoved", "Restored",
+        "DispositionRequested", "DispositionAutoCreated", "DispositionVerified", "DispositionRejected", "Destroyed", "Renewed",
+    };
+
     private static bool IsJournaled(string action) =>
-        Array.Exists(JournaledStems, s => action.StartsWith(s, StringComparison.OrdinalIgnoreCase));
+        ArchiveActions.Contains(action) || Array.Exists(JournaledStems, s => action.StartsWith(s, StringComparison.OrdinalIgnoreCase));
 
     public async Task WriteAsync(
         string action, string entityType, long entityId,

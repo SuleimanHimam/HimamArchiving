@@ -216,6 +216,11 @@ public class AttendancePunch : CoreEntity
     public decimal? Longitude { get; set; }
     public int? AccuracyMeters { get; set; }
     public int? DistanceMeters { get; set; }
+    /// <summary>A random id kept in the browser it was taken from: tells one phone from another, and names nobody.</summary>
+    public string? DeviceId { get; set; }
+    /// <summary>The device as it describes itself, in short: «Android · Chrome».</summary>
+    public string? DeviceInfo { get; set; }
+    public string? IpAddress { get; set; }
 }
 
 public enum AttendanceExceptionKind { Late = 0, EarlyLeave = 1, MissingPunch = 2, Absent = 3 }

@@ -36,10 +36,6 @@ public interface IDocumentService
     Task<IReadOnlyList<TrashItem>> ListTrashAsync(CancellationToken ct = default);
     /// <summary>Undo a delete: the document returns to the register exactly as it was.</summary>
     Task<Result<bool>> RestoreAsync(long id, CancellationToken ct = default);
-    /// <summary>Destroy one item's content for good — crypto-shred, then tombstone.</summary>
-    Task<Result<bool>> PurgeAsync(long id, CancellationToken ct = default);
-    /// <summary>The same, for everything in the trash. Returns how many were destroyed.</summary>
-    Task<Result<int>> EmptyTrashAsync(CancellationToken ct = default);
     /// <summary>Submit a document to the Archive department: starts the archive-intake workflow.</summary>
     Task<Result<bool>> SendToArchiveAsync(long id, CancellationToken ct = default);
 

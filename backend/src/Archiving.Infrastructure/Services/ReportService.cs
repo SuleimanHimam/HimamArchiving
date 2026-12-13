@@ -72,7 +72,7 @@ public sealed class ReportService(AppDbContext db, ICurrentUser currentUser, IAc
 
         // Clearance-gated base queries.
         var docs = db.Documents.Where(d => d.IsLatestVersion && (int)d.Confidentiality <= clearance);
-        if (!isAdmin) docs = docs.VisibleDocuments(db, me, depts);
+        if (!isAdmin) docs = docs.VisibleDocuments(db, me, depts, managed);
         var docsByStatus = await docs.GroupBy(d => d.Status)
             .Select(g => new StatusCount(g.Key.ToString(), g.Count())).ToListAsync(ct);
         // Correspondence-mail was removed; these axes are retained as empty for DTO stability.
@@ -381,7 +381,7 @@ public sealed class ReportService(AppDbContext db, ICurrentUser currentUser, IAc
             .ToList();
 
         var docsQ = db.Documents.Where(d => d.IsLatestVersion && (int)d.Confidentiality <= clearance);
-        if (!await scope.SeesAllDocumentsAsync(ct)) docsQ = docsQ.VisibleDocuments(db, me, depts);
+        if (!await scope.SeesAllDocumentsAsync(ct)) docsQ = docsQ.VisibleDocuments(db, me, depts, managed);
         if (filterUnit is { } owner) docsQ = docsQ.Where(d => d.OwningOrgUnitId == owner);
         var totalDocuments = await docsQ.CountAsync(ct);
 

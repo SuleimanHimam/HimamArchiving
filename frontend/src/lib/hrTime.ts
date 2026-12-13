@@ -99,6 +99,14 @@ export interface AttendanceDayDto {
   /** Every punch of the day, in order: on one's own days only. */
   punches: MyPunchDto[] | null
 }
+export type PunchDoubt = 'SharedDevice' | 'SamePoint' | 'TooExact' | 'TooFast' | 'NewDevice'
+/** A location punch that deserves a second look, and why. */
+export interface DoubtfulPunchDto {
+  id: number; employeeId: number; employeeNumber: string; employeeName: string; at: string; siteName: string | null
+  distanceMeters: number | null; accuracyMeters: number | null; latitude: number; longitude: number; deviceInfo: string | null
+  doubts: PunchDoubt[]; sharedWith: string[]
+}
+export interface PunchReviewDto { checked: number; punches: DoubtfulPunchDto[] }
 export interface AttendancePeriodDto { year: number; month: number; isClosed: boolean; closedAt: string | null; pendingExceptions: number }
 export interface ImportResult { imported: number; duplicates: number; errors: string[] }
 export const RESOLUTIONS = ['Justified', 'DeductLeave', 'DeductSalary', 'PunchCorrected'] as const
@@ -201,8 +209,10 @@ export const hrTime = {
   process: (from: string, to: string) => d(api.post<{ days: number; exceptions: number }>('/hr/attendance/process', { from, to })),
   day: (date: string, siteId?: number) => d(api.get<AttendanceDayDto[]>('/hr/attendance/day', { params: { date, siteId } })),
   myAttendance: (y: number, m: number) => d(api.get<AttendanceDayDto[]>(`/hr/attendance/mine/${y}/${m}`)),
+  doubtfulPunches: (from: string, to: string) => d(api.get<PunchReviewDto>('/hr/attendance/punches/doubtful', { params: { from, to } })),
+  substitutes: () => d(api.get<{ id: number; employeeNumber: string; fullName: string }[]>('/hr/leave/substitutes')),
   myPunch: () => d(api.get<MyPunchStatusDto>('/hr/attendance/mine/punch')),
-  punch: (b: { latitude: number; longitude: number; accuracy: number }) => d(api.post<MyPunchDto>('/hr/attendance/mine/punch', b)),
+  punch: (b: { latitude: number; longitude: number; accuracy: number; deviceId: string | null }) => d(api.post<MyPunchDto>('/hr/attendance/mine/punch', b)),
   exceptions: (q: { status?: string; from?: string; to?: string }) => d(api.get<AttendanceExceptionDto[]>('/hr/attendance/exceptions', { params: q })),
   resolve: (id: number, b: { resolution: string; note: string; correctionTime?: string | null }) =>
     d(api.post<AttendanceExceptionDto>(`/hr/attendance/exceptions/${id}/resolve`, b)),

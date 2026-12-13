@@ -6,6 +6,7 @@ import { disposition, DESTRUCTION_METHODS, DISPOSITION_ACTION } from '../lib/dis
 import { destructionMethods } from '../lib/destruction'
 import { documents, type DocumentListItem } from '../lib/documents'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from './ui/labeled-input'
+import { todayHebron } from '../lib/hrtUtils'
 import { useToast } from './toast'
 import './request-disposition.css'
 
@@ -20,8 +21,8 @@ const OTHER_LABEL = 'أخرى (حدّد الطريقة)'
  * caller, is their own department's records and their own. It used to ask for a numeric document
  * id instead, a number nobody knows by heart and which no screen displays. */
 export default function RequestDispositionModal({
-  documentId, documentNumber, onClose, onDone,
-}: { documentId?: number; documentNumber?: string; onClose: () => void; onDone?: () => void }) {
+  documentId, documentNumber, expiryDate, onClose, onDone,
+}: { documentId?: number; documentNumber?: string; expiryDate?: string | null; onClose: () => void; onDone?: () => void }) {
   const toast = useToast()
   const [picked, setPicked] = useState<DocumentListItem | null>(null)
   const [search, setSearch] = useState('')
@@ -42,6 +43,9 @@ export default function RequestDispositionModal({
   const [busy, setBusy] = useState(false)
 
   const isDestroy = action === DISPOSITION_ACTION.Destroy
+  // The server refuses it too: nothing is destroyed before its retention ends (QA 82).
+  const ends = documentId ? expiryDate : picked?.expiryDate
+  const tooSoon = isDestroy && !!docId && (!ends || ends > todayHebron())
   /* Derived, not synced into state: the catalogue arrives after the first render, and an effect
      that "corrects" the stored value would re-render on every list change. An empty (or stale)
      selection simply falls back to the first offered method. */
@@ -167,6 +171,11 @@ export default function RequestDispositionModal({
           <LabeledTextarea label="السبب" required rows={3} value={reason}
             onChange={(e) => setReason(e.target.value)} containerClassName="field--wide" />
 
+          {tooSoon && (
+            <p className="field--wide" role="alert" style={{ margin: 0, color: 'var(--seal)' }}>
+              {ends ? `لا تُتلَف الوثيقة قبل انتهاء مدة حفظها في ${ends}.` : 'لم تُحدَّد نهاية مدة حفظ هذه الوثيقة، فلا تُتلَف.'}
+            </p>
+          )}
           <p className="muted field--wide" style={{ fontSize: '.78rem' }}>
             يُرفع الطلب إلى مدير قسمك للموافقة، ثم إلى مدير قسم الأرشيف للمصادقة النهائية.
             طلبات موظفي الأرشيف تذهب إلى مدير الأرشيف مباشرة. الوثائق تحت حجز قانوني مستثناة.
@@ -174,7 +183,7 @@ export default function RequestDispositionModal({
         </div>
 
         <div className="form-actions" style={{ padding: '0 1rem 1rem' }}>
-          <button className="btn btn-seal" disabled={busy} onClick={submit}>{busy ? '…' : 'إنشاء الطلب'}</button>
+          <button className="btn btn-seal" disabled={busy || tooSoon} onClick={submit}>{busy ? '…' : 'إنشاء الطلب'}</button>
           <button className="btn btn-ghost" disabled={busy} onClick={onClose}>إلغاء</button>
         </div>
       </motion.div>

@@ -119,7 +119,10 @@ public sealed class DocumentsController(
     public async Task<IActionResult> Get(long id, CancellationToken ct)
     {
         var r = await service.GetAsync(id, ct);
-        return r.Succeeded ? Ok(r.Value) : NotFound(new { error = r.Error });
+        // "Not yours" and "not there" are different answers: the page used to call both a deleted document (QA 81).
+        return r.Succeeded ? Ok(r.Value)
+            : r.Error == DocumentMessages.NoAccess ? StatusCode(StatusCodes.Status403Forbidden, new { error = r.Error })
+            : NotFound(new { error = r.Error });
     }
 
     /// <summary>The verification code and QR paths for this document, minting the code if needed.</summary>
@@ -154,23 +157,6 @@ public sealed class DocumentsController(
     {
         var r = await service.RestoreAsync(id, ct);
         return r.Succeeded ? NoContent() : BadRequest(new { error = r.Error });
-    }
-
-    /// <summary>Permanent: the content is crypto-shredded and cannot be brought back.</summary>
-    [HttpDelete("{id:long}/purge")]
-    [HasPermission("Documents.Delete")]
-    public async Task<IActionResult> Purge(long id, CancellationToken ct)
-    {
-        var r = await service.PurgeAsync(id, ct);
-        return r.Succeeded ? NoContent() : BadRequest(new { error = r.Error });
-    }
-
-    [HttpDelete("trash")]
-    [HasPermission("Documents.Delete")]
-    public async Task<IActionResult> EmptyTrash(CancellationToken ct)
-    {
-        var r = await service.EmptyTrashAsync(ct);
-        return r.Succeeded ? Ok(new { destroyed = r.Value }) : BadRequest(new { error = r.Error });
     }
 
     [HttpGet("{id:long}/properties")]

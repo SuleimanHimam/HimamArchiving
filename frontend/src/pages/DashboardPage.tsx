@@ -58,6 +58,7 @@ const ROLE_COLOR: Record<string, string> = {
   'System Administrator': 'var(--brand-danger)',
   'Manager': 'var(--brand-primary)',
   'Archive Officer': 'var(--brand-success)',
+  'Archive Manager': 'var(--brand-success)',
   'Employee': 'var(--brand-warning)',
 }
 

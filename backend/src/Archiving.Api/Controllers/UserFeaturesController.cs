@@ -3,6 +3,7 @@ using Archiving.Api.Common;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Domain.Entities;
 using Archiving.Infrastructure.Persistence;
+using Archiving.Infrastructure.Services;
 using Archiving.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -46,18 +47,11 @@ public sealed record UserFilePropertiesDto(
 [ApiController]
 [Route("api")]
 [Authorize]
-public sealed class UserFeaturesController(AppDbContext db, ICurrentUser currentUser, IAuditWriter audit) : ControllerBase
+public sealed class UserFeaturesController(AppDbContext db, ICurrentUser currentUser, IAuditWriter audit, IAccessScope scope) : ControllerBase
 {
     private long Uid => currentUser.UserId ?? 0;
 
-    // Can the caller see this document (clearance, or it was shared with them)?
-    private async Task<bool> CanSeeDocAsync(long id, CancellationToken ct)
-    {
-        var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct);
-        if (doc is null) return false;
-        return (int)doc.Confidentiality <= (int)currentUser.Clearance
-            || await db.DocumentShares.AnyAsync(s => s.DocumentId == id && s.SharedWithUserId == Uid, ct);
-    }
+    private Task<bool> CanSeeDocAsync(long id, CancellationToken ct) => ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, id, ct);
 
     // ---------------- Who may reach a folder or a file ----------------
 
@@ -458,6 +452,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     {
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return NotFound();
+        if (!await CanSeeDocAsync(id, ct)) return Forbid();
         if (r.FolderId is { } fid && !(await FolderRightsAsync(ct)).Write.Contains(fid))
             return BadRequest(new { error = "المجلد غير موجود أو لا تملك الإضافة إليه" });
         doc.FolderId = r.FolderId;
@@ -470,6 +465,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     public async Task<IActionResult> AddFavorite(long id, CancellationToken ct)
     {
         if (!await db.Documents.AnyAsync(d => d.Id == id, ct)) return NotFound();
+        if (!await CanSeeDocAsync(id, ct)) return Forbid();
         if (!await db.DocumentFavorites.AnyAsync(f => f.DocumentId == id && f.UserId == Uid, ct))
         {
             db.DocumentFavorites.Add(new DocumentFavorite { UserId = Uid, DocumentId = id });
@@ -489,7 +485,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     // ---------------- Sharing ----------------
     [HttpGet("documents/{id:long}/shares")]
     public async Task<IActionResult> Shares(long id, CancellationToken ct) =>
-        Ok(await db.DocumentShares.Where(s => s.DocumentId == id)
+        !await CanSeeDocAsync(id, ct) ? Forbid() : Ok(await db.DocumentShares.Where(s => s.DocumentId == id)
             .Select(s => new ShareDto(s.DocumentId, s.SharedWithUserId,
                 db.Users.Where(u => u.Id == s.SharedWithUserId).Select(u => u.FullName).FirstOrDefault() ?? "—",
                 s.CanEdit, s.CreatedAt)).ToListAsync(ct));
@@ -498,6 +494,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     public async Task<IActionResult> Share(long id, [FromBody] CreateShareRequest r, CancellationToken ct)
     {
         if (!await db.Documents.AnyAsync(d => d.Id == id, ct)) return NotFound();
+        if (!await CanSeeDocAsync(id, ct)) return Forbid();
         if (!await db.Users.AnyAsync(u => u.Id == r.UserId, ct)) return BadRequest(new { error = "المستخدم غير موجود" });
 
         var existing = await db.DocumentShares.FirstOrDefaultAsync(s => s.DocumentId == id && s.SharedWithUserId == r.UserId, ct);
@@ -513,6 +510,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     [HttpDelete("documents/{id:long}/shares/{userId:long}")]
     public async Task<IActionResult> Unshare(long id, long userId, CancellationToken ct)
     {
+        if (!await CanSeeDocAsync(id, ct)) return Forbid();
         var s = await db.DocumentShares.FirstOrDefaultAsync(x => x.DocumentId == id && x.SharedWithUserId == userId, ct);
         if (s is not null) { db.DocumentShares.Remove(s); await db.SaveChangesAsync(ct); }
         return NoContent();

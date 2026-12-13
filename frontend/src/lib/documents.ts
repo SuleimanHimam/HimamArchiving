@@ -92,6 +92,8 @@ export interface DocumentAttachmentDto {
   sizeBytes: number
   isScanned: boolean
   createdAt: string
+  /** The version of the document it came in with: more than 1 when added after archiving. */
+  version: number
 }
 
 export interface TrashItem {
@@ -163,6 +165,11 @@ export interface DocumentDetail extends DocumentListItem {
   linkedMailDirection?: string | null   // 'Incoming' | 'Outgoing'
   /** Why the archive department sent it back, if it did — shown so the objection can be acted on. */
   archiveReturnReason?: string | null
+  /** What the caller may do with it now: the server decides, and checks again when they do it. */
+  canSendToArchive?: boolean
+  canEdit?: boolean
+  canAttach?: boolean
+  canRemoveAttachments?: boolean
   /** When it was handed to the archive; null once filed or returned. */
   sentToArchiveAtUtc?: string | null
   // physicalLocationName, boxNumber, fileNumber, boxCode inherited from DocumentListItem
@@ -256,9 +263,6 @@ export const documents = {
   // ---- Trash ----
   trash: () => api.get<TrashItem[]>('/documents/trash').then((r) => r.data),
   restore: (id: number) => api.post(`/documents/${id}/restore`),
-  /** Permanent — the content is crypto-shredded and cannot be brought back. */
-  purge: (id: number) => api.delete(`/documents/${id}/purge`),
-  emptyTrash: () => api.delete<{ destroyed: number }>('/documents/trash').then((r) => r.data),
   sendToArchive: (id: number) => api.post(`/documents/${id}/send-to-archive`, {}).then((r) => r.data),
 
   // ── The archive department's intake queue ──

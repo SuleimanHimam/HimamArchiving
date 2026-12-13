@@ -33,3 +33,17 @@ export function currentFix(timeoutMs = 20_000): Promise<Fix> {
     { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
   ))
 }
+
+const DEVICE_KEY = 'himam.device'
+
+/** A random id this browser keeps for itself, so that one phone can be told from another. It names nobody. Null where
+ *  the browser keeps nothing (a private window): the punch is taken all the same. */
+export function deviceId(): string | null {
+  try {
+    const known = localStorage.getItem(DEVICE_KEY)
+    if (known) return known
+    const fresh = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+    localStorage.setItem(DEVICE_KEY, fresh)
+    return fresh
+  } catch { return null }
+}

@@ -186,6 +186,8 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         if (CoreGuards.Clean(r.FullNameEn).Length > 200) return (null, "الاسم بالإنجليزية أطول من 200 حرف");
         if (!Enum.TryParse<EmployeeCategory>(r.Category, ignoreCase: true, out var category) || !Enum.IsDefined(category))
             return (null, "فئة الموظف غير صالحة");
+        // Mandatory (management's decision on QA 33): length of service, and the leave it earns, count from it.
+        if (r.HireDate is null) return (null, "تاريخ التعيين مطلوب");
         if (r.HireDate is { } hired && hired > DateOnly.FromDateTime(DateTime.UtcNow.AddDays(1)))
             return (null, "تاريخ التعيين لا يكون في المستقبل");
 

@@ -476,8 +476,11 @@ public sealed class DiwanService(
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Archived", EntityType, id, m.Subject, ct: ct);
 
-        var docId = await MailArchive.FileAndNotifyAsync(db, documents, audit, Uid,
-            m.Subject, m.RegisterNumber, m.Body, m.Description, m.Keywords, m.Classification, m.MailDate, ct);
+        // A register entry is the unit's that registered it.
+        var files = await db.DiwanAttachments.AsNoTracking().Where(a => a.DiwanMailId == id).OrderBy(a => a.Id)
+            .Select(a => new ArchivedLetterFile(a.StorageKey, a.FileName, a.ContentType)).ToListAsync(ct);
+        var docId = await MailArchive.FileAndNotifyAsync(db, documents, storage, Uid, new ArchivedLetter(
+            m.Subject, m.RegisterNumber, m.Body, m.Description, m.Keywords, m.Classification, m.MailDate, m.CreatedBy, null, files), ct);
         if (docId is { }) { m.ArchivedDocumentId = docId; await db.SaveChangesAsync(ct); }
         return Result<bool>.Ok(true);
     }

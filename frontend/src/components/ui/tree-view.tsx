@@ -24,6 +24,8 @@ export interface TreeNode {
   code?: string | null;
   /** Domain type carried through for icons/actions (e.g. Building, Box). */
   kind?: string;
+  /** Switched off: still listed, and marked by the page that draws the row. */
+  off?: boolean;
   children?: TreeNode[];
 }
 

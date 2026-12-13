@@ -402,8 +402,13 @@ public sealed class InternalMailService(
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Archived", EntityType, id, m.Subject, ct: ct);
 
-        var docId = await MailArchive.FileAndNotifyAsync(db, documents, audit, Uid,
-            m.Subject, m.MailNumber, m.Body, m.Description, m.Keywords, m.Classification, m.MailDate, ct);
+        // A message the approval path wrote belongs to whoever made the request, not to the approver it went out under.
+        var origin = m.WorkflowRole is WorkflowMailRole.Step or WorkflowMailRole.Result && m.ParentId is { } rootId
+            ? await db.InternalMails.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(x => x.Id == rootId, ct) ?? m : m;
+        var files = await db.InternalAttachments.AsNoTracking().Where(a => a.InternalMailId == id).OrderBy(a => a.Id)
+            .Select(a => new ArchivedLetterFile(a.StorageKey, a.FileName, a.ContentType)).ToListAsync(ct);
+        var docId = await MailArchive.FileAndNotifyAsync(db, documents, storage, Uid, new ArchivedLetter(
+            m.Subject, m.MailNumber, m.Body, m.Description, m.Keywords, m.Classification, m.MailDate, origin.SenderUserId, origin.SenderOrgUnitId, files), ct);
         if (docId is { }) { m.ArchivedDocumentId = docId; await db.SaveChangesAsync(ct); }
         return Result<bool>.Ok(true);
     }

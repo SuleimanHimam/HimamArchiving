@@ -11,7 +11,8 @@ namespace Archiving.Infrastructure.Services;
 public sealed class LifecycleService(
     AppDbContext db,
     ICurrentUser currentUser,
-    IAuditWriter audit) : ILifecycleService
+    IAuditWriter audit,
+    IAccessScope scope) : ILifecycleService
 {
     // ---- Retention policies ----
 
@@ -48,9 +49,8 @@ public sealed class LifecycleService(
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var horizon = today.AddDays(Math.Max(0, withinDays));
 
-        return await db.Documents
+        return await (await db.Documents.ReadableAsync(db, scope, currentUser, ct))
             .Where(d => d.ExpiryDate != null && d.ExpiryDate <= horizon)
-            .Where(d => (int)d.Confidentiality <= (int)currentUser.Clearance)
             .OrderBy(d => d.ExpiryDate)
             .Select(d => new ExpiringDocumentDto(
                 d.Id, d.DocumentNumber, d.Title, d.ExpiryDate!.Value,
@@ -71,6 +71,8 @@ public sealed class LifecycleService(
     {
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == r.DocumentId, ct);
         if (doc is null) return Result<DisposalRequestDto>.Fail("الوثيقة غير موجودة");
+
+        if (r.Action == DisposalAction.Destroy && doc.RetentionBlock(Hr.HrCommon.TodayLocal()) is { } kept) return Result<DisposalRequestDto>.Fail(kept);
 
         if (await db.DisposalRequests.AnyAsync(x => x.DocumentId == r.DocumentId
                 && (x.Status == DisposalRequestStatus.Pending || x.Status == DisposalRequestStatus.Approved), ct))
@@ -128,6 +130,7 @@ public sealed class LifecycleService(
             return Result<DisposalRequestDto>.Fail("يجب اعتماد الطلب قبل تنفيذه");
 
         var doc = req.Document;
+        if (req.Action == DisposalAction.Destroy && doc.RetentionBlock(Hr.HrCommon.TodayLocal()) is { } kept) return Result<DisposalRequestDto>.Fail(kept);
         switch (req.Action)
         {
             case DisposalAction.Destroy:

@@ -142,6 +142,9 @@ internal sealed class AttendancePunchConfiguration : IEntityTypeConfiguration<At
         b.Property(x => x.Note).HasMaxLength(1000);
         b.Property(x => x.Latitude).HasPrecision(9, 6);
         b.Property(x => x.Longitude).HasPrecision(9, 6);
+        b.Property(x => x.DeviceId).HasMaxLength(64);
+        b.Property(x => x.DeviceInfo).HasMaxLength(100);
+        b.Property(x => x.IpAddress).HasMaxLength(64);
         b.HasIndex(x => new { x.EmployeeId, x.PunchedAt });
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);

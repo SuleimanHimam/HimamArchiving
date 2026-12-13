@@ -170,7 +170,7 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
           <option value="">{t('hr.common.none')}</option>
           {sites.filter((s) => s.isActive).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </LabeledSelect>
-        <LabeledInput label={t('hr.employees.hireDate')} type="date" value={f.hireDate ?? ''} onChange={(e) => set('hireDate', e.target.value || null)} />
+        <LabeledInput label={t('hr.employees.hireDate')} type="date" required value={f.hireDate ?? ''} onChange={(e) => set('hireDate', e.target.value || null)} />
         <LabeledSelect label={t('hr.account.label')} value={f.userId ?? ''} onChange={(e) => set('userId', e.target.value ? Number(e.target.value) : null)}>
           <option value="">{t('hr.account.none')}</option>
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.fullName} · {a.email}</option>)}
