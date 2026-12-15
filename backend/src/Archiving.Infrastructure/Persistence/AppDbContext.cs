@@ -129,6 +129,8 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Hr.ShiftAssignment> ShiftAssignments => Set<Archiving.Domain.Hr.ShiftAssignment>();
     public DbSet<Archiving.Domain.Hr.ShiftRoster> ShiftRosters => Set<Archiving.Domain.Hr.ShiftRoster>();
     public DbSet<Archiving.Domain.Hr.CoverageRule> CoverageRules => Set<Archiving.Domain.Hr.CoverageRule>();
+    public DbSet<Archiving.Domain.Hr.RefusedPunch> RefusedPunches => Set<Archiving.Domain.Hr.RefusedPunch>();
+    public DbSet<Archiving.Domain.Hr.PunchCorrection> PunchCorrections => Set<Archiving.Domain.Hr.PunchCorrection>();
     public DbSet<Archiving.Domain.Hr.AttendancePunch> AttendancePunches => Set<Archiving.Domain.Hr.AttendancePunch>();
     public DbSet<Archiving.Domain.Hr.AttendanceException> AttendanceExceptions => Set<Archiving.Domain.Hr.AttendanceException>();
     public DbSet<Archiving.Domain.Hr.AttendancePeriod> AttendancePeriods => Set<Archiving.Domain.Hr.AttendancePeriod>();

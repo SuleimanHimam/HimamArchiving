@@ -18,9 +18,21 @@ export interface HrSettingsDto {
   weekends: Record<string, string>
   /** Punching from the employee's own device at the site: on or off, how near (m), and the worst accuracy taken (m). */
   locationPunch: boolean; punchRadiusMeters: number; punchMaxAccuracyMeters: number
+  /** Minutes between two punches, and the path of «تصحيح بصمة». */
+  punchMinMinutes: number; punchCorrectionWorkflowId: number | null
+  /** The approval paths there are to choose from. */
+  paths: { id: number; name: string; isActive: boolean }[]
 }
 export interface PunchSiteDto { id: number; name: string; hasLocation: boolean; radiusMeters: number }
-export interface MyPunchDto { at: string; source: string; siteName: string | null; distanceMeters: number | null }
+export interface MyPunchDto {
+  at: string; source: string; siteName: string | null; distanceMeters: number | null
+  /** HR did not accept it: it counts for nothing, and the note says why. */
+  rejected: boolean; decisionNote: string | null
+}
+export interface PunchCorrectionDto {
+  id: number; requestNumber: string | null; date: string; time: string; reason: string; status: LeaveStatus; decisionNote: string | null
+  decidedAt: string | null; createdAt: string; approvalRequestId: number | null; requesterUserId: number | null
+}
 export interface MyPunchStatusDto { enabled: boolean; maxAccuracyMeters: number; sites: PunchSiteDto[]; today: MyPunchDto[] }
 export interface HolidayDto { id: number; date: string; name: string; rowVersion: string }
 
@@ -99,12 +111,19 @@ export interface AttendanceDayDto {
   /** Every punch of the day, in order: on one's own days only. */
   punches: MyPunchDto[] | null
 }
-export type PunchDoubt = 'SharedDevice' | 'SamePoint' | 'TooExact' | 'TooFast' | 'NewDevice'
-/** A location punch that deserves a second look, and why. */
+export type PunchDoubt = 'SharedDevice' | 'SamePoint' | 'TooExact' | 'TooFast' | 'NewDevice' | 'OnLeave'
+/** A punch that deserves a second look, and why. */
 export interface DoubtfulPunchDto {
   id: number; employeeId: number; employeeNumber: string; employeeName: string; at: string; siteName: string | null
-  distanceMeters: number | null; accuracyMeters: number | null; latitude: number; longitude: number; deviceInfo: string | null
-  doubts: PunchDoubt[]; sharedWith: string[]
+  distanceMeters: number | null; accuracyMeters: number | null; latitude: number | null; longitude: number | null; deviceInfo: string | null
+  doubts: PunchDoubt[]; sharedWith: string[]; source: string
+  decision: 'Accepted' | 'Rejected' | null; decisionNote: string | null; decidedByName: string | null; decidedAt: string | null
+  canDecide: boolean
+}
+/** A punch that was not taken. How far it was is kept, and not where. */
+export interface RefusedPunchDto {
+  id: number; employeeId: number; employeeNumber: string; employeeName: string; at: string; reason: 'TooFar' | 'PoorAccuracy' | 'NoSiteLocation' | 'TooSoon'
+  siteName: string | null; distanceMeters: number | null; accuracyMeters: number | null; deviceInfo: string | null
 }
 export interface PunchReviewDto { checked: number; punches: DoubtfulPunchDto[] }
 export interface AttendancePeriodDto { year: number; month: number; isClosed: boolean; closedAt: string | null; pendingExceptions: number }
@@ -157,7 +176,7 @@ export interface EntitlementStatement {
 export const hrTime = {
   // calendar
   settings: () => d(api.get<HrSettingsDto>('/hr/calendar/settings')),
-  saveSettings: (b: HrSettingsDto) => d(api.put<HrSettingsDto>('/hr/calendar/settings', b)),
+  saveSettings: (b: Omit<HrSettingsDto, 'paths'>) => d(api.put<HrSettingsDto>('/hr/calendar/settings', b)),
   holidays: (year: number) => d(api.get<HolidayDto[]>('/hr/calendar/holidays', { params: { year } })),
   addHoliday: (b: { date: string; name: string }) => d(api.post<HolidayDto>('/hr/calendar/holidays', b)),
   deleteHoliday: (id: number) => api.delete(`/hr/calendar/holidays/${id}`),
@@ -210,6 +229,12 @@ export const hrTime = {
   day: (date: string, siteId?: number) => d(api.get<AttendanceDayDto[]>('/hr/attendance/day', { params: { date, siteId } })),
   myAttendance: (y: number, m: number) => d(api.get<AttendanceDayDto[]>(`/hr/attendance/mine/${y}/${m}`)),
   doubtfulPunches: (from: string, to: string) => d(api.get<PunchReviewDto>('/hr/attendance/punches/doubtful', { params: { from, to } })),
+  decidePunch: (id: number, decision: 'Accepted' | 'Rejected', note: string | null) => d(api.post<boolean>(`/hr/attendance/punches/${id}/decision`, { decision, note })),
+  refusedPunches: (from: string, to: string) => d(api.get<RefusedPunchDto[]>('/hr/attendance/punches/refused', { params: { from, to } })),
+  myCorrections: () => d(api.get<PunchCorrectionDto[]>('/hr/attendance/corrections')),
+  askCorrection: (b: { date: string; time: string; reason: string }) => d(api.post<PunchCorrectionDto>('/hr/attendance/corrections', b)),
+  withdrawCorrection: (id: number, reason: string) => d(api.post<PunchCorrectionDto>(`/hr/attendance/corrections/${id}/withdraw`, { reason })),
+  correctionProgress: (id: number) => d(api.get<ApprovalProgress>(`/hr/attendance/corrections/${id}/progress`)),
   substitutes: () => d(api.get<{ id: number; employeeNumber: string; fullName: string }[]>('/hr/leave/substitutes')),
   myPunch: () => d(api.get<MyPunchStatusDto>('/hr/attendance/mine/punch')),
   punch: (b: { latitude: number; longitude: number; accuracy: number; deviceId: string | null }) => d(api.post<MyPunchDto>('/hr/attendance/mine/punch', b)),

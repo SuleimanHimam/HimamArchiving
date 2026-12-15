@@ -8,6 +8,7 @@ import CustodyTable from '../supply/CustodyTable'
 import MyEmailsCard from '../../components/MyEmailsCard'
 import { PageHead } from './hrShared'
 import MyMonth from './MyMonth'
+import PunchCorrections from './PunchCorrections'
 import { MyFileSection } from './MyWork'
 import { thisMonth } from '../../lib/hrtUtils'
 import { BalanceTable, LeaveForm, LeaveTable, MonthDepartures } from './LeavePage'
@@ -115,6 +116,8 @@ export default function SelfServicePage() {
         <h3 className="detail-h3">{t('hrt.self.attendance')}</h3>
         <MyMonth month={month} onMonth={setMonth} days={attendance.data} leaves={leaves.data} />
       </section>
+
+      <PunchCorrections />
 
       <section className="doc-card">
         <h3 className="detail-h3">{t('sup.common.myCustody')}</h3>

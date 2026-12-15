@@ -112,7 +112,7 @@ export function LocationPunch() {
       <span className="muted field--wide">
         {s.today.length === 0
           ? t('hrt.punch.noneToday')
-          : t('hrt.punch.today', { list: s.today.map((p) => `${punchTime(p.at)}${p.source === 'Mobile' ? '' : ` (${t(`hrt.source.${p.source}`, { defaultValue: p.source })})`}`).join('، ') })}
+          : t('hrt.punch.today', { list: s.today.map((p) => `${punchTime(p.at)}${p.source === 'Mobile' ? '' : ` (${t(`hrt.source.${p.source}`, { defaultValue: p.source })})`}${p.rejected ? ` (${t('hrt.punch.rejected')})` : ''}`).join('، ') })}
       </span>
     </div>
   )

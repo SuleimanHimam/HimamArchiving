@@ -39,7 +39,8 @@ export default function MyMonth({ month, onMonth, days, leaves }: {
     const covered = (d.state === 'Leave' || d.state === 'Mission') && all.length > 0
     if (!covered && TONE[d.state]) all.unshift({ tone: TONE[d.state], text: d.state === 'Holiday' ? holiday(d.date) ?? state(d) : d.state === 'Planned' ? d.shiftName ?? state(d) : state(d) })
     // Punched on a day with no shift set, off or on leave: the day's state says nothing of it.
-    if (d.punches?.length && d.state !== 'Present' && d.state !== 'Exception') all.push({ tone: 'present', text: t('hrt.punch.mark', { n: d.punches.length }) })
+    const counted = d.punches?.filter((p) => !p.rejected).length ?? 0
+    if (counted > 0 && d.state !== 'Present' && d.state !== 'Exception') all.push({ tone: 'present', text: t('hrt.punch.mark', { n: counted }) })
     return all
   }
 
@@ -101,6 +102,7 @@ export default function MyMonth({ month, onMonth, days, leaves }: {
                   <div key={`${p.at}-${i}`}>
                     <span className="mono" dir="ltr">{punchTime(p.at)}</span> · {t(`hrt.source.${p.source}`, { defaultValue: p.source })}
                     {p.siteName && <> · {p.distanceMeters == null ? p.siteName : t('hrt.punch.at', { site: p.siteName, meters: p.distanceMeters })}</>}
+                    {p.rejected && <span style={{ color: 'var(--seal)' }}> · {t('hrt.punch.rejected')}{p.decisionNote && `: ${p.decisionNote}`}</span>}
                   </div>
                 ))}
               </dd>

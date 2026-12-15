@@ -136,9 +136,10 @@ export function WorkCalendarSettings() {
   const [leaveInMail, setLeaveInMail] = useState<boolean | undefined>(undefined)
   const leaveInMailNow = leaveInMail ?? loaded?.leaveInMail ?? true
   const approverAbsenceNow = approverAbsence ?? loaded?.approverAbsence ?? 'SubstituteThenUp'
-  const [punch, setPunch] = useState<{ on?: boolean; radius?: number; accuracy?: number }>({})
+  const [punch, setPunch] = useState<{ on?: boolean; radius?: number; accuracy?: number; minutes?: number; path?: number }>({})
   const punchNow = { on: punch.on ?? loaded?.locationPunch ?? false, radius: punch.radius ?? loaded?.punchRadiusMeters ?? 150,
-    accuracy: punch.accuracy ?? loaded?.punchMaxAccuracyMeters ?? 100 }
+    accuracy: punch.accuracy ?? loaded?.punchMaxAccuracyMeters ?? 100, minutes: punch.minutes ?? loaded?.punchMinMinutes ?? 5,
+    path: punch.path ?? loaded?.punchCorrectionWorkflowId ?? null }
   const [h, setH] = useState({ date: '', name: '' })
 
   async function saveSettings(e: FormEvent) {
@@ -146,7 +147,8 @@ export function WorkCalendarSettings() {
     try {
       await hrTime.saveSettings({ weekendDays: loaded?.weekendDays ?? '', weekends: Object.fromEntries(CATEGORIES.map((c) => [c, weekendOf(c).join(',')])), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
         approverAbsence: approverAbsenceNow, leaveInMail: leaveInMailNow,
-        locationPunch: punchNow.on, punchRadiusMeters: punchNow.radius, punchMaxAccuracyMeters: punchNow.accuracy })
+        locationPunch: punchNow.on, punchRadiusMeters: punchNow.radius, punchMaxAccuracyMeters: punchNow.accuracy,
+        punchMinMinutes: punchNow.minutes, punchCorrectionWorkflowId: punchNow.path })
       toast.success(t('hr.common.saved'))
       await qc.invalidateQueries({ queryKey: ['hr', 'calendarSettings'] })
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -208,6 +210,12 @@ export function WorkCalendarSettings() {
             onChange={(e) => setPunch((x) => ({ ...x, radius: Number(e.target.value) }))} hint={t('hrt.punch.radiusHint')} />
           <LabeledInput label={t('hrt.punch.accuracy')} type="number" dir="ltr" min={5} max={5000} required value={punchNow.accuracy}
             onChange={(e) => setPunch((x) => ({ ...x, accuracy: Number(e.target.value) }))} hint={t('hrt.punch.accuracyHint')} />
+          <LabeledInput label={t('hrt.punch.minMinutes')} type="number" dir="ltr" min={1} max={120} required value={punchNow.minutes}
+            onChange={(e) => setPunch((x) => ({ ...x, minutes: Number(e.target.value) }))} />
+          <LabeledSelect label={t('hrt.fix.path')} value={punchNow.path ?? ''} hint={t('hrt.fix.pathHint')} onChange={(e) => setPunch((x) => ({ ...x, path: Number(e.target.value) || undefined }))}>
+            {punchNow.path === null && <option value="">{t('hr.actions.noPath')}</option>}
+            {loaded?.paths.map((w) => <option key={w.id} value={w.id}>{w.name}{w.isActive ? '' : ` (${t('hr.common.inactive')})`}</option>)}
+          </LabeledSelect>
         </fieldset>
         {canEdit && <div className="form-actions"><button className="btn btn-primary">{t('hr.common.save')}</button></div>}
       </form>

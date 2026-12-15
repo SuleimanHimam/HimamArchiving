@@ -30,6 +30,9 @@ internal static class HrCommon
         public bool LocationPunch { get; init; }
         public int PunchRadiusMeters { get; init; } = DefaultPunchRadius;
         public int PunchMaxAccuracyMeters { get; init; } = DefaultPunchAccuracy;
+        /// <summary>Minutes between two punches. Five by management's decision of 2026-12-15.</summary>
+        public int PunchMinMinutes { get; init; } = DefaultPunchMinutes;
+        public long? PunchCorrectionWorkflowId { get; init; }
 
         public required IReadOnlyDictionary<EmployeeCategory, IReadOnlySet<DayOfWeek>> Weekends { private get; init; }
 
@@ -37,7 +40,7 @@ internal static class HrCommon
         public IReadOnlySet<DayOfWeek> WeekendOf(EmployeeCategory category) => Weekends[category];
     }
 
-    public const int DefaultPunchRadius = 150, DefaultPunchAccuracy = 100;
+    public const int DefaultPunchRadius = 150, DefaultPunchAccuracy = 100, DefaultPunchMinutes = 5;
 
     /// <summary>Interim, until the authority says: Friday and Saturday where nothing was set.</summary>
     private static readonly IReadOnlySet<DayOfWeek> UsualWeekend = new HashSet<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Saturday };
@@ -60,6 +63,8 @@ internal static class HrCommon
             PunchRadiusMeters = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchRadiusMeters), out var radius) && radius > 0 ? radius : DefaultPunchRadius,
             PunchMaxAccuracyMeters = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchMaxAccuracyMeters), out var accuracy) && accuracy > 0
                 ? accuracy : DefaultPunchAccuracy,
+            PunchMinMinutes = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchMinMinutes), out var minutes) && minutes > 0 ? minutes : DefaultPunchMinutes,
+            PunchCorrectionWorkflowId = long.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchCorrectionWorkflow), out var path) ? path : null,
             Weekends = Enum.GetValues<EmployeeCategory>().ToDictionary(c => c,
                 c => rows.TryGetValue(HrSettingKeys.WeekendOf(c), out var own) ? WorkCalendar.ParseWeekend(own) : general),
         };

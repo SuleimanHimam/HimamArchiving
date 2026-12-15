@@ -32,7 +32,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var numbers = r.Lines.Select(l => CoreGuards.Clean(l.EmployeeNumber)).Distinct().ToList();
         var employees = await (await EmployeeService.ScopedQueryAsync(db, scope, ct))
             .Where(e => numbers.Contains(e.EmployeeNumber)).ToDictionaryAsync(e => e.EmployeeNumber, e => e.Id, ct);
-        var closed = await ClosedMonthsAsync(ct);
+        var closed = await ClosedMonthsAsync(db, ct);
 
         var errors = new List<string>();
         var parsed = new List<AttendancePunch>();
@@ -130,10 +130,11 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         public bool HasDeparture(long employeeId, DateOnly d) =>
             Leaves.Any(l => l.EmployeeId == employeeId && l.LeaveType.Kind == LeaveKind.Departure && l.FromDate == d);
 
-        public IEnumerable<DateTime> LocalPunches(long employeeId) => Punches[employeeId].Select(p => HrCommon.ToLocal(p.PunchedAt));
+        /// <summary>Those that count: one HR did not accept does not.</summary>
+        public IEnumerable<DateTime> LocalPunches(long employeeId) => Punches[employeeId].Where(p => p.Decision != PunchDecision.Rejected).Select(p => HrCommon.ToLocal(p.PunchedAt));
     }
 
-    private async Task<DayContext> ContextAsync(IReadOnlyList<long> employeeIds, DateOnly from, DateOnly to, CancellationToken ct)
+    private static async Task<DayContext> ContextAsync(AppDbContext db, IReadOnlyList<long> employeeIds, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var fromUtc = HrCommon.ToUtc(from.AddDays(-1).ToDateTime(TimeOnly.MinValue));
         var toUtc = HrCommon.ToUtc(to.AddDays(2).ToDateTime(TimeOnly.MinValue));
@@ -162,24 +163,47 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             return Result<ProcessAttendanceResult>.Fail($"الفترة غير صالحة (حتى {MaxProcessDays} يوماً)");
         var to = r.To > HrCommon.TodayLocal() ? HrCommon.TodayLocal() : r.To;
         if (to < r.From) return Result<ProcessAttendanceResult>.Fail("لا تُعالج أيام في المستقبل");
-        var closed = await ClosedMonthsAsync(ct);
 
         var employees = await (await EmployeeService.ScopedQueryAsync(db, scope, ct))
             .Where(e => e.Status == EmployeeStatus.Active).Select(e => e.Id).ToListAsync(ct);
-        var ctx = await ContextAsync(employees, r.From, to, ct);
+        var (days, found) = await MatchAsync(db, employees, r.From, to, ct);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Processed", "Attendance", 0, $"{r.From:yyyy-MM-dd}..{to:yyyy-MM-dd}",
+            newValues: $"days={days}, exceptions={found}", ct: ct);
+        return Result<ProcessAttendanceResult>.Ok(new ProcessAttendanceResult(days, found));
+    }
+
+    /// <summary>The day a punch belongs to again, after it was added or set aside: its own, or the day before when that day's
+    /// shift was still on. Days it does not touch are left alone, and today is left for the daily processing: it is not over yet.</summary>
+    internal static async Task RematchAsync(AppDbContext db, long employeeId, DateTime punchedAtUtc, CancellationToken ct)
+    {
+        var at = HrCommon.ToLocal(punchedAtUtc);
+        var day = DateOnly.FromDateTime(at);
+        var yesterday = HrCommon.TodayLocal().AddDays(-1);
+        await MatchAsync(db, [employeeId], day.AddDays(-1), day < yesterday ? day : yesterday, ct, at);
+    }
+
+    /// <summary>Compares the days with what was expected of each employee. Does not save.</summary>
+    /// <param name="touched">Only the days whose shift a punch at this local time would be matched to.</param>
+    private static async Task<(int Days, int Found)> MatchAsync(AppDbContext db, IReadOnlyList<long> employees, DateOnly from, DateOnly to, CancellationToken ct,
+        DateTime? touched = null)
+    {
+        var closed = await ClosedMonthsAsync(db, ct);
+        var ctx = await ContextAsync(db, employees, from, to, ct);
         var existing = await db.AttendanceExceptions
-            .Where(x => employees.Contains(x.EmployeeId) && x.Date >= r.From && x.Date <= to).ToListAsync(ct);
+            .Where(x => employees.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct);
 
         int days = 0, found = 0;
         foreach (var emp in employees)
-        for (var d = r.From; d <= to; d = d.AddDays(1))
+        for (var d = from; d <= to; d = d.AddDays(1))
         {
             if (closed.Contains((d.Year, d.Month))) continue;
-            days++;
             var expectation = ctx.Expect(emp, d);
-            var findings = expectation.Shift is { } shift
-                ? AttendanceClassifier.Classify(AttendanceClassifier.Window(d, shift.StartTime, shift.EndTime, shift.GraceMinutes), ctx.LocalPunches(emp))
-                : [];
+            var window = expectation.Shift is { } shift ? AttendanceClassifier.Window(d, shift.StartTime, shift.EndTime, shift.GraceMinutes) : null;
+            if (touched is { } at && (window is null ? d != DateOnly.FromDateTime(at)
+                    : at < window.StartLocal - AttendanceClassifier.EarlyWindow || at >= window.EndLocal + AttendanceClassifier.LateWindow)) continue;
+            days++;
+            var findings = window is null ? [] : AttendanceClassifier.Classify(window, ctx.LocalPunches(emp));
             // An approved departure that day covers lateness and leaving early.
             if (ctx.HasDeparture(emp, d))
                 findings = findings.Where(f => f.Kind is not (AttendanceExceptionKind.Late or AttendanceExceptionKind.EarlyLeave)).ToList();
@@ -203,10 +227,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 }
             }
         }
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("Processed", "Attendance", 0, $"{r.From:yyyy-MM-dd}..{to:yyyy-MM-dd}",
-            newValues: $"days={days}, exceptions={found}", ct: ct);
-        return Result<ProcessAttendanceResult>.Ok(new ProcessAttendanceResult(days, found));
+        return (days, found);
     }
 
     // ---- reads ----
@@ -240,9 +261,6 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
 
     // ---- punching from the employee's own device ----
 
-    /// <summary>A second tap within this time is the same punch.</summary>
-    internal static readonly TimeSpan PunchRepeat = TimeSpan.FromMinutes(1);
-
     public async Task<Result<MyPunchStatusDto>> MyPunchStatusAsync(CancellationToken ct = default)
     {
         var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
@@ -265,30 +283,53 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var settings = await HrCommon.SettingsAsync(db, ct);
         if (!settings.LocationPunch) return Fail("البصمة من الموقع غير مفعّلة");
 
+        var now = DateTime.UtcNow;
         var accuracy = (int)Math.Ceiling(r.Accuracy);
+        var deviceId = CoreGuards.CleanOrNull(r.DeviceId) is { Length: <= 64 } device ? device : null;
+        var address = user.IpAddress is { Length: <= 64 } ip ? ip : null;
+
+        // What was not taken is kept too: several tries from afar say something one punch does not.
+        async Task<Result<MyPunchDto>> Refuse(PunchRefusal why, string message, long? siteId = null, int? meters = null)
+        {
+            // The same answer again within a minute is the same try.
+            if (!await db.RefusedPunches.AnyAsync(x => x.EmployeeId == me.Id && x.Reason == why && x.AttemptedAt > now.AddMinutes(-1), ct))
+            {
+                var refused = new RefusedPunch
+                {
+                    EmployeeId = me.Id, AttemptedAt = now, Reason = why, SiteId = siteId, DistanceMeters = meters, AccuracyMeters = accuracy,
+                    DeviceId = deviceId, DeviceInfo = DeviceName.Of(user.UserAgent), IpAddress = address,
+                };
+                db.RefusedPunches.Add(refused);
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("Refused", "AttendancePunch", refused.Id, me.FullName,
+                    newValues: CoreGuards.Json(new { Reason = why.ToString(), DistanceMeters = meters, AccuracyMeters = accuracy }), ct: ct);
+            }
+            return Fail(message);
+        }
+
         // A rough fix can put somebody far away inside the range, or somebody inside it far away.
         if (accuracy > settings.PunchMaxAccuracyMeters)
-            return Fail($"دقة تحديد موقعك ضعيفة (±{accuracy} م، والمقبول {settings.PunchMaxAccuracyMeters} م). شغّل تحديد الموقع الدقيق (GPS) وحاول مجدداً");
+            return await Refuse(PunchRefusal.PoorAccuracy, $"دقة تحديد موقعك ضعيفة (±{accuracy} م، والمقبول {settings.PunchMaxAccuracyMeters} م). شغّل تحديد الموقع الدقيق (GPS) وحاول مجدداً");
 
         var sites = (await PunchSitesAsync(me, settings, ct)).Where(s => s.Latitude is not null && s.Longitude is not null).ToList();
-        if (sites.Count == 0) return Fail("لم يُحدَّد موقع مكان عملك بعد، فلا تُقبل البصمة من الموقع. راجع شؤون الموظفين");
+        if (sites.Count == 0) return await Refuse(PunchRefusal.NoSiteLocation, "لم يُحدَّد موقع مكان عملك بعد، فلا تُقبل البصمة من الموقع. راجع شؤون الموظفين");
         var (site, distance) = sites
             .Select(s => (Site: s, Meters: Geo.DistanceMeters((double)r.Latitude, (double)r.Longitude, (double)s.Latitude!.Value, (double)s.Longitude!.Value)))
             .MinBy(x => x.Meters);
         var radius = site.PunchRadiusMeters ?? settings.PunchRadiusMeters;
         var meters = (int)Math.Round(distance);
-        if (meters > radius) return Fail($"أنت على بعد {meters} م من «{site.Name}»، والبصمة مقبولة ضمن {radius} م");
+        if (meters > radius) return await Refuse(PunchRefusal.TooFar, $"أنت على بعد {meters} م من «{site.Name}»، والبصمة مقبولة ضمن {radius} م", site.Id, meters);
 
-        var now = DateTime.UtcNow;
-        if (await db.AttendancePunches.AnyAsync(p => p.EmployeeId == me.Id && p.PunchedAt > now - PunchRepeat, ct))
-            return Fail("سُجّلت بصمتك قبل لحظات");
+        var since = now.AddMinutes(-settings.PunchMinMinutes);
+        if (await db.AttendancePunches.Where(p => p.EmployeeId == me.Id && p.Source != PunchSource.Correction && p.PunchedAt > since && p.PunchedAt <= now)
+                .OrderByDescending(p => p.PunchedAt).Select(p => (DateTime?)p.PunchedAt).FirstOrDefaultAsync(ct) is { } last)
+            return await Refuse(PunchRefusal.TooSoon, $"سُجّلت بصمتك الساعة {HrCommon.ToLocal(last):HH:mm}. الفرق المسموح بين بصمتين {settings.PunchMinMinutes} د", site.Id, meters);
 
         var punch = new AttendancePunch
         {
             EmployeeId = me.Id, PunchedAt = now, Source = PunchSource.Mobile, SiteId = site.Id,
             Latitude = Math.Round(r.Latitude, 6), Longitude = Math.Round(r.Longitude, 6), AccuracyMeters = accuracy, DistanceMeters = meters,
-            DeviceId = CoreGuards.CleanOrNull(r.DeviceId) is { Length: <= 64 } device ? device : null,
-            DeviceInfo = DeviceName.Of(user.UserAgent), IpAddress = user.IpAddress is { Length: <= 64 } ip ? ip : null,
+            DeviceId = deviceId, DeviceInfo = DeviceName.Of(user.UserAgent), IpAddress = address,
         };
         db.AttendancePunches.Add(punch);
         await db.SaveChangesAsync(ct);
@@ -304,32 +345,97 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
     {
         if (to < from || to.DayNumber - from.DayNumber >= MaxReviewDays) return Result<PunchReviewDto>.Fail($"الفترة غير صالحة (حتى {MaxReviewDays} يوماً)");
         var staff = await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).Select(e => new { e.Id, e.EmployeeNumber, e.FullName }).ToDictionaryAsync(e => e.Id, ct);
+        static DateOnly Day(DateTime utc) => DateOnly.FromDateTime(HrCommon.ToLocal(utc));
         var (start, end) = (HrCommon.ToUtc(from.ToDateTime(TimeOnly.MinValue)), HrCommon.ToUtc(to.AddDays(1).ToDateTime(TimeOnly.MinValue)));
         // Everybody's, not only the caller's: a phone may be shared with someone of another unit.
         var all = await db.AttendancePunches.AsNoTracking()
             .Where(p => p.Source == PunchSource.Mobile && p.Latitude != null && p.Longitude != null && p.PunchedAt >= start && p.PunchedAt < end).ToListAsync(ct);
-        var mine = all.Where(p => staff.ContainsKey(p.EmployeeId)).ToList();
+        var staffIds = staff.Keys.ToList();
+        var leaves = await db.LeaveRequests.AsNoTracking()
+            .Where(l => staffIds.Contains(l.EmployeeId) && l.Status == LeaveRequestStatus.Approved && l.LeaveType.Kind == LeaveKind.Leave && l.FromDate <= to && from <= l.ToDate)
+            .Select(l => new { l.EmployeeId, l.FromDate, l.ToDate }).ToListAsync(ct);
+        var resting = leaves.Select(l => l.EmployeeId).Distinct().ToList();
+        // On leave, a punch on any device is worth asking about, not only one from a phone.
+        var onLeave = (await db.AttendancePunches.AsNoTracking()
+                .Where(p => resting.Contains(p.EmployeeId) && p.Source != PunchSource.Correction && p.PunchedAt >= start && p.PunchedAt < end).ToListAsync(ct))
+            .Where(p => leaves.Any(l => l.EmployeeId == p.EmployeeId && l.FromDate <= Day(p.PunchedAt) && Day(p.PunchedAt) <= l.ToDate)).ToList();
+        var mine = all.Where(p => staff.ContainsKey(p.EmployeeId)).UnionBy(onLeave, p => p.Id).ToList();
         if (mine.Count == 0) return Result<PunchReviewDto>.Ok(new PunchReviewDto(0, []));
 
         var ids = mine.Select(p => p.EmployeeId).Distinct().ToList();
         var uses = await db.AttendancePunches.AsNoTracking().Where(p => ids.Contains(p.EmployeeId) && p.DeviceId != null && p.PunchedAt < end)
             .GroupBy(p => new { p.EmployeeId, p.DeviceId }).Select(g => new { g.Key.EmployeeId, g.Key.DeviceId, First = g.Min(p => p.Id) }).ToListAsync(ct);
-        static DateOnly Day(DateTime utc) => DateOnly.FromDateTime(HrCommon.ToLocal(utc));
         var doubts = PunchReview.Check(
             all.Select(p => new PunchFact(p.Id, p.EmployeeId, p.PunchedAt, Day(p.PunchedAt), p.Latitude!.Value, p.Longitude!.Value, p.AccuracyMeters, p.DeviceId)).ToList(),
             uses.ToDictionary(u => (u.EmployeeId, u.DeviceId!), u => u.First),
             uses.GroupBy(u => u.EmployeeId).ToDictionary(g => g.Key, g => g.MinBy(u => u.First)!.DeviceId!));
 
+        foreach (var p in onLeave)
+            if (doubts.TryGetValue(p.Id, out var list)) list.Add(PunchDoubt.OnLeave); else doubts[p.Id] = [PunchDoubt.OnLeave];
+
         var flagged = mine.Where(p => doubts.ContainsKey(p.Id)).OrderByDescending(p => p.PunchedAt).Take(1000).ToList();
         var sites = await SiteNamesAsync(flagged, ct);
         var others = all.Where(p => p.DeviceId != null).ToLookup(p => (p.DeviceId, Day(p.PunchedAt)), p => p.EmployeeId);
         var names = await HrCommon.NamesAsync(db, all.Select(p => p.EmployeeId), ct);
+        var deciders = flagged.Select(p => p.DecidedBy).OfType<long>().Distinct().ToList();
+        var accounts = await db.Users.AsNoTracking().Where(u => deciders.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        var closed = await ClosedMonthsAsync(db, ct);
+        var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id;
+        var decides = await scope.HasPermissionAsync("HrAttendance.Edit", ct);
         return Result<PunchReviewDto>.Ok(new PunchReviewDto(mine.Count, flagged.Select(p => new DoubtfulPunchDto(
             p.Id, p.EmployeeId, staff[p.EmployeeId].EmployeeNumber, staff[p.EmployeeId].FullName, p.PunchedAt,
-            p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters, p.AccuracyMeters, p.Latitude!.Value, p.Longitude!.Value, p.DeviceInfo,
+            p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters, p.AccuracyMeters, p.Latitude, p.Longitude, p.DeviceInfo,
             doubts[p.Id].Order().Select(d => d.ToString()).ToList(),
             p.DeviceId is null ? [] : others[(p.DeviceId, Day(p.PunchedAt))].Distinct().Where(e => e != p.EmployeeId)
-                .Select(e => names.GetValueOrDefault(e)).OfType<string>().Order().ToList())).ToList()));
+                .Select(e => names.GetValueOrDefault(e)).OfType<string>().Order().ToList(),
+            p.Source.ToString(), p.Decision?.ToString(), p.DecisionNote, p.DecidedBy is { } by ? accounts.GetValueOrDefault(by) : null, p.DecidedAt,
+            decides && p.EmployeeId != me && !closed.Contains((Day(p.PunchedAt).Year, Day(p.PunchedAt).Month)))).ToList()));
+    }
+
+    public Task<Result<bool>> DecideAsync(long punchId, DecidePunchRequest r, CancellationToken ct = default) =>
+        db.InTransactionAsync(async () =>
+        {
+            var p = await db.AttendancePunches.FirstOrDefaultAsync(x => x.Id == punchId, ct);
+            var e = p is null ? null : await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).FirstOrDefaultAsync(x => x.Id == p.EmployeeId, ct);
+            if (p is null || e is null) return Result<bool>.Fail("البصمة غير موجودة");
+            if (e.UserId is { } own && own == user.UserId) return Result<bool>.Fail("لا تراجع بصمتك بنفسك");
+            if (!Enum.TryParse<PunchDecision>(r.Decision, true, out var decision) || !Enum.IsDefined(decision)) return Result<bool>.Fail("القرار غير صالح");
+            var note = CoreGuards.CleanOrNull(r.Note);
+            if (note is null && (decision == PunchDecision.Rejected || p.Decision is not null)) return Result<bool>.Fail("السبب مطلوب");
+            if (note?.Length > 1000) return Result<bool>.Fail("السبب أطول من 1000 حرف");
+            var local = HrCommon.ToLocal(p.PunchedAt);
+            if ((await ClosedMonthsAsync(db, ct)).Contains((local.Year, local.Month))) return Result<bool>.Fail("الشهر مقفل");
+            if (p.Decision == decision) return Result<bool>.Fail("هذا هو القرار المسجّل");
+
+            var before = p.Decision;
+            p.Decision = decision;
+            p.DecisionNote = note;
+            p.DecidedBy = user.UserId;
+            p.DecidedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            if (decision == PunchDecision.Rejected || before == PunchDecision.Rejected) await RematchAsync(db, p.EmployeeId, p.PunchedAt, ct);
+            // Accepted, nothing changes for the employee, unless it had been refused.
+            if (e.UserId is { } uid && (decision == PunchDecision.Rejected || before == PunchDecision.Rejected))
+                HrCommon.Notify(db, uid, decision == PunchDecision.Rejected ? "لم تُقبل بصمتك" : "قُبلت بصمتك", $"{local:yyyy-MM-dd HH:mm}. السبب: {note}", "AttendancePunch", p.Id);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync(decision.ToString(), "AttendancePunch", p.Id, $"{e.FullName} {local:yyyy-MM-dd HH:mm}", before?.ToString(), $"{decision}: {note}", ct);
+            return Result<bool>.Ok(true);
+        }, x => x.Succeeded, ct);
+
+    public async Task<Result<IReadOnlyList<RefusedPunchDto>>> RefusedAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
+    {
+        if (to < from || to.DayNumber - from.DayNumber >= MaxReviewDays) return Result<IReadOnlyList<RefusedPunchDto>>.Fail($"الفترة غير صالحة (حتى {MaxReviewDays} يوماً)");
+        var (start, end) = (HrCommon.ToUtc(from.ToDateTime(TimeOnly.MinValue)), HrCommon.ToUtc(to.AddDays(1).ToDateTime(TimeOnly.MinValue)));
+        var staff = await EmployeeService.ScopedQueryAsync(db, scope, ct);
+        var rows = await (from x in db.RefusedPunches.AsNoTracking()
+                          join e in staff on x.EmployeeId equals e.Id
+                          where x.AttemptedAt >= start && x.AttemptedAt < end
+                          orderby x.AttemptedAt descending
+                          select new { x, e.EmployeeNumber, e.FullName }).Take(1000).ToListAsync(ct);
+        var ids = rows.Select(r => r.x.SiteId).OfType<long>().Distinct().ToList();
+        var sites = await db.Sites.IgnoreQueryFilters().AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
+        return Result<IReadOnlyList<RefusedPunchDto>>.Ok(rows.Select(r => new RefusedPunchDto(r.x.Id, r.x.EmployeeId, r.EmployeeNumber, r.FullName,
+            r.x.AttemptedAt, r.x.Reason.ToString(), r.x.SiteId is { } s ? sites.GetValueOrDefault(s) : null, r.x.DistanceMeters, r.x.AccuracyMeters, r.x.DeviceInfo)).ToList());
     }
 
     /// <summary>
@@ -365,14 +471,15 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
     }
 
     private static MyPunchDto PunchDto(AttendancePunch p, IReadOnlyDictionary<long, string> sites) =>
-        new(p.PunchedAt, p.Source.ToString(), p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters);
+        new(p.PunchedAt, p.Source.ToString(), p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters,
+            p.Decision == PunchDecision.Rejected, p.Decision == PunchDecision.Rejected ? p.DecisionNote : null);
 
     private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct,
         Func<DateOnly, bool>? planned = null, bool withPunches = false)
     {
         var today = HrCommon.TodayLocal();
         var ids = employees.Select(e => e.Id).ToList();
-        var ctx = await ContextAsync(ids, from, to, ct);
+        var ctx = await ContextAsync(db, ids, from, to, ct);
         if (planned is not null) foreach (var cell in ctx.Cells.Keys.Where(k => k.Item2 > today && !planned(k.Item2)).ToList()) ctx.Cells.Remove(cell);
         var exceptions = (await db.AttendanceExceptions.AsNoTracking()
             .Where(x => ids.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct));
@@ -386,8 +493,9 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             var window = exp.Shift is { } sh ? AttendanceClassifier.Window(d, sh.StartTime, sh.EndTime, sh.GraceMinutes) : null;
             var dayStart = window?.StartLocal - AttendanceClassifier.EarlyWindow ?? d.ToDateTime(TimeOnly.MinValue);
             var dayEnd = window?.EndLocal + AttendanceClassifier.LateWindow ?? d.AddDays(1).ToDateTime(TimeOnly.MinValue);
-            var punches = ctx.Punches[e.Id].Select(p => (Local: HrCommon.ToLocal(p.PunchedAt), p.Source, Row: p))
+            var taken = ctx.Punches[e.Id].Select(p => (Local: HrCommon.ToLocal(p.PunchedAt), p.Source, Row: p))
                 .Where(p => p.Local >= dayStart && p.Local < dayEnd).OrderBy(p => p.Local).ToList();
+            var punches = taken.Where(p => p.Row.Decision != PunchDecision.Rejected).ToList();
             var mine = exceptions.Where(x => x.EmployeeId == e.Id && x.Date == d).Select(x => ExceptionDto(x, names)).ToList();
             var state = exp.State == "Shift"
                 ? d > today ? "Planned" : mine.Any(x => x.Status == nameof(AttendanceExceptionStatus.Pending)) ? "Exception" : punches.Count > 0 ? "Present" : "Unprocessed"
@@ -396,7 +504,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 punches.Count > 0 ? punches[0].Local.ToString("HH:mm") : null,
                 punches.Count > 1 ? punches[^1].Local.ToString("HH:mm") : null,
                 punches.Select(p => p.Source.ToString()).Distinct().ToList(), state, mine,
-                withPunches ? punches.Select(p => PunchDto(p.Row, sites)).ToList() : null));
+                withPunches ? taken.Select(p => PunchDto(p.Row, sites)).ToList() : null));
         }
         return result;
     }
@@ -426,7 +534,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         if (x is null || !await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).AnyAsync(e => e.Id == x.EmployeeId, ct))
             return Result<AttendanceExceptionDto>.Fail("الاستثناء غير موجود");
         if (x.Status != AttendanceExceptionStatus.Pending) return Result<AttendanceExceptionDto>.Fail("عولج الاستثناء مسبقاً");
-        if ((await ClosedMonthsAsync(ct)).Contains((x.Date.Year, x.Date.Month))) return Result<AttendanceExceptionDto>.Fail("الشهر مقفل");
+        if ((await ClosedMonthsAsync(db, ct)).Contains((x.Date.Year, x.Date.Month))) return Result<AttendanceExceptionDto>.Fail("الشهر مقفل");
         if (!Enum.TryParse<AttendanceResolution>(r.Resolution, true, out var resolution) || !Enum.IsDefined(resolution))
             return Result<AttendanceExceptionDto>.Fail("قرار المعالجة غير صالح");
         var note = CoreGuards.Clean(r.Note);
@@ -491,7 +599,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         return Result<AttendancePeriodDto>.Ok(await PeriodAsync(year, month, ct));
     }
 
-    private async Task<HashSet<(int, int)>> ClosedMonthsAsync(CancellationToken ct) =>
+    internal static async Task<HashSet<(int, int)>> ClosedMonthsAsync(AppDbContext db, CancellationToken ct) =>
         (await db.AttendancePeriods.AsNoTracking().Select(p => new { p.Year, p.Month }).ToListAsync(ct))
         .Select(p => (p.Year, p.Month)).ToHashSet();
 }
