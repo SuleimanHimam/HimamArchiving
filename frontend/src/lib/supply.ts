@@ -22,6 +22,13 @@ export const COUNT_SCOPES = ['Warehouse', 'OrgUnit', 'Site', 'All'] as const
 export type WorkOrderStatus = 'New' | 'InProgress' | 'AwaitingParts' | 'Closed' | 'RecommendedDisposal' | 'Cancelled'
 
 // ---- catalogue ----
+
+/** row = the line in the sheet. An error leaves the row out, a warning does not. */
+export interface ItemImportIssue { sheet: string; row: number; code: string; isError: boolean; message: string }
+export interface ItemImportResult {
+  dryRun: boolean; rows: number; added: number; updated: number; unchanged: number; failed: number
+  issues: ItemImportIssue[]; newCategories: { name: string; kind: ItemKind; items: number }[]; notStored: string[]
+}
 export interface SupplySettingsDto {
   workflows: Record<string, number | null>; replacementCostPercent: number | null; warrantyAlertDays: number | null
   suspendedRequestDays: number | null; stagnantDays: number | null; countOverdueDays: number | null
@@ -209,6 +216,13 @@ export const supply = {
   items: (activeOnly = false) => d(api.get<ItemDto[]>(`${base}/catalog/items`, { params: { activeOnly } })),
   saveItem: (id: number | null, b: SaveItem) =>
     d(id ? api.put<ItemDto>(`${base}/catalog/items/${id}`, b) : api.post<ItemDto>(`${base}/catalog/items`, b)),
+  itemTemplate: () => api.get<Blob>(`${base}/catalog/items/import/template`, { responseType: 'blob' }).then((r) => r.data),
+  /** Checked only, unless dryRun is false. Hundreds of items are written one by one, so there is no time limit. */
+  importItems: (file: File, params: { kind?: ItemKind; update: boolean; dryRun: boolean }) => {
+    const form = new FormData()
+    form.append('file', file)
+    return d(api.post<ItemImportResult>(`${base}/catalog/items/import`, form, { timeout: 0, params }))
+  },
   warehouses: () => d(api.get<WarehouseDto[]>(`${base}/catalog/warehouses`)),
   saveWarehouse: (id: number | null, b: SaveWarehouse) =>
     d(id ? api.put<WarehouseDto>(`${base}/catalog/warehouses/${id}`, b) : api.post<WarehouseDto>(`${base}/catalog/warehouses`, b)),

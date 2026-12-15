@@ -50,6 +50,23 @@ public sealed class SupplyCatalogController(ISupplyCatalogService catalog) : Con
     [HasPermission("SupplyItems.Edit")]
     public async Task<IActionResult> UpdateItem(long id, [FromBody] SaveItemRequest r, CancellationToken ct) => this.From(await catalog.SaveItemAsync(id, r, ct));
 
+    [HttpGet("items/import/template")]
+    [HasPermission("SupplyItems.Edit")]
+    public IActionResult ItemTemplate([FromServices] IItemImportService import) =>
+        File(import.Template(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "items.xlsx");
+
+    /// <summary>With <paramref name="dryRun"/> the file is checked and nothing is written.</summary>
+    [HttpPost("items/import")]
+    [HasPermission("SupplyItems.Edit")]
+    [RequestSizeLimit(20_000_000)]
+    public async Task<IActionResult> ImportItems(IFormFile file, [FromQuery] string? kind, [FromServices] IItemImportService import, CancellationToken ct,
+        [FromQuery] bool update = false, [FromQuery] bool dryRun = true)
+    {
+        if (file is null || file.Length == 0) return BadRequest(new { error = "اختر ملف المواد" });
+        await using var stream = file.OpenReadStream();
+        return this.From(await import.ImportAsync(stream, new ItemImportOptions(update, kind, dryRun), ct));
+    }
+
     [HttpGet("warehouses")]
     [HasPermission("SupplyRequests.Create")]
     public async Task<IActionResult> Warehouses(CancellationToken ct) => Ok(await catalog.WarehousesAsync(ct));

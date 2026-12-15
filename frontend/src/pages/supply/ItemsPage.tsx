@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderPlus, Pencil, Plus, Tag } from 'lucide-react'
+import { FolderPlus, Pencil, Plus, Tag, Upload } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { supply, num, ITEM_KINDS, type CategoryDto, type ItemDto, type ItemKind, type SaveCategory, type SaveItem } from '../../lib/supply'
@@ -10,6 +10,7 @@ import { useToast } from '../../components/toast'
 import { PageHead } from '../hr/hrShared'
 import { Check } from '../hr/hrtShared'
 import { BlindNote, KindPill } from './supplyShared'
+import ItemImport from './ItemImport'
 import { useWarehouses } from '../../lib/supplyHooks'
 
 type Filter = { kind: 'all' } | { kind: 'kind'; value: ItemKind } | { kind: 'category'; id: number }
@@ -27,6 +28,7 @@ export default function ItemsPage() {
   const [search, setSearch] = useState('')
   const [itemForm, setItemForm] = useState<ItemDto | 'new' | null>(null)
   const [catForm, setCatForm] = useState<CategoryDto | 'new' | null>(null)
+  const [importing, setImporting] = useState(false)
   const refresh = () => qc.invalidateQueries({ queryKey: ['supply'] })
 
   const rows = useMemo(() => {
@@ -42,12 +44,14 @@ export default function ItemsPage() {
   return (
     <div>
       <PageHead title={t('sup.item.title')}>
+        {canEdit && !importing && <button className="btn btn-ghost" onClick={() => setImporting(true)}><Upload size={15} aria-hidden /> {t('sup.item.import.open')}</button>}
         {canEdit && <button className="btn btn-ghost" onClick={() => setCatForm('new')}><FolderPlus size={15} aria-hidden /> {t('sup.item.newCategory')}</button>}
         {canEdit && <button className="btn btn-primary" onClick={() => setItemForm('new')}><Plus size={15} aria-hidden /> {t('sup.item.new')}</button>}
       </PageHead>
       <p className="muted" style={{ marginTop: '-.5rem' }}>{t('sup.item.subtitle')}</p>
       <BlindNote />
 
+      {importing && <ItemImport onDone={() => setImporting(false)} />}
       {catForm && <CategoryForm key={catForm === 'new' ? 'new' : catForm.id} existing={catForm === 'new' ? null : catForm} categories={categories}
         onDone={async () => { setCatForm(null); await refresh() }} onCancel={() => setCatForm(null)} />}
       {itemForm && <ItemForm key={itemForm === 'new' ? 'new' : itemForm.id} existing={itemForm === 'new' ? null : itemForm} categories={categories}

@@ -48,6 +48,8 @@
     <EmbeddedResource Include="Assets\Fonts\*.ttf" />
     <!-- The template sent to the Authority for its staff (employee import). Holds no data. -->
     <EmbeddedResource Include="Assets\Templates\employees.xlsx" LogicalName="employees.xlsx" />
+    <!-- The empty list of items the warehouses fill in (item import). -->
+    <EmbeddedResource Include="Assets\Templates\items.xlsx" LogicalName="items.xlsx" />
   </ItemGroup>
 
 </Project>

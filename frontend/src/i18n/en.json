@@ -917,6 +917,7 @@
       "Employee": "Employee",
       "Employees": "Employees",
       "EmployeeImport": "Employee import",
+      "ItemImport": "Item import",
       "EmployeeProfile": "Employee file",
       "EmployeeFamilyMember": "Family member",
       "EmployeeQualification": "Qualification",
@@ -2586,7 +2587,24 @@
       "min": "Minimum",
       "balance": "Balance",
       "life": "Useful life (months)",
-      "warranty": "Warranty (months)"
+      "warranty": "Warranty (months)",
+      "import": {
+        "open": "Import from Excel",
+        "title": "Import the item catalogue",
+        "hint": "The file is checked first and nothing is saved until you confirm. Codes are kept as they are, and a category that is not there is added. Quantities do not come in here but through the opening balances.",
+        "fileName": "items_template",
+        "fileKind": "Kind of the items whose kind the file does not say",
+        "noKind": "From the kind column of the file",
+        "update": "Update registered items with what the file says",
+        "updateHint": "Without this, registered items stay as they are. An empty cell clears nothing.",
+        "confirm": "Add {{added}} items and update {{updated}}?",
+        "done": "{{added}} added, {{updated}} updated",
+        "updated": "Updated",
+        "newCategories": "New categories that will be added with their items. Check their spelling:",
+        "addedCategories": "Categories added:",
+        "notStored": "Filled columns the import does not store: {{list}}",
+        "sheet": "Sheet"
+      }
     },
     "asset": {
       "fix": "Correct the asset",

@@ -120,15 +120,23 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
         (await db.Items.AsNoTracking().Include(i => i.Category).Where(i => !activeOnly || i.IsActive).OrderBy(i => i.Code).ToListAsync(ct))
         .Select(ToDto).ToList();
 
+    /// <summary>What is wrong with an item before the catalogue is looked at; null when nothing is.</summary>
+    internal static string? CheckItem(SaveItemRequest r)
+    {
+        var (code, name, unit) = (CoreGuards.Clean(r.Code), CoreGuards.Clean(r.Name), CoreGuards.Clean(r.Unit));
+        if (code.Length == 0 || name.Length == 0) return "الرمز والاسم مطلوبان";
+        if (code.Length > 32) return "الرمز أطول من 32 حرفاً";
+        if (name.Length > 200) return "الاسم أطول من 200 حرف";
+        if (unit.Length == 0) return "وحدة القياس مطلوبة";
+        if (unit.Length > 32) return "وحدة القياس أطول من 32 حرفاً";
+        if (r.ReorderLevel is < 0 || r.MinLevel is < 0) return "الحدود لا تكون سالبة";
+        return r.UsefulLifeMonths is < 0 or > 1200 || r.WarrantyMonths is < 0 or > 1200 ? "المدة غير صالحة" : null;
+    }
+
     public async Task<Result<ItemDto>> SaveItemAsync(long? id, SaveItemRequest r, CancellationToken ct = default)
     {
-        var code = CoreGuards.Clean(r.Code);
-        var name = CoreGuards.Clean(r.Name);
-        var unit = CoreGuards.Clean(r.Unit);
-        if (code.Length is 0 or > 32 || name.Length is 0 or > 200) return Result<ItemDto>.Fail("الرمز والاسم مطلوبان");
-        if (unit.Length is 0 or > 32) return Result<ItemDto>.Fail("وحدة القياس مطلوبة");
-        if (r.ReorderLevel is < 0 || r.MinLevel is < 0) return Result<ItemDto>.Fail("الحدود لا تكون سالبة");
-        if (r.UsefulLifeMonths is < 0 or > 1200 || r.WarrantyMonths is < 0 or > 1200) return Result<ItemDto>.Fail("المدة غير صالحة");
+        if (CheckItem(r) is { } problem) return Result<ItemDto>.Fail(problem);
+        var (code, name, unit) = (CoreGuards.Clean(r.Code), CoreGuards.Clean(r.Name), CoreGuards.Clean(r.Unit));
         var cat = await db.ItemCategories.FirstOrDefaultAsync(c => c.Id == r.CategoryId, ct);
         if (cat is null) return Result<ItemDto>.Fail("الفئة غير موجودة");
         if (await db.Items.AnyAsync(i => i.Code == code && i.Id != (id ?? 0), ct)) return Result<ItemDto>.Fail("رمز الصنف مستخدم");

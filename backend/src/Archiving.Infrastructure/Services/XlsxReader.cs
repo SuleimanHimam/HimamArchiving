@@ -6,7 +6,12 @@ using System.Xml.Linq;
 namespace Archiving.Infrastructure.Services;
 
 /// <summary>A cell as it was typed. <see cref="IsNumber"/>: Excel holds it as a number, which is also how it holds a date.</summary>
-internal readonly record struct XlsxCell(string Text, bool IsNumber);
+internal readonly record struct XlsxCell(string Text, bool IsNumber)
+{
+    /// <summary>The cell as a code or a number of somebody: Latin digits, and 1.23E+8 and 123.0 as 123000000 and 123.</summary>
+    public string Code => ArabicText.Digits(IsNumber && decimal.TryParse(Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)
+        && v == decimal.Truncate(v) ? v.ToString("0", CultureInfo.InvariantCulture) : Text);
+}
 
 internal sealed record XlsxSheet(string Name, IReadOnlyList<(int Number, IReadOnlyDictionary<int, XlsxCell> Cells)> Rows);
 

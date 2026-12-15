@@ -64,7 +64,7 @@ internal sealed class EmployeeSheet
         XlsxCell? Cell(string title) => columns.TryGetValue(Title(title), out var i) && cells.TryGetValue(i, out var c) ? c : null;
         string? Text(string title) => Cell(title)?.Text;
         // Numbers people type with Arabic digits, or that Excel holds as a number.
-        string? Code(string title) => Cell(title) is { } c ? ArabicText.Digits(c.IsNumber ? Whole(c.Text) : c.Text).Replace(" ", "") : null;
+        string? Code(string title) => Cell(title)?.Code.Replace(" ", "");
 
         DateOnly? Date(string title)
         {
@@ -93,9 +93,4 @@ internal sealed class EmployeeSheet
             Code(Mobile), Text(Appointment), Text(Grade), Text(JobTitle) ?? string.Empty, Text(Unit) ?? string.Empty, Text(Seat), Text(Site),
             Date(HireDate), Text(Login), Text(Email), Amount(Annual), Amount(Casual), Date(CutOff), problems);
     }
-
-    /// <summary>1.23E+8 and 123.0 as 123000000 and 123.</summary>
-    private static string Whole(string number) =>
-        decimal.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v == decimal.Truncate(v)
-            ? v.ToString("0", CultureInfo.InvariantCulture) : number;
 }
