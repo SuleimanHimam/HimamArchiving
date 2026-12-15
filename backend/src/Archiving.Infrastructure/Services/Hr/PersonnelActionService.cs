@@ -13,8 +13,8 @@ namespace Archiving.Infrastructure.Services.Hr;
 
 /// <summary>
 /// Personnel actions (operations sequence §8.3): drafted by HR, sent through the approval path the
-/// administrator attached to the action type, and applied by <see cref="PersonnelActionEffect"/> when
-/// the last level approves.
+/// administrator attached to the action type, and applied by <see cref="PersonnelActionEffectHandler"/> once the last
+/// level has approved and the effective date has come.
 /// </summary>
 public sealed class PersonnelActionService(
     AppDbContext db,
@@ -142,19 +142,26 @@ public sealed class PersonnelActionService(
             .FirstOrDefaultAsync(ct);
         if (a is null) return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Fail(NotFound);
         if (a.ApprovalRequestId is { } rid && await approvals.ProgressAsync(rid, ct) is { } progress)
+        {
+            // Cancelled after the path had ended: the request stays approved, so its trail does not know.
+            if (a.Status == PersonnelActionStatus.Cancelled && progress.Status == nameof(ApprovalRequestStatus.Approved) && a.UpdatedAt is { } cancelledAt)
+                progress = progress with { Status = "Cancelled", Steps = [.. progress.Steps, new(string.Empty, await UserNameAsync(a.UpdatedBy, ct), "Cancelled", cancelledAt, a.DecisionNote)] };
             return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Ok(progress);
+        }
 
         // Never submitted. A cancelled draft still says who cancelled it, when, and why.
         IReadOnlyList<Archiving.Application.Features.Core.ApprovalStepDto> steps = [];
         if (a.Status == PersonnelActionStatus.Cancelled && a.UpdatedAt is { } at)
         {
-            var by = a.UpdatedBy is { } u ? await db.Users.Where(x => x.Id == u).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
-            steps = [new(string.Empty, by, "Withdrawn", at, a.DecisionNote)];
+            steps = [new(string.Empty, await UserNameAsync(a.UpdatedBy, ct), "Withdrawn", at, a.DecisionNote)];
         }
         return Result<Archiving.Application.Features.Core.ApprovalProgressDto>.Ok(
             new Archiving.Application.Features.Core.ApprovalProgressDto(
                 a.Status == PersonnelActionStatus.Cancelled ? "Cancelled" : "NotSubmitted", null, null, null, steps));
     }
+
+    private async Task<string?> UserNameAsync(long? id, CancellationToken ct) =>
+        id is { } u ? await db.Users.Where(x => x.Id == u).Select(x => x.FullName).FirstOrDefaultAsync(ct) : null;
 
     public async Task<Result<PersonnelActionDto>> CancelAsync(long id, string? reason, CancellationToken ct = default)
     {
@@ -162,12 +169,15 @@ public sealed class PersonnelActionService(
         if (why.Length is 0 or > 2000) return Result<PersonnelActionDto>.Fail("سبب الإلغاء مطلوب ولا يتجاوز 2000 حرف");
         var a = await FindTrackedAsync(id, ct);
         if (a is null) return Result<PersonnelActionDto>.Fail(NotFound);
-        if (a.Status is not (PersonnelActionStatus.Draft or PersonnelActionStatus.Returned or PersonnelActionStatus.Submitted))
+        if (a.Status is not (PersonnelActionStatus.Draft or PersonnelActionStatus.Returned or PersonnelActionStatus.Submitted
+            or PersonnelActionStatus.Approved))
             return Result<PersonnelActionDto>.Fail("لا تُلغى إلا حركة لم تُنفّذ ولم تُرفض");
 
         // Withdrawing a request still with the approvers is for the person who sent it, or the System Admin
-        // (QA bug 25). Draft and returned actions stay with whoever may create actions.
-        if (a.Status == PersonnelActionStatus.Submitted && a.ApprovalRequestId is { } pendingId)
+        // (QA bug 25), and so is cancelling one that was approved and waits for its date. Draft and returned
+        // actions stay with whoever may create actions.
+        var wasApproved = a.Status == PersonnelActionStatus.Approved;
+        if ((wasApproved || a.Status == PersonnelActionStatus.Submitted) && a.ApprovalRequestId is { } pendingId)
         {
             var requester = await db.ApprovalRequests.Where(r => r.Id == pendingId).Select(r => r.RequesterUserId).FirstOrDefaultAsync(ct);
             if (requester != currentUser?.UserId && !await scope.IsSystemAdminAsync(ct))
@@ -177,13 +187,24 @@ public sealed class PersonnelActionService(
         return await db.InTransactionAsync(async () =>
         {
             // A submitted or returned action has a request on the path: withdraw it, so it leaves every inbox.
-            if (a.ApprovalRequestId is { } requestId && a.Status != PersonnelActionStatus.Draft)
+            if (a.ApprovalRequestId is { } requestId && a.Status != PersonnelActionStatus.Draft && !wasApproved)
             {
                 var withdrawn = await approvals.WithdrawAsync(requestId, why, ct);
                 if (!withdrawn.Succeeded) return Result<PersonnelActionDto>.Fail(withdrawn.Error!);
             }
             a.Status = PersonnelActionStatus.Cancelled;
             a.DecisionNote = why;
+            a.ExecutionError = null;
+            // Whoever approved it would otherwise believe it takes effect.
+            if (wasApproved && a.ApprovalRequestId is { } approved)
+            {
+                var run = await db.ApprovalRequests.Where(r => r.Id == approved).Select(r => r.WorkflowInstanceId).FirstOrDefaultAsync(ct);
+                var approvers = run is null ? [] : await db.WorkflowTasks.Where(t => t.WorkflowInstanceId == run && t.CompletedByUserId != null)
+                    .Select(t => t.CompletedByUserId!.Value).Distinct().ToListAsync(ct);
+                var title = await DueActions.TitleAsync(db, a, ct);
+                foreach (var user in approvers.Where(u => u != currentUser?.UserId))
+                    HrCommon.Notify(db, user, "أُلغيت حركة اعتمدتَها قبل نفاذها", $"{title}. السبب: {why}", ApprovalOutcomeHandler.NotificationEntityPrefix + RequestType, a.Id);
+            }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("Cancelled", "PersonnelAction", a.Id, a.ActionType.Name, newValues: why, ct: ct);
             return Result<PersonnelActionDto>.Ok((await ToDtosAsync(db, [a], ct))[0]);
@@ -349,7 +370,7 @@ public sealed class PersonnelActionService(
                 a.ActionType?.Effect.ToString() ?? string.Empty, a.EmployeeId,
                 a.EmployeeId is { } e ? names.GetValueOrDefault(e) : payload.FullName,
                 a.Status.ToString(), a.EffectiveDate, a.Reason, payload, a.BeforeJson, a.AfterJson,
-                a.ApprovalRequestId, a.ExecutedAt, a.DecisionNote, a.CreatedAt, Convert.ToBase64String(a.RowVersion), details[a.Id]);
+                a.ApprovalRequestId, a.ExecutedAt, a.DecisionNote, a.CreatedAt, Convert.ToBase64String(a.RowVersion), details[a.Id], a.ExecutionError);
         }).ToList();
     }
 }

@@ -140,6 +140,8 @@ export function WorkCalendarSettings() {
   const punchNow = { on: punch.on ?? loaded?.locationPunch ?? false, radius: punch.radius ?? loaded?.punchRadiusMeters ?? 150,
     accuracy: punch.accuracy ?? loaded?.punchMaxAccuracyMeters ?? 100, minutes: punch.minutes ?? loaded?.punchMinMinutes ?? 5,
     path: punch.path ?? loaded?.punchCorrectionWorkflowId ?? null }
+  const [roster, setRoster] = useState<{ allDays?: boolean; warn?: number }>({})
+  const rosterNow = { allDays: roster.allDays ?? loaded?.leaveAllDaysBeforeRoster ?? true, warn: roster.warn ?? loaded?.rosterWarningDays ?? 5 }
   const [h, setH] = useState({ date: '', name: '' })
 
   async function saveSettings(e: FormEvent) {
@@ -148,7 +150,8 @@ export function WorkCalendarSettings() {
       await hrTime.saveSettings({ weekendDays: loaded?.weekendDays ?? '', weekends: Object.fromEntries(CATEGORIES.map((c) => [c, weekendOf(c).join(',')])), defaultShiftTypeId: defaultShiftNow, absenceLeaveTypeId: absenceTypeNow,
         approverAbsence: approverAbsenceNow, leaveInMail: leaveInMailNow,
         locationPunch: punchNow.on, punchRadiusMeters: punchNow.radius, punchMaxAccuracyMeters: punchNow.accuracy,
-        punchMinMinutes: punchNow.minutes, punchCorrectionWorkflowId: punchNow.path })
+        punchMinMinutes: punchNow.minutes, punchCorrectionWorkflowId: punchNow.path,
+        leaveAllDaysBeforeRoster: rosterNow.allDays, rosterWarningDays: rosterNow.warn })
       toast.success(t('hr.common.saved'))
       await qc.invalidateQueries({ queryKey: ['hr', 'calendarSettings'] })
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -183,6 +186,12 @@ export function WorkCalendarSettings() {
           </fieldset>
         ))}
         <p className="muted field--wide" style={{ margin: 0 }}>{t('hrt.cal.weekendHint')}</p>
+        <div className="field--wide">
+          <Check label={t('hrt.cal.allDays')} checked={rosterNow.allDays} onChange={(v) => setRoster((x) => ({ ...x, allDays: v }))} />
+          <p className="muted">{t('hrt.cal.allDaysHint')}</p>
+        </div>
+        <LabeledInput label={t('hrt.cal.rosterWarning')} type="number" dir="ltr" min={0} max={20} required value={rosterNow.warn}
+          onChange={(e) => setRoster((x) => ({ ...x, warn: Number(e.target.value) }))} hint={t('hrt.cal.rosterWarningHint')} />
         <LabeledSelect label={t('hrt.cal.defaultShift')} value={defaultShiftNow ?? ''} onChange={(e) => setDefaultShift(e.target.value ? Number(e.target.value) : null)}>
           <option value="">{t('hrt.cal.none')}</option>
           {shifts.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.startTime}–{s.endTime})</option>)}

@@ -21,7 +21,7 @@ import { todayHebron } from '../../lib/hrtUtils'
 
 const PAGE_SIZE = 25
 
-/** الحركات الإدارية (operations sequence §8.3): draft → submit to the type's approval path → executed on approval. */
+/** الحركات الإدارية (operations sequence §8.3): draft → submit to the type's approval path → executed on the effective date. */
 export default function PersonnelActionsPage() {
   const { t } = useTranslation()
   const toast = useToast()
@@ -57,7 +57,7 @@ export default function PersonnelActionsPage() {
     if (kind === 'cancel') {
       reason = await prompt({
         title: t(a.status === 'Submitted' ? 'hr.actions.withdrawTitle' : 'hr.actions.cancelTitle'),
-        message: t(a.status === 'Submitted' ? 'hr.actions.confirmWithdraw' : 'hr.actions.confirmCancel'),
+        message: t(a.status === 'Submitted' ? 'hr.actions.confirmWithdraw' : a.status === 'Approved' ? 'hr.actions.confirmCancelApproved' : 'hr.actions.confirmCancel'),
         label: t('hr.actions.cancelReason'), required: t('hr.actions.cancelReasonRequired'),
       })
       if (reason === null) return
@@ -87,7 +87,7 @@ export default function PersonnelActionsPage() {
         <div className="form-grid">
           <LabeledSelect label={t('hr.common.status')} value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
             <option value="">{t('hr.common.all')}</option>
-            {(['Draft', 'Submitted', 'Returned', 'Executed', 'Rejected', 'Cancelled'] as const)
+            {(['Draft', 'Submitted', 'Returned', 'Approved', 'Executed', 'Rejected', 'Cancelled'] as const)
               .map((s) => <option key={s} value={s}>{t(`hr.actionStatus.${s}`)}</option>)}
           </LabeledSelect>
         </div>
@@ -115,7 +115,10 @@ export default function PersonnelActionsPage() {
                       <td>{a.actionTypeName}</td>
                       <td>{a.employeeName ?? '—'}</td>
                       <td>{day(a.effectiveDate)}</td>
-                      <td><ActionStatusPill status={a.status} /></td>
+                      <td>
+                        <ActionStatusPill status={a.status} />
+                        {a.executionError && <div style={{ color: 'var(--seal)', fontSize: '.8rem' }}>{t('hr.actions.notExecuted')}</div>}
+                      </td>
                       <td className="row-actions">
                         {editable && (
                           <>
@@ -132,12 +135,24 @@ export default function PersonnelActionsPage() {
                           <button className="btn btn-ghost btn-sm" title={t('hr.actions.withdraw')} aria-label={t('hr.actions.withdraw')}
                             onClick={() => act(a, 'cancel')}><Undo2 size={14} aria-hidden /></button>
                         )}
+                        {/* Approved, and its date has not come: the same two may still stop it. */}
+                        {canCreate && a.status === 'Approved' && (
+                          <button className="btn btn-ghost btn-sm" title={t('hr.actions.cancelAction')} aria-label={t('hr.actions.cancelAction')}
+                            onClick={() => act(a, 'cancel')}><Ban size={14} aria-hidden /></button>
+                        )}
                       </td>
                     </tr>
                     <ExpandedRow colSpan={7} expanded={open}>
                       <DetailFields>
+                        {a.status === 'Approved' && (
+                          <DetailField label={t('hr.actions.waiting')} wide>
+                            {a.executionError
+                              ? <span style={{ color: 'var(--seal)' }}>{t('hr.actions.failed', { reason: a.executionError })}</span>
+                              : t('hr.actions.waitingFor', { date: `\u2066${day(a.effectiveDate)}\u2069` })}
+                          </DetailField>
+                        )}
                         <DetailField label={t('hr.actions.reason')} wide>{a.reason}</DetailField>
-                        {a.decisionNote && <DetailField label={t('hr.actions.decisionNote')} wide>{a.decisionNote}</DetailField>}
+                        {a.decisionNote && <DetailField label={t(a.status === 'Cancelled' ? 'hr.actions.cancelReason' : 'hr.actions.decisionNote')} wide>{a.decisionNote}</DetailField>}
                         {a.details.map((d) => (
                           <DetailField key={d.field} label={t(`hr.actions.fields.${d.field}`)} wide={d.field === 'notes'}>
                             {d.before ? t('hr.actions.changed', { from: detail(d.field, d.before), to: detail(d.field, d.after) }) : detail(d.field, d.after)}
@@ -263,7 +278,8 @@ function ActionForm({ types, existing, presetEffect, onDone, onCancel }: {
         )}
 
         <LabeledInput label={t('hr.actions.effectiveDate')} type="date" required value={f.effectiveDate}
-          onChange={(e) => setF((x) => ({ ...x, effectiveDate: e.target.value }))} />
+          onChange={(e) => setF((x) => ({ ...x, effectiveDate: e.target.value }))}
+          hint={t(f.effectiveDate > todayHebron() ? 'hr.actions.effectiveLater' : 'hr.actions.effectiveNow')} />
 
         {effect === 'Hire' && (
           <>

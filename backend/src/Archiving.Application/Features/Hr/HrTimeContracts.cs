@@ -13,13 +13,18 @@ public sealed record HrSettingsDto(string WeekendDays, long? DefaultShiftTypeId,
     IReadOnlyDictionary<string, string>? Weekends = null,
     /// <summary>Punching from the employee's own device at the site: on or off, how near, and the worst accuracy taken.</summary>
     bool LocationPunch = false, int PunchRadiusMeters = 150, int PunchMaxAccuracyMeters = 100,
-    int PunchMinMinutes = 5, long? PunchCorrectionWorkflowId = null, IReadOnlyList<HrApprovalPathDto>? Paths = null);
+    int PunchMinMinutes = 5, long? PunchCorrectionWorkflowId = null, IReadOnlyList<HrApprovalPathDto>? Paths = null,
+    /// <summary>Leave of military and shift staff counts every day until the roster is published.</summary>
+    bool LeaveAllDaysBeforeRoster = true,
+    /// <summary>Days before a month that HR is told its roster is incomplete. 0 = never.</summary>
+    int RosterWarningDays = 5);
 /// <summary>An approval path a request may take. Not active: still linked, but nothing can be submitted on it.</summary>
 public sealed record HrApprovalPathDto(long Id, string Name, bool IsActive);
 public sealed record SaveHrSettingsRequest(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string? ApproverAbsence = null,
     bool? LeaveInMail = null, IReadOnlyDictionary<string, string>? Weekends = null,
     bool? LocationPunch = null, int? PunchRadiusMeters = null, int? PunchMaxAccuracyMeters = null,
-    int? PunchMinMinutes = null, long? PunchCorrectionWorkflowId = null);
+    int? PunchMinMinutes = null, long? PunchCorrectionWorkflowId = null,
+    bool? LeaveAllDaysBeforeRoster = null, int? RosterWarningDays = null);
 
 public sealed record HolidayDto(long Id, DateOnly Date, string Name, string RowVersion);
 public sealed record SaveHolidayRequest(DateOnly Date, string Name, string? RowVersion = null);
@@ -64,7 +69,9 @@ public sealed record SaveLeaveRequest(long? EmployeeId, long LeaveTypeId, DateOn
 public sealed record LeaveCheckDto(decimal Quantity, decimal? Balance, decimal? BalanceAfter, bool Sufficient,
     IReadOnlyList<string> Problems,
     /// <summary>The departures of the month with this request, when the type has a monthly limit.</summary>
-    DepartureUsageDto? Month = null);
+    DepartureUsageDto? Month = null,
+    /// <summary>Weekly days off and holidays were counted too: the employee works by a roster that is not out yet.</summary>
+    bool AllDaysCounted = false);
 
 /// <summary>A month's departures of one type against its limit. Used are approved, pending still with the approvers.</summary>
 public sealed record DepartureUsageDto(long LeaveTypeId, string LeaveTypeName, int Year, int Month, decimal LimitHours,
@@ -154,7 +161,13 @@ public sealed record RosterCellDto(long EmployeeId, DateOnly Date, string Kind, 
 public sealed record RosterEmployeeDto(long Id, string EmployeeNumber, string FullName, IReadOnlyList<DateOnly>? AwayDates = null);
 public sealed record CoverageCellDto(DateOnly Date, long ShiftTypeId, int Count, int MinCount);
 public sealed record RosterDto(long SiteId, int Year, int Month, string Status, DateTime? PublishedAt,
-    IReadOnlyList<RosterEmployeeDto> Employees, IReadOnlyList<RosterCellDto> Cells, IReadOnlyList<CoverageCellDto> Coverage);
+    IReadOnlyList<RosterEmployeeDto> Employees, IReadOnlyList<RosterCellDto> Cells, IReadOnlyList<CoverageCellDto> Coverage,
+    /// <summary>What the month still lacks from today on. Null where nothing does, or where the site does not work by a roster.</summary>
+    RosterGapsDto? Gaps = null);
+
+/// <summary>Employees who work by the roster and have days with nothing set, and how many shifts are below their minimum.</summary>
+public sealed record RosterGapsDto(IReadOnlyList<RosterEmptyDaysDto> Employees, int ShortShifts);
+public sealed record RosterEmptyDaysDto(long EmployeeId, string FullName, int Days);
 
 /// <summary>Kind "Clear" removes the cell. Leave cells cannot be overwritten.</summary>
 public sealed record RosterCellChange(long EmployeeId, DateOnly Date, string Kind, long? ShiftTypeId);

@@ -751,6 +751,7 @@
       "Comment": "Comment",
       "RequestChanges": "Returned for changes",
       "Submitted": "Submitted",
+      "ExecutionFailed": "Could not execute",
       "Resubmitted": "Resubmitted",
       "Withdrawn": "Withdrawn",
       "Cancelled": "Cancelled",
@@ -1522,6 +1523,7 @@
       "siteOnceHint": "Recorded here once; after that it changes by an approved transfer."
     },
     "actionStatus": {
+      "Approved": "Approved, awaiting its effective date",
       "Draft": "Draft",
       "Submitted": "In approval",
       "Executed": "Executed",
@@ -1542,6 +1544,13 @@
       "EndService": "End of service"
     },
     "actions": {
+      "confirmCancelApproved": "This action is approved and has not taken effect yet. Cancelling stops it, and its approvers are told.",
+      "waiting": "Execution",
+      "waitingFor": "Takes effect automatically on {{date}}",
+      "notExecuted": "Did not take effect on its date",
+      "failed": "Did not take effect: {{reason}}. It is tried again automatically once the cause is gone, or cancel it and submit another.",
+      "effectiveNow": "Takes effect as soon as it is approved",
+      "effectiveLater": "Takes effect on this date once approved, not before",
       "title": "Personnel actions",
       "new": "New action",
       "editTitle": "Edit action",
@@ -1958,6 +1967,7 @@
       "Reversal": "Reversal"
     },
     "leave": {
+      "allDays": "The shift roster is not published yet, so every day was counted, days off included.",
       "title": "Leave & departures",
       "requests": "Requests",
       "balances": "Balances",
@@ -2089,6 +2099,10 @@
       "PunchCorrected": "Records a corrected punch"
     },
     "shifts": {
+      "gaps": "The roster is incomplete",
+      "emptyDays": "Days with neither a shift nor rest",
+      "shortShifts": "Shifts below the coverage minimum: {{n}}",
+      "confirmPublishGaps": "The roster is incomplete. Publish it as it is and notify the employees?",
       "title": "Shifts",
       "roster": "Monthly roster",
       "types": "Shift types",
@@ -2244,6 +2258,10 @@
       "perMonth": "Monthly limit: {{hours}} hours"
     },
     "cal": {
+      "allDays": "Until the shift roster is published, every day of leave counts for military and shift staff",
+      "allDaysHint": "Interim until the Authority approves the rule. Once published, new leave is counted by the roster; leave approved before that does not change.",
+      "rosterWarning": "Warn of an incomplete shift roster before the month begins (days)",
+      "rosterWarningHint": "Sent to whoever edits rosters, and once more if the month begins incomplete. Zero turns it off.",
       "tab": "Week & holidays",
       "hint": "Weekend days, the default hours for staff without a roster, and the leave type absences are deducted from.",
       "defaultShift": "Default hours",
@@ -2900,6 +2918,7 @@
     "noApprover": "No approver for this stage right now. The administrator has been told, and the request moves by itself once one is set",
     "loading": "Loading…",
     "steps": {
+      "Cancelled": "cancelled it after its approval",
       "Approved": "approved",
       "Rejected": "rejected",
       "ChangesRequested": "returned for changes",

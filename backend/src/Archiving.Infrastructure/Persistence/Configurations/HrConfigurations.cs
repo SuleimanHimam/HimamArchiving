@@ -120,6 +120,7 @@ internal sealed class PersonnelActionConfiguration : IEntityTypeConfiguration<Pe
         b.Property(x => x.Reason).HasMaxLength(2000).IsRequired();
         b.Property(x => x.PayloadJson).IsRequired();
         b.Property(x => x.DecisionNote).HasMaxLength(2000);
+        b.Property(x => x.ExecutionError).HasMaxLength(500);
         b.HasIndex(x => x.Number).IsUnique().HasFilter("[number] IS NOT NULL");
         b.HasIndex(x => x.EmployeeId);
         b.HasIndex(x => x.Status);

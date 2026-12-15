@@ -83,7 +83,7 @@ function Roster() {
   }
 
   async function publish() {
-    if (!await confirm({ message: t('hrt.shifts.confirmPublish') })) return
+    if (!await confirm({ message: t(roster.data?.gaps ? 'hrt.shifts.confirmPublishGaps' : 'hrt.shifts.confirmPublish') })) return
     try {
       await hrTime.publish(siteId!, year, month)
       toast.success(t('hrt.shifts.published'))
@@ -127,6 +127,16 @@ function Roster() {
         )}
       </div>
       {!siteId && <p className="muted">{t('hrt.shifts.pickSiteHint')}</p>}
+      {/* As the server holds it; unsaved edits are not in it yet. */}
+      {roster.data?.gaps && (
+        <div role="status" style={{ border: '1px solid var(--warn)', borderRadius: 8, padding: '.6rem .8rem', margin: '0 0 1rem', display: 'grid', gap: '.25rem' }}>
+          <strong>{t('hrt.shifts.gaps')}</strong>
+          {roster.data.gaps.employees.length > 0 && (
+            <span>{t('hrt.shifts.emptyDays')}: {roster.data.gaps.employees.map((e) => `${e.fullName} (${e.days})`).join('، ')}</span>
+          )}
+          {roster.data.gaps.shortShifts > 0 && <span>{t('hrt.shifts.shortShifts', { n: roster.data.gaps.shortShifts })}</span>}
+        </div>
+      )}
       {roster.data && roster.data.employees.length === 0 && <p className="muted">{t('hrt.shifts.noStaff')}</p>}
       {roster.data && roster.data.employees.length > 0 && (
         <div className="table-scroll">

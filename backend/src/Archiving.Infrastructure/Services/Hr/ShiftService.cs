@@ -169,7 +169,13 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
     {
         var (first, last) = MonthRange(year, month);
         var away = await Secondments.LoadAsync(db, first, last, ct);
-        var staff = await SiteStaffAsync(siteId, first, last, away, ct);
+        return await BuildAsync(db, siteId, year, month, await SiteStaffAsync(siteId, first, last, away, ct), away, ct);
+    }
+
+    /// <summary>The month for these employees of the site.</summary>
+    internal static async Task<RosterDto> BuildAsync(AppDbContext db, long siteId, int year, int month, IReadOnlyList<Employee> staff, Secondments away, CancellationToken ct)
+    {
+        var (first, last) = MonthRange(year, month);
         var ids = staff.Select(e => e.Id).ToList();
         var cells = await db.ShiftAssignments.AsNoTracking()
             .Where(a => ids.Contains(a.EmployeeId) && a.Date >= first && a.Date <= last).ToListAsync(ct);
@@ -189,7 +195,7 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
             staff.Select(e => new RosterEmployeeDto(e.Id, e.EmployeeNumber, e.FullName,
                 Days(first, last).Where(d => away.SiteOn(e, d) != siteId).ToList())).ToList(),
             cells.Select(c => new RosterCellDto(c.EmployeeId, c.Date, c.Kind.ToString(), c.ShiftTypeId)).ToList(),
-            coverage);
+            coverage, await RosterGaps.FindAsync(db, siteId, first, last, staff, cells, coverage, away, HrCommon.TodayLocal(), ct));
     }
 
     /// <summary>
@@ -210,10 +216,13 @@ public sealed class ShiftService(AppDbContext db, IAccessScope scope, IAuditWrit
             all.AddRange(await db.Employees.AsNoTracking()
                 .Where(e => e.Status == EmployeeStatus.Active && visitors.Contains(e.Id) && !seen.Contains(e.Id)).ToListAsync(ct));
         }
-        return all.Where(e => Days(first, last).Any(d => away.SiteOn(e, d) == siteId)).OrderBy(e => e.FullName).ToList();
+        return AtSite(all, siteId, first, last, away);
     }
 
-    private static IEnumerable<DateOnly> Days(DateOnly first, DateOnly last)
+    internal static List<Employee> AtSite(IEnumerable<Employee> employees, long siteId, DateOnly first, DateOnly last, Secondments away) =>
+        employees.Where(e => Days(first, last).Any(d => away.SiteOn(e, d) == siteId)).OrderBy(e => e.FullName).ToList();
+
+    internal static IEnumerable<DateOnly> Days(DateOnly first, DateOnly last)
     {
         for (var d = first; d <= last; d = d.AddDays(1)) yield return d;
     }

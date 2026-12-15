@@ -107,7 +107,9 @@ public sealed record PersonnelActionPayload(
 public sealed record PersonnelActionDto(long Id, string? Number, long ActionTypeId, string ActionTypeName, string Effect,
     long? EmployeeId, string? EmployeeName, string Status, DateOnly EffectiveDate, string Reason,
     PersonnelActionPayload Payload, string? BeforeJson, string? AfterJson, long? ApprovalRequestId,
-    DateTime? ExecutedAt, string? DecisionNote, DateTime CreatedAt, string RowVersion, IReadOnlyList<ActionDetailDto>? Details = null);
+    DateTime? ExecutedAt, string? DecisionNote, DateTime CreatedAt, string RowVersion, IReadOnlyList<ActionDetailDto>? Details = null,
+    /// <summary>Approved and due, but could not take effect: why.</summary>
+    string? ExecutionError = null);
 
 /// <summary>One thing an action changes, by name. Before is null when there was nothing to replace.</summary>
 public sealed record ActionDetailDto(string Field, string? Before, string? After);

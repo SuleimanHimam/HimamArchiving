@@ -7638,6 +7638,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("datetime2")
                         .HasColumnName("executed_at");
 
+                    b.Property<string>("ExecutionError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("execution_error");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit")
                         .HasColumnName("is_deleted");
@@ -8193,6 +8198,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<long?>("DeletedBy")
                         .HasColumnType("bigint")
                         .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("GapNotifiedOn")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("gap_notified_on");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit")

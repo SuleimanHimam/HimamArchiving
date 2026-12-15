@@ -172,6 +172,7 @@ public static class DependencyInjection
         services.AddHostedService<Services.EscalationBackgroundService>();
         services.AddHostedService<Services.RetentionDispositionBackgroundService>();
         services.AddHostedService<Services.DelegationExpiryBackgroundService>();
+        services.AddHostedService<Services.HrDailyBackgroundService>();
         services.AddHostedService<Services.MetricsSnapshotBackgroundService>();
         services.AddHostedService<Services.WebhookDeliveryBackgroundService>();
         services.AddHostedService<Services.FixityVerificationBackgroundService>();

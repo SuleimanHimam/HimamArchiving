@@ -33,6 +33,9 @@ internal static class HrCommon
         /// <summary>Minutes between two punches. Five by management's decision of 2026-12-15.</summary>
         public int PunchMinMinutes { get; init; } = DefaultPunchMinutes;
         public long? PunchCorrectionWorkflowId { get; init; }
+        /// <summary>Management's decision of 2026-12-15, until the Authority says otherwise.</summary>
+        public bool LeaveAllDaysBeforeRoster { get; init; } = true;
+        public int RosterWarningDays { get; init; } = DefaultRosterWarningDays;
 
         public required IReadOnlyDictionary<EmployeeCategory, IReadOnlySet<DayOfWeek>> Weekends { private get; init; }
 
@@ -40,10 +43,13 @@ internal static class HrCommon
         public IReadOnlySet<DayOfWeek> WeekendOf(EmployeeCategory category) => Weekends[category];
     }
 
-    public const int DefaultPunchRadius = 150, DefaultPunchAccuracy = 100, DefaultPunchMinutes = 5;
+    public const int DefaultPunchRadius = 150, DefaultPunchAccuracy = 100, DefaultPunchMinutes = 5, DefaultRosterWarningDays = 5;
 
     /// <summary>Interim, until the authority says: Friday and Saturday where nothing was set.</summary>
     private static readonly IReadOnlySet<DayOfWeek> UsualWeekend = new HashSet<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Saturday };
+
+    /// <summary>Daily-wage staff have Friday alone, by management's decision of 2026-12-15; also interim.</summary>
+    private static readonly IReadOnlySet<DayOfWeek> DailyWageWeekend = new HashSet<DayOfWeek> { DayOfWeek.Friday };
 
     public static async Task<Settings> SettingsAsync(AppDbContext db, CancellationToken ct)
     {
@@ -65,28 +71,66 @@ internal static class HrCommon
                 ? accuracy : DefaultPunchAccuracy,
             PunchMinMinutes = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchMinMinutes), out var minutes) && minutes > 0 ? minutes : DefaultPunchMinutes,
             PunchCorrectionWorkflowId = long.TryParse(rows.GetValueOrDefault(HrSettingKeys.PunchCorrectionWorkflow), out var path) ? path : null,
+            LeaveAllDaysBeforeRoster = rows.GetValueOrDefault(HrSettingKeys.LeaveAllDaysBeforeRoster) != "false",
+            RosterWarningDays = int.TryParse(rows.GetValueOrDefault(HrSettingKeys.RosterWarningDays), out var ahead) && ahead >= 0 ? ahead : DefaultRosterWarningDays,
             Weekends = Enum.GetValues<EmployeeCategory>().ToDictionary(c => c,
-                c => rows.TryGetValue(HrSettingKeys.WeekendOf(c), out var own) ? WorkCalendar.ParseWeekend(own) : general),
+                c => rows.TryGetValue(HrSettingKeys.WeekendOf(c), out var own) ? WorkCalendar.ParseWeekend(own)
+                    : c == EmployeeCategory.DailyWage ? DailyWageWeekend : general),
         };
     }
 
     /// <summary>
     /// The days of the period the employee works: by the published roster on the days they are on one, by their
-    /// category's weekend and the official holidays on the rest.
+    /// category's weekend and the official holidays on the rest. Whoever works by a roster has every day counted while the
+    /// month is not published: which of its days are rest is not known yet (<c>AllDays</c>).
     /// </summary>
-    public static async Task<int> WorkingDaysAsync(AppDbContext db, Employee e, DateOnly from, DateOnly to, CancellationToken ct)
+    public static async Task<(int Days, bool AllDays)> WorkingDaysAsync(AppDbContext db, Employee e, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var weekend = (await SettingsAsync(db, ct)).WeekendOf(e.Category);
+        var settings = await SettingsAsync(db, ct);
+        var weekend = settings.WeekendOf(e.Category);
         var holidays = await HolidaysAsync(db, from, to, ct);
         var published = (await db.ShiftRosters.AsNoTracking().Where(r => r.Status == RosterStatus.Published)
             .Select(r => new { r.SiteId, r.Year, r.Month }).ToListAsync(ct)).Select(r => (r.SiteId, r.Year, r.Month)).ToHashSet();
         var cells = (await db.ShiftAssignments.AsNoTracking()
                 .Where(a => a.EmployeeId == e.Id && a.Date >= from && a.Date <= to && a.Kind != RosterCellKind.Leave && a.SiteId != null).ToListAsync(ct))
             .Where(a => published.Contains((a.SiteId!.Value, a.Date.Year, a.Date.Month))).ToDictionary(a => a.Date, a => a.Kind);
-        var days = 0;
+        var away = settings.LeaveAllDaysBeforeRoster && await WorksByRosterAsync(db, e, from, to, ct) ? await Secondments.LoadAsync(db, from, to, ct) : null;
+        var (days, allDays) = (0, false);
         for (var d = from; d <= to; d = d.AddDays(1))
-            if (cells.TryGetValue(d, out var cell) ? cell == RosterCellKind.Shift : WorkCalendar.IsWorkingDay(d, weekend, holidays)) days++;
-        return days;
+        {
+            if (cells.TryGetValue(d, out var cell)) days += cell == RosterCellKind.Shift ? 1 : 0;
+            else if (WorkCalendar.IsWorkingDay(d, weekend, holidays)) days++;
+            else if (away is not null && !(away.SiteOn(e, d) is { } site && published.Contains((site, d.Year, d.Month)))) (days, allDays) = (days + 1, true);
+        }
+        return (days, allDays);
+    }
+
+    /// <summary>How far back a roster still tells who works by one, in months.</summary>
+    public const int RosterMemoryMonths = 2;
+
+    /// <summary>Military staff, and whoever was on a roster in the months of the period or shortly before them.</summary>
+    public static async Task<bool> WorksByRosterAsync(AppDbContext db, Employee e, DateOnly from, DateOnly to, CancellationToken ct) =>
+        e.Category == EmployeeCategory.Military || (await RosteredAsync(db, [e.Id], from.AddMonths(-RosterMemoryMonths), to, ct)).Count > 0;
+
+    public const string AdministratorRole = "System Administrator";
+
+    /// <summary>
+    /// Who is told about the employees of these units: whoever holds the permission (by role or personal grant) and has one of
+    /// the units in their row scope, so the same employees they can open. System administrators hold every permission but are
+    /// not HR, so they are left out.
+    /// </summary>
+    public static async Task<List<long>> WatchersAsync(AppDbContext db, IReadOnlyCollection<long> unitIds, string permission, CancellationToken ct)
+    {
+        var all = new HashSet<long>();
+        foreach (var id in unitIds) all.UnionWith(await Core.UnitTree.WithUnitsAboveAsync(db, id, ct));
+        var units = all.ToList();
+        return await db.Users.AsNoTracking()
+            .Where(u => u.IsActive
+                && ((u.OrgUnitId != null && units.Contains(u.OrgUnitId.Value)) || db.UserOrgUnitAccess.Any(g => g.UserId == u.Id && units.Contains(g.OrgUnitId)))
+                && !db.UserRoles.Any(ur => ur.UserId == u.Id && ur.Role.Name == AdministratorRole)
+                && (db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission.Code == permission))
+                    || db.UserPermissionGrants.Any(g => g.UserId == u.Id && db.Permissions.Any(x => x.Id == g.PermissionId && x.Code == permission))))
+            .Select(u => u.Id).ToListAsync(ct);
     }
 
     /// <summary>Those of them who work by a roster in the months of the period: it puts them on a shift or at rest some day.</summary>

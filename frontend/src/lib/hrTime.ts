@@ -20,6 +20,10 @@ export interface HrSettingsDto {
   locationPunch: boolean; punchRadiusMeters: number; punchMaxAccuracyMeters: number
   /** Minutes between two punches, and the path of «تصحيح بصمة». */
   punchMinMinutes: number; punchCorrectionWorkflowId: number | null
+  /** Leave of military and shift staff counts every day until the roster is published. */
+  leaveAllDaysBeforeRoster: boolean
+  /** Days before a month that HR is told its roster is incomplete; 0 = never. */
+  rosterWarningDays: number
   /** The approval paths there are to choose from. */
   paths: { id: number; name: string; isActive: boolean }[]
 }
@@ -69,6 +73,8 @@ export interface LeaveCheckDto {
   quantity: number; balance: number | null; balanceAfter: number | null; sufficient: boolean; problems: string[]
   /** The departures of the month with this request, when the type has a monthly limit. */
   month: DepartureUsageDto | null
+  /** Days off were counted too: the employee works by a roster that is not out yet. */
+  allDaysCounted: boolean
 }
 /** A month's departures of one type against its limit: used are approved, pending still with the approvers. */
 export interface DepartureUsageDto {
@@ -97,6 +103,8 @@ export interface RosterDto {
   siteId: number; year: number; month: number; status: 'Draft' | 'Published'; publishedAt: string | null
   employees: { id: number; employeeNumber: string; fullName: string; awayDates: string[] | null }[]; cells: RosterCellDto[]
   coverage: { date: string; shiftTypeId: number; count: number; minCount: number }[]
+  /** What the month still lacks from today on; null when nothing does, or the site does not work by a roster. */
+  gaps: { employees: { employeeId: number; fullName: string; days: number }[]; shortShifts: number } | null
 }
 export interface RosterChange { employeeId: number; date: string; kind: 'Shift' | 'Rest' | 'Clear'; shiftTypeId: number | null }
 

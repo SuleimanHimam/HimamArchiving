@@ -303,12 +303,13 @@ public sealed class ApprovalOutcomeHandler(
 
         // The engine already refuses a rejection or a return without a reason; this is the second gate.
         var reason = note?.Trim() ?? string.Empty;
-        string? resultNumber = null;
+        string? resultNumber = null, resultNote = null;
         switch (status)
         {
             case ApprovalRequestStatus.Approved:
                 await effect.OnApprovedAsync(request, ct);
                 resultNumber = await effect.ResultNumberAsync(request, ct);
+                resultNote = await effect.ResultNoteAsync(request, ct);
                 break;
             case ApprovalRequestStatus.Rejected:
                 if (reason.Length == 0) throw new DomainException("سبب الرفض مطلوب");
@@ -320,7 +321,7 @@ public sealed class ApprovalOutcomeHandler(
                 break;
         }
 
-        await NotifyRequesterAsync(request, status, reason, resultNumber, ct);
+        await NotifyRequesterAsync(request, status, reason, resultNumber, resultNote, ct);
     }
 
     public async Task<IReadOnlyDictionary<string, string?>> ConditionFieldsAsync(long approvalRequestId, CancellationToken ct)
@@ -342,7 +343,7 @@ public sealed class ApprovalOutcomeHandler(
     /// notification matches what the requester sees in their list; the request number stays in the body.
     /// </summary>
     private async Task NotifyRequesterAsync(ApprovalRequest request, ApprovalRequestStatus status, string reason,
-        string? resultNumber, CancellationToken ct)
+        string? resultNumber, string? resultNote, CancellationToken ct)
     {
         if (request.RequesterUserId is not { } requester) return;
         var decider = currentUser?.UserId is { } me
@@ -362,7 +363,7 @@ public sealed class ApprovalOutcomeHandler(
         {
             RecipientUserId = requester,
             Title = title,
-            Body = body,
+            Body = resultNote is null ? body : $"{body} {resultNote}",
             Type = status == ApprovalRequestStatus.Approved ? NotificationType.Info : NotificationType.Task,
             Channels = NotificationChannel.InApp,
             EntityType = NotificationEntityPrefix + request.RequestType,

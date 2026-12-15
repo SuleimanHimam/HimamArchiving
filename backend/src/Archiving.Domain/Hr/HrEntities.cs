@@ -88,6 +88,8 @@ public enum PersonnelActionStatus
     Rejected = 3,
     Returned = 4,
     Cancelled = 5,
+    /// <summary>Approved, and takes effect when its effective date comes.</summary>
+    Approved = 6,
 }
 
 /// <summary>
@@ -109,6 +111,8 @@ public class PersonnelAction : CoreEntity
     public long? ApprovalRequestId { get; set; }
     public DateTime? ExecutedAt { get; set; }
     public string? DecisionNote { get; set; }
+    /// <summary>Why an approved action did not take effect on its date. It is tried again until it does or is cancelled.</summary>
+    public string? ExecutionError { get; set; }
 
     public PersonnelActionType ActionType { get; set; } = null!;
 }

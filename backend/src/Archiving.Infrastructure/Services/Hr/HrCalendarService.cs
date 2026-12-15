@@ -23,7 +23,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId,
             s.ApproverAbsence.ToString(), s.LeaveInMail,
             Enum.GetValues<EmployeeCategory>().ToDictionary(c => c.ToString(), c => string.Join(',', s.WeekendOf(c).Order())),
-            s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters, s.PunchMinMinutes, s.PunchCorrectionWorkflowId, paths);
+            s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters, s.PunchMinMinutes, s.PunchCorrectionWorkflowId, paths,
+            s.LeaveAllDaysBeforeRoster, s.RosterWarningDays);
     }
 
     public async Task<Result<HrSettingsDto>> SaveSettingsAsync(SaveHrSettingsRequest r, CancellationToken ct = default)
@@ -58,6 +59,7 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         if (r.PunchMinMinutes is < 1 or > 120) return Result<HrSettingsDto>.Fail("الفرق بين بصمتين من 1 إلى 120 دقيقة");
         if (r.PunchCorrectionWorkflowId is { } wf && !await db.WorkflowDefinitions.AnyAsync(w => w.Id == wf && w.IsActive, ct))
             return Result<HrSettingsDto>.Fail("مسار الموافقة غير موجود أو غير مفعّل");
+        if (r.RosterWarningDays is < 0 or > 20) return Result<HrSettingsDto>.Fail("موعد تنبيه جدول المناوبات من 0 إلى 20 يوماً قبل الشهر");
         var before = await GetSettingsAsync(ct);
         await SetAsync(HrSettingKeys.WeekendDays, string.Join(',', weekend.Order()), ct);
         foreach (var (category, csv) in weekends)
@@ -72,6 +74,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
             await SetAsync(HrSettingKeys.PunchMaxAccuracyMeters, accuracy.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         if (r.PunchMinMinutes is { } minutes) await SetAsync(HrSettingKeys.PunchMinMinutes, minutes.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         if (r.PunchCorrectionWorkflowId is { } path) await SetAsync(HrSettingKeys.PunchCorrectionWorkflow, path.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+        if (r.LeaveAllDaysBeforeRoster is { } all) await SetAsync(HrSettingKeys.LeaveAllDaysBeforeRoster, all ? "true" : "false", ct);
+        if (r.RosterWarningDays is { } ahead) await SetAsync(HrSettingKeys.RosterWarningDays, ahead.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         await db.SaveChangesAsync(ct);
         var after = await GetSettingsAsync(ct);
         await audit.WriteAsync("Updated", "HrSettings", 0, "إعدادات الدوام", CoreGuards.Json(before), CoreGuards.Json(after), ct);

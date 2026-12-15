@@ -299,6 +299,7 @@ export function LeaveForm({ existing, onBehalf, mine, onDone, onCancel }: {
           style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '.6rem .8rem', display: 'grid', gap: '.25rem' }}>
           <strong>{t('hrt.leave.instantCheck')}</strong>
           <span>{t('hrt.leave.quantity')}: {check.quantity} {type ? t(`hrt.unit.${type.unit}`) : ''}</span>
+          {check.allDaysCounted && <span className="muted">{t('hrt.leave.allDays')}</span>}
           {check.balance != null && <span>{t('hrt.leave.balance')}: {check.balance} → {t('hrt.leave.after')}: {check.balanceAfter}</span>}
           {check.month && (
             <span style={check.month.over > 0 ? { color: 'var(--seal)' } : undefined}>
