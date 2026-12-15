@@ -184,16 +184,17 @@ export default function InternalComposePage() {
           description: null, body, keywords: null, fileNumber: null, recipients,
         })
       }
+      const notAttached: string[] = []
       if (attachments.length > 0) {
         setScanMsg(t('corr.uploadingAttachments', { n: attachments.length }))
         for (const f of attachments) {
           try { await internalMail.addAttachment(created.id, f) }
-          catch { toast.error(t('corr.errors.attachmentFailed', { name: f.name })) }
+          catch { notAttached.push(f.name) }
         }
         setScanMsg('')
       }
-      toast.success(t('corr.savedToast'))
-      navigate(`/app/internal/${created.id}`)
+      if (notAttached.length === 0) toast.success(t('corr.savedToast'))
+      navigate(`/app/internal/${created.id}`, { state: { notAttached } })
     } catch (e) {
       const msg = (e as { response?: { data?: { error?: string } } })?.response?.data?.error
       setError(msg ?? t('corr.errors.saveFailed'))

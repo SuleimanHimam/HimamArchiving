@@ -170,6 +170,8 @@ export interface DocumentDetail extends DocumentListItem {
   canEdit?: boolean
   canAttach?: boolean
   canRemoveAttachments?: boolean
+  /** Archived: its date and its files stay as they are. */
+  isLocked?: boolean
   /** When it was handed to the archive; null once filed or returned. */
   sentToArchiveAtUtc?: string | null
   // physicalLocationName, boxNumber, fileNumber, boxCode inherited from DocumentListItem

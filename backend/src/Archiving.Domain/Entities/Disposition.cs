@@ -59,6 +59,14 @@ public class DispositionRequest : BaseEntity
 
 /// <summary>Certificate of Destruction, signed by both the verifier and the final approver. Batch-capable
 /// (one certificate may cover several documents/requests destroyed together).</summary>
+/// <summary>What became of the paper original when the record was destroyed, as the approver stated it.</summary>
+public enum PaperOutcome
+{
+    None = 0,        // there was no paper
+    Destroyed = 1,   // destroyed with the record
+    Kept = 2,        // still held, where is in the note
+}
+
 public class DispositionCertificate : BaseEntity
 {
     public long DispositionRequestId { get; set; }
@@ -70,4 +78,9 @@ public class DispositionCertificate : BaseEntity
     public long? FinalApprovedByUserId { get; set; }
     public DateTime GeneratedAtUtc { get; set; } = DateTime.UtcNow;
     public string? PdfStorageKey { get; set; }
+    /// <summary>Null on certificates issued before it was asked for.</summary>
+    public PaperOutcome? Paper { get; set; }
+    public string? PaperNote { get; set; }
+    /// <summary>Where the paper was, kept here because the record lets go of its box.</summary>
+    public string? PaperBoxCode { get; set; }
 }

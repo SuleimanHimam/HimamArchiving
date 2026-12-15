@@ -235,9 +235,11 @@ public interface IIssueRequestService
 public sealed record CountCycleDto(long Id, string? Number, string Name, string Scope, long? WarehouseId, string? WarehouseName,
     long? OrgUnitId, string? OrgUnitName, long? SiteId, string? SiteName, DateOnly PlannedDate, bool FreezeMovements, string Status,
     IReadOnlyList<long> CommitteeEmployeeIds, IReadOnlyList<string> CommitteeNames, int EntryCount, long? AdjustmentDocumentId,
-    DateTime? ClosedAt, bool IsCommitteeMember, string RowVersion);
+    DateTime? ClosedAt, bool IsCommitteeMember, string RowVersion, long? CustodianEmployeeId = null, string? CustodianName = null,
+    string? OrganizerName = null);
 public sealed record SaveCountCycleRequest(string Name, string Scope, long? WarehouseId, long? OrgUnitId, long? SiteId,
-    DateOnly PlannedDate, bool FreezeMovements, IReadOnlyList<long> CommitteeEmployeeIds, string? RowVersion = null);
+    DateOnly PlannedDate, bool FreezeMovements, IReadOnlyList<long> CommitteeEmployeeIds, string? RowVersion = null,
+    long? CustodianEmployeeId = null);
 /// <summary>The blind sheet: what to look for, never how many are expected.</summary>
 public sealed record CountSheetLineDto(long ItemId, string ItemCode, string ItemName, string Unit, string Kind, long? WarehouseId,
     string? WarehouseName);

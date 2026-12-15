@@ -297,6 +297,8 @@ public class CountCycle : CoreEntity
     public long? SiteId { get; set; }
     public DateOnly PlannedDate { get; set; }
     public bool FreezeMovements { get; set; }
+    /// <summary>Who answers for what is counted and attends the count. Not a member of the committee.</summary>
+    public long? CustodianEmployeeId { get; set; }
     public CountStatus Status { get; set; } = CountStatus.Planning;
     public long? AdjustmentDocumentId { get; set; }
     public DateTime? ClosedAt { get; set; }

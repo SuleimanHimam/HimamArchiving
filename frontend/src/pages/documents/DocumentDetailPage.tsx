@@ -546,7 +546,7 @@ export default function DocumentDetailPage() {
             ))}
           </ul>
 
-          {doc.status === 'Archived' && (
+          {doc.isLocked && (
             <p className="muted">الوثيقة مؤرشفة ومقفلة: لا يُحذف منها مرفق، وما يضيفه الأرشيف يُسجَّل كإصدار جديد.</p>
           )}
           {doc.canAttach && (

@@ -276,6 +276,8 @@
     }
   },
   "documents": {
+    "lockedDate": "Archived: its date is fixed, and its retention counts from it",
+    "lockedRetention": "Archived: the end of retention moves later, never earlier",
     "title": "Documents",
     "kicker": "DOCUMENTS · Documents",
     "newButton": "+ New Document",
@@ -964,7 +966,22 @@
     "matchCount": "{{count}} matching on this page"
   },
   "destruction": {
+    "docDate": "Document date",
+    "paper": {
+      "title": "Paper copy",
+      "choose": "Choose what became of it",
+      "Destroyed": "Destroyed with the record",
+      "Kept": "Still kept",
+      "None": "There is no paper copy",
+      "where": "Where is the paper copy kept? *",
+      "note": "Note (optional)",
+      "box": "Box {{code}}",
+      "required": "Say what became of the paper copy",
+      "whereRequired": "Write where the paper copy is kept"
+    },
     "cert": {
+      "requester": "Requested by",
+      "bySystem": "The system (retention ended)",
       "title": "Certificate of Document Destruction",
       "issuedAt": "Issued",
       "method": "Destruction method",
@@ -1277,6 +1294,8 @@
       "Related": "Related"
     },
     "errors": {
+      "unavailable": "This correspondence cannot be opened: it does not exist, or you may not read it",
+      "sentWithout": "Sent without: {{names}}. Add the file from «Attachments» on this page.",
       "subjectRequired": "Subject is required",
       "recipientRequired": "At least one recipient is required",
       "saveFailed": "Could not save",
@@ -1386,6 +1405,15 @@
     }
   },
   "hr": {
+    "sites": {
+      "open": "Fill in work places",
+      "hint": "Employees registered without a place of work. Choose the place and tick who works there. After that it changes by a transfer or secondment only.",
+      "all": "Select all",
+      "none": "Nobody is without a place of work",
+      "more": "Showing {{shown}} of {{total}}. Fill these in to see the rest.",
+      "save": "Fill in for {{n}}",
+      "saved": "Filled in for {{filled}}, {{skipped}} left as they were"
+    },
     "common": {
       "save": "Save",
       "add": "Add",
@@ -2631,6 +2659,10 @@
       "returnHint": "The piece stays in your custody until the keeper confirms receiving it."
     },
     "count": {
+      "custodian": "Custodian present",
+      "custodianHint": "The storekeeper or whoever holds the items: attends the count and is not a member of its committee",
+      "organizer": "Organised by",
+      "whoApproves": "Approved by the manager above: not by whoever organised the count or took part in it",
       "title": "Stock count",
       "subtitle": "Blind count: the committee never sees recorded quantities; comparison is on the server",
       "new": "New count cycle",
@@ -2789,6 +2821,7 @@
     }
   },
   "hrProgress": {
+    "onlyBarredLeft": "Whoever sent it or took part in it cannot approve it, and nobody above them has an active account. The administrator has been told, and it moves by itself once one is set",
     "title": "Approval path",
     "waiting": "Waiting on",
     "since": "since {{date}}",

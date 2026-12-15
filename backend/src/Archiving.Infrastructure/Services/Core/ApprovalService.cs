@@ -47,6 +47,7 @@ public sealed class ApprovalService(
                 SourceId = r.SourceId,
                 Title = r.Title.Length > 300 ? r.Title[..300] : r.Title,
                 RequesterUserId = r.RequesterUserId ?? currentUser.UserId,
+                BarredUserIds = r.BarredUserIds is { Count: > 0 } barred ? string.Join(',', barred.Distinct()) : null,
             };
             db.ApprovalRequests.Add(request);
             await db.SaveChangesAsync(ct);
@@ -186,7 +187,7 @@ public sealed class ApprovalService(
         // Pending: the open tasks name the desk(s) it is waiting on — the person when one is resolved,
         // else the seat, so a vacant seat still says where the request is stuck.
         string? stage = null, with = null;
-        var noApprover = false;
+        var (noApprover, onlyBarred) = (false, false);
         DateTime? since = null;
         var open = tasks.Where(t => t.CompletedAt == null).ToList();
         if (request.Status == ApprovalRequestStatus.Pending && open.Count > 0)
@@ -197,11 +198,14 @@ public sealed class ApprovalService(
                 .Where(n => n is not null).Distinct());
             since = open.Min(t => t.CreatedAt);
             noApprover = true;
+            var barred = Approvers.Barred(request.RequesterUserId, request.BarredUserIds);
+            onlyBarred = open.Any(t => t.AssignedToUserId is { } u && barred.Contains(u));
             foreach (var t in open)
-                if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, request.RequesterUserId, ct)) { noApprover = false; break; }
+                if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, barred, ct)) { noApprover = false; break; }
         }
         return new ApprovalProgressDto(request.Status.ToString(), stage, string.IsNullOrEmpty(with) ? null : with, since, steps, noApprover,
-            request.Status == ApprovalRequestStatus.Pending ? open.Select(t => UserName(t.StandInForUserId)).FirstOrDefault(n => n is not null) : null);
+            request.Status == ApprovalRequestStatus.Pending ? open.Select(t => UserName(t.StandInForUserId)).FirstOrDefault(n => n is not null) : null,
+            noApprover && onlyBarred);
     }
 
     public Task<Result<ApprovalRequestDto>> ResubmitAsync(long approvalRequestId, CancellationToken ct = default) =>

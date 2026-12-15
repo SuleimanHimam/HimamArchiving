@@ -112,6 +112,8 @@ export interface ApprovalProgress {
   waitingSince: string | null
   /** Nobody can decide it as the structure stands; the administrators have been told. */
   noApprover?: boolean
+  /** That is because the approver sent it or took part in it, with nobody above them. */
+  onlyBarredLeft?: boolean
   steps: { stageName: string; actorName: string | null; action: 'Approved' | 'Rejected' | 'ChangesRequested' | 'Returned' | string; at: string; note: string | null; inPlaceOf: string | null }[]
 }
 
@@ -155,7 +157,7 @@ const d = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data)
 
 export const hrApi = {
   // core register
-  employees: (q: { search?: string; orgUnitId?: number; status?: string; category?: string; page?: number; pageSize?: number }) =>
+  employees: (q: { search?: string; orgUnitId?: number; status?: string; category?: string; page?: number; pageSize?: number; withoutSite?: boolean }) =>
     d(api.get<Paged<EmployeeDto>>('/core/employees', { params: q })),
   createEmployee: (b: SaveEmployee) => d(api.post<EmployeeDto>('/core/employees', b)),
   employeeTemplate: () => api.get('/hr/employees/import/template', { responseType: 'blob' }).then((r) => r.data as Blob),
@@ -170,6 +172,8 @@ export const hrApi = {
   },
   /** Fills in the work site of somebody registered without one (Employees.Edit); changing it is a transfer. */
   setSite: (id: number, siteId: number, rowVersion: string) => d(api.put<EmployeeDto>(`/core/employees/${id}/site`, { siteId, rowVersion })),
+  /** The same for several at once; those who already have a place of work keep it. */
+  fillSites: (siteId: number, employeeIds: number[]) => d(api.put<{ filled: number; skipped: number }>('/core/employees/sites', { siteId, employeeIds })),
   /** Links (or with null unlinks) the login account the employee signs in with (Employees.Edit; audited). */
   linkAccount: (id: number, userId: number | null, rowVersion: string) =>
     d(api.put<EmployeeDto>(`/core/employees/${id}/account`, { userId, rowVersion })),

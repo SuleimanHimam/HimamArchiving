@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useLocation, useParams, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { auth } from '../../lib/auth'
@@ -28,8 +28,10 @@ export default function InternalDetailPage() {
   const toast = useToast()
   const { confirm, choose } = useConfirmDialog()
   const id = Number(useParams().id)
+  /** Files that did not go up with the message just sent: told here for as long as the page is open, not in a passing toast. */
+  const notAttached = (useLocation().state as { notAttached?: string[] } | null)?.notAttached ?? []
 
-  const { data: item, isLoading, refetch } = useQuery({
+  const { data: item, isLoading, isError, refetch } = useQuery({
     queryKey: ['internal-mail', 'item', id],
     queryFn: () => internalMail.get(id),
     enabled: Number.isFinite(id),
@@ -73,6 +75,15 @@ export default function InternalDetailPage() {
   })
   useEffect(() => closePreviewWindow, [])
 
+  // Not allowed or not there: say so. It used to read «جارٍ التحميل» for ever (QA 87).
+  if (isError && !item) {
+    return (
+      <div className="corr-detail">
+        <p className="corr__empty" role="alert">{t('corr.errors.unavailable')}</p>
+        <button className="btn btn-ghost" onClick={() => navigate('/app/internal')}><ArrowRight size={16} className="icon-dir" aria-hidden /> {t('common.back')}</button>
+      </div>
+    )
+  }
   if (isLoading || !item) {
     return (
       <div className="corr-detail">
@@ -106,6 +117,10 @@ export default function InternalDetailPage() {
           <button className="btn btn-ghost" onClick={() => navigate('/app/internal')}><ArrowRight size={16} className="icon-dir" aria-hidden /> {t('common.back')}</button>
         </div>
       </header>
+
+      {notAttached.length > 0 && (
+        <p className="login__error" role="alert">{t('corr.errors.sentWithout', { names: notAttached.join('، ') })}</p>
+      )}
 
       <div className="detail-grid">
         <motion.section className="doc-card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>

@@ -144,6 +144,7 @@ public sealed class LifecycleService(
                 break;
             case DisposalAction.Transfer:
                 doc.Status = DocumentStatus.Archived;
+                doc.LockedAtUtc ??= DateTime.UtcNow;
                 break;
             case DisposalAction.Review:
                 doc.Status = DocumentStatus.PendingDisposal;

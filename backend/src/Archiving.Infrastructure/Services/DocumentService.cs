@@ -196,6 +196,7 @@ public sealed class DocumentService(
         var oldBox = doc.BoxId;
         doc.BoxId = box.Id;
         doc.TransitionTo(DocumentStatus.Archived, currentUser.UserId?.ToString());
+        doc.LockedAtUtc ??= DateTime.UtcNow;
         doc.ArchiveReturnReason = null;
         await db.SaveChangesAsync(ct);
         await AdjustBoxCountAsync(oldBox, box.Id, ct);
@@ -640,8 +641,17 @@ public sealed class DocumentService(
         if (!await CanAccessAsync(doc, ct)) return Result<DocumentDetail>.Fail(DocumentMessages.NoAccess);
 
         if (doc.IsTombstone) return Result<DocumentDetail>.Fail("الوثيقة مُتلَفة: يبقى سجلها كما هو");
-        if (doc.IsWithArchive && !await CanFilePhysicallyAsync(ct))
-            return Result<DocumentDetail>.Fail("الوثيقة لدى الأرشيف: يعدّلها موظفو الأرشيف فقط");
+        if (doc.IsLocked && !await CanFilePhysicallyAsync(ct))
+            return Result<DocumentDetail>.Fail("الوثيقة مؤرشفة: يعدّلها موظفو الأرشيف فقط");
+        if (doc.IsLocked && r.DocumentDate != doc.DocumentDate)
+            return Result<DocumentDetail>.Fail("الوثيقة مؤرشفة: لا يتغيّر تاريخها، فمدة الحفظ تُحسب منه");
+        if (doc.IsLocked && r.ExpiryDate is { } sooner)
+        {
+            // Once archived the end only moves later, one a renewal approved included. Without a date it counts from the registration.
+            var least = doc.ExpiryDate ?? ComputeExpiry(DateOnly.FromDateTime(doc.CreatedAt), doc.RetentionMonths);
+            if (least is { } keep && sooner < keep)
+                return Result<DocumentDetail>.Fail($"الوثيقة مؤرشفة: لا تكون نهاية الحفظ قبل {keep:yyyy-MM-dd}");
+        }
 
         // The end of retention follows the document date, and can be put later but never earlier: otherwise the ban on
         // destroying a document before it would last one edit. Left out (as when only the box changes) it stays.
@@ -654,6 +664,7 @@ public sealed class DocumentService(
             : doc.ExpiryDate == ComputeExpiry(doc.DocumentDate, doc.RetentionMonths) ? byDate
             : doc.ExpiryDate > byDate ? doc.ExpiryDate : byDate;
 
+        var (dateBefore, endBefore) = (doc.DocumentDate, doc.ExpiryDate);
         doc.Title = r.Title;
         doc.Description = r.Description;
         doc.CategoryId = r.CategoryId;
@@ -674,7 +685,11 @@ public sealed class DocumentService(
         }
 
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("Edited", EntityType, doc.Id, doc.Title, ct: ct);
+        // What its retention rests on is told before and after; the rest of an edit by the fact of it.
+        var moved = (dateBefore, endBefore) != (doc.DocumentDate, doc.ExpiryDate);
+        await audit.WriteAsync("Edited", EntityType, doc.Id, doc.Title,
+            moved ? $"date={dateBefore:yyyy-MM-dd}, retentionEnd={endBefore:yyyy-MM-dd}" : null,
+            moved ? $"date={doc.DocumentDate:yyyy-MM-dd}, retentionEnd={doc.ExpiryDate:yyyy-MM-dd}" : null, ct);
         return Result<DocumentDetail>.Ok(ToDetail(doc));
     }
 
@@ -685,7 +700,7 @@ public sealed class DocumentService(
         if (!await CanAccessAsync(doc, ct)) return Result<bool>.Fail(DocumentMessages.NoAccess);
 
         // An archived record leaves by an approved destruction, never by the bin.
-        if (doc.Status is DocumentStatus.Archived or DocumentStatus.PendingDisposal || doc.IsTombstone)
+        if (doc.LockedAtUtc is not null || doc.Status is DocumentStatus.Archived or DocumentStatus.PendingDisposal || doc.IsTombstone)
             return Result<bool>.Fail("لا تُحذف وثيقة مؤرشفة. تُتلَف بطلب إتلاف معتمد بعد انتهاء مدة حفظها");
 
         if (doc.BoxId is not null) await AdjustBoxCountAsync(doc.BoxId, null, ct);   // free a slot in the box
@@ -786,8 +801,8 @@ public sealed class DocumentService(
         if (!await CanAccessAsync(doc, ct)) return Result<DocumentAttachmentDto>.Fail(DocumentMessages.NoAccess);
 
         if (doc.IsTombstone) return Result<DocumentAttachmentDto>.Fail("الوثيقة مُتلَفة ولا تقبل مرفقات");
-        if (doc.IsWithArchive && !await CanFilePhysicallyAsync(ct))
-            return Result<DocumentAttachmentDto>.Fail("الوثيقة لدى الأرشيف: يضيف إليها موظفو الأرشيف فقط");
+        if (doc.IsLocked && !await CanFilePhysicallyAsync(ct))
+            return Result<DocumentAttachmentDto>.Fail("الوثيقة مؤرشفة: يضيف إليها موظفو الأرشيف فقط");
 
         // Any file type is accepted: the archive holds whatever a department actually
         // works with, and a global whitelist only pushed people into renaming files or
@@ -802,7 +817,7 @@ public sealed class DocumentService(
         var stored = await storage.SaveAsync($"documents/{doc.Id}", fileName, content, ct);
 
         // What an archived document held when it was archived stays what it was: the addition opens a new version of it.
-        if (doc.Status == DocumentStatus.Archived) doc.Version++;
+        if (doc.LockedAtUtc is not null || doc.Status == DocumentStatus.Archived) doc.Version++;
         var att = new DocumentAttachment
         {
             DocumentId = doc.Id,
@@ -873,7 +888,7 @@ public sealed class DocumentService(
         var att = await db.DocumentAttachments.FirstOrDefaultAsync(a => a.Id == attachmentId && a.DocumentId == documentId, ct);
         if (att is null) return Result<bool>.Fail("المرفق غير موجود");
 
-        if (doc.IsWithArchive || doc.IsTombstone) return Result<bool>.Fail("لا يُحذف مرفق من وثيقة لدى الأرشيف");
+        if (doc.IsLocked || doc.IsTombstone) return Result<bool>.Fail("لا يُحذف مرفق من وثيقة مؤرشفة");
 
         await storage.DeleteAsync(att.StorageKey, ct);
         db.DocumentAttachments.Remove(att);
@@ -920,14 +935,14 @@ public sealed class DocumentService(
     private async Task<DocumentDetail> WithRightsAsync(DocumentDetail detail, Document doc, CancellationToken ct)
     {
         var editor = await scope.HasPermissionAsync("Documents.Edit", ct);
-        var open = !doc.IsTombstone && (!doc.IsWithArchive || await CanFilePhysicallyAsync(ct));
+        var open = !doc.IsTombstone && (!doc.IsLocked || await CanFilePhysicallyAsync(ct));
         return detail with
         {
             CanSendToArchive = !doc.IsTombstone && doc.Status is DocumentStatus.Draft or DocumentStatus.Active && doc.DocumentType.RequiresPhysicalArchiving
                 && await scope.HasPermissionAsync("Documents.Archive", ct) && await MaySendAsync(doc, ct),
             CanEdit = editor && open,
             CanAttach = editor && open,
-            CanRemoveAttachments = editor && !doc.IsTombstone && !doc.IsWithArchive,
+            CanRemoveAttachments = editor && !doc.IsTombstone && !doc.IsLocked,
         };
     }
 
@@ -1057,5 +1072,6 @@ public sealed class DocumentService(
         BoxId = d.BoxId,
         ArchiveReturnReason = d.ArchiveReturnReason,
         SentToArchiveAtUtc = d.SentToArchiveAtUtc,
+        IsLocked = d.IsLocked,
     };
 }

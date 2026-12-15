@@ -108,6 +108,13 @@ public class Document : SoftDeleteEntity
     /// <summary>In the archive's hands, from the moment it is sent: its files are no longer its owner's to change.</summary>
     public bool IsWithArchive => Status is DocumentStatus.PendingArchive or DocumentStatus.Archived or DocumentStatus.PendingDisposal or DocumentStatus.Disposed;
 
+    /// <summary>When it was archived: a letter's copy from the moment it is made, any other document once the archive files
+    /// it. From then on its date, which its retention counts from, and its files stay as they are for good, also after a
+    /// renewal puts it back in use (QA 86).</summary>
+    public DateTime? LockedAtUtc { get; set; }
+
+    public bool IsLocked => LockedAtUtc is not null || IsWithArchive;
+
     /// <summary>Why it may not be destroyed yet, or null when its retention is over. Nothing is destroyed before that
     /// (interim, until the Authority rules on exceptions). Without an end date it is kept.</summary>
     public string? RetentionBlock(DateOnly today) =>

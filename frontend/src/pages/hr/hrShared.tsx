@@ -50,7 +50,7 @@ export function ApprovalSteps({ progress: data }: { progress: ApprovalProgress }
       {data.waitingStage && (
         <DetailField label={t('hrProgress.waiting')} wide>
           <strong>{data.waitingStage}</strong>
-          {data.noApprover ? <> · <strong>{t('hrProgress.noApprover')}</strong></> : data.waitingWith && <> · {data.waitingWith}{data.waitingInPlaceOf && <> {t('hrProgress.inPlaceOf', { name: data.waitingInPlaceOf })}</>}</>}
+          {data.noApprover ? <> · <strong>{t(data.onlyBarredLeft ? 'hrProgress.onlyBarredLeft' : 'hrProgress.noApprover')}</strong></> : data.waitingWith && <> · {data.waitingWith}{data.waitingInPlaceOf && <> {t('hrProgress.inPlaceOf', { name: data.waitingInPlaceOf })}</>}</>}
           {data.waitingSince && <span className="muted"> · {t('hrProgress.since', { date: day(data.waitingSince) })}</span>}
         </DetailField>
       )}

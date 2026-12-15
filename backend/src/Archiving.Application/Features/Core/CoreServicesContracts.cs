@@ -53,7 +53,7 @@ public sealed record ApprovalDetailsDto(IReadOnlyList<ApprovalFieldDto> Fields, 
 /// to each approver and one with the result, all in one thread.</param>
 public sealed record SubmitApprovalRequest(
     string RequestType, string SourceModule, long SourceId, string Title, long WorkflowDefinitionId, long? RequesterUserId = null,
-    bool InCorrespondence = false);
+    bool InCorrespondence = false, IReadOnlyCollection<long>? BarredUserIds = null);
 
 /// <summary>The paper form of a request. <paramref name="OwnerUserId"/> is whom the request is about, when somebody
 /// else may have submitted it for them.</summary>
@@ -99,10 +99,11 @@ public sealed record ApprovalStepDto(string StageName, string? ActorName, string
     string? InPlaceOf = null, bool IsHrAudit = false);
 
 /// <summary>A request's position on its path. Waiting* are set while it is pending; NoApprover when nobody can
-/// decide it as the structure stands (the administrators have been told).</summary>
+/// decide it as the structure stands (the administrators have been told); OnlyBarredLeft when that is because the approver
+/// sent it or took part in it.</summary>
 public sealed record ApprovalProgressDto(
     string Status, string? WaitingStage, string? WaitingWith, DateTime? WaitingSince, IReadOnlyList<ApprovalStepDto> Steps,
-    bool NoApprover = false, string? WaitingInPlaceOf = null);
+    bool NoApprover = false, string? WaitingInPlaceOf = null, bool OnlyBarredLeft = false);
 
 /// <summary>One open approval task. Decisions go through the workflow task endpoint by <see cref="TaskId"/>.</summary>
 public sealed record ApprovalInboxItem(

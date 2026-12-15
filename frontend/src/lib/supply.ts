@@ -127,10 +127,12 @@ export interface CountCycleDto {
   orgUnitId: number | null; orgUnitName: string | null; siteId: number | null; siteName: string | null; plannedDate: string; freezeMovements: boolean
   status: CountStatus; committeeEmployeeIds: number[]; committeeNames: string[]; entryCount: number; adjustmentDocumentId: number | null
   closedAt: string | null; isCommitteeMember: boolean; rowVersion: string
+  /** Who answers for what is counted and attends; not a member of the committee. */
+  custodianEmployeeId: number | null; custodianName: string | null; organizerName: string | null
 }
 export interface SaveCountCycle {
   name: string; scope: string; warehouseId: number | null; orgUnitId: number | null; siteId: number | null; plannedDate: string
-  freezeMovements: boolean; committeeEmployeeIds: number[]; rowVersion?: string | null
+  freezeMovements: boolean; committeeEmployeeIds: number[]; rowVersion?: string | null; custodianEmployeeId: number | null
 }
 export interface SheetLineDto { itemId: number; itemCode: string; itemName: string; unit: string; kind: ItemKind; warehouseId: number | null; warehouseName: string | null }
 export interface CountEntryDto {

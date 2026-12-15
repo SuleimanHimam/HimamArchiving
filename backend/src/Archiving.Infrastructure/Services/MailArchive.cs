@@ -108,8 +108,10 @@ internal static class MailArchive
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { lost.Add(f.Name); }
         }
-        if (lost.Count == 0) return;
-        doc.Description += $"\n\nتعذّر نقل مرفقات من المراسلة: {string.Join("، ", lost)}. أضفها يدوياً من المراسلة الأصلية.";
+        if (lost.Count > 0)
+            doc.Description += $"\n\nتعذّر نقل مرفقات من المراسلة: {string.Join("، ", lost)}. يضيفها موظف الأرشيف من المراسلة الأصلية.";
+        // Archived from this moment, whether or not it has reached the archive yet: nobody takes it or its files away.
+        doc.LockedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
     }
 

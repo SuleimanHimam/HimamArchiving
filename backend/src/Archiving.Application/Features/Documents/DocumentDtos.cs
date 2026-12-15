@@ -199,7 +199,9 @@ public sealed record DocumentDetail(
     bool CanSendToArchive = false,
     bool CanEdit = false,
     bool CanAttach = false,
-    bool CanRemoveAttachments = false);
+    bool CanRemoveAttachments = false,
+    /// <summary>Archived: its date and its files stay as they are.</summary>
+    bool IsLocked = false);
 
 public sealed record CreateDocumentRequest(
     string Title,

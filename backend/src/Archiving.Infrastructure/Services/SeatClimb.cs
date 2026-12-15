@@ -9,10 +9,10 @@ internal static class SeatClimb
     /// <summary>
     /// The manager seat above <paramref name="seatId"/>. A head's own unit is managed by their own seat,
     /// so the search starts at that unit and skips the seat itself; it climbs past vacant seats and
-    /// <paramref name="skipUser"/> (a request's requester) to the first manager who can act. When nobody
+    /// <paramref name="skip"/> (those who may not decide the request) to the first manager who can act. When nobody
     /// above can act, the first seat found is returned so the work still moves up; null at the top.
     /// </summary>
-    public static async Task<(long Seat, long? Occupant)?> AboveAsync(AppDbContext db, long seatId, long? skipUser, CancellationToken ct)
+    public static async Task<(long Seat, long? Occupant)?> AboveAsync(AppDbContext db, long seatId, IReadOnlyCollection<long> skip, CancellationToken ct)
     {
         var unitId = await db.Positions.Where(p => p.Id == seatId).Select(p => (long?)p.OrgUnitId).FirstOrDefaultAsync(ct);
         (long, long?)? first = null;
@@ -25,7 +25,7 @@ internal static class SeatClimb
             {
                 var occupant = await db.Positions.Where(p => p.Id == seat).Select(p => p.CurrentOccupantUserId ?? p.ActingUserId).FirstOrDefaultAsync(ct);
                 first ??= (seat, occupant);
-                if (occupant is { } o && o != skipUser && !await Approvers.IsOffAsync(db, o, ct)) return (seat, occupant);
+                if (occupant is { } o && !skip.Contains(o) && !await Approvers.IsOffAsync(db, o, ct)) return (seat, occupant);
             }
             cur = unit.ParentId;
         }
