@@ -28,7 +28,7 @@ export default function DiwanDetailPage() {
   const { confirm } = useConfirmDialog()
   const id = Number(useParams().id)
 
-  const { data: item, isLoading, refetch } = useQuery({
+  const { data: item, isLoading, isError, refetch } = useQuery({
     queryKey: ['diwan', 'item', id],
     queryFn: () => diwan.get(id),
     enabled: Number.isFinite(id),
@@ -76,6 +76,15 @@ export default function DiwanDetailPage() {
   })
   useEffect(() => closePreviewWindow, [])
 
+  // Not allowed or not there: say so. It used to read «جارٍ التحميل» for ever (QA 87).
+  if (isError && !item) {
+    return (
+      <div className="corr-detail">
+        <p className="corr__empty" role="alert">{t('corr.errors.unavailable')}</p>
+        <button className="btn btn-ghost" onClick={() => navigate('/app/diwan')}><ArrowRight size={16} className="icon-dir" aria-hidden /> {t('common.back')}</button>
+      </div>
+    )
+  }
   if (isLoading || !item) {
     return (
       <div className="corr-detail">

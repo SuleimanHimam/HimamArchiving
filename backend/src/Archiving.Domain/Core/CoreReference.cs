@@ -51,6 +51,9 @@ public class ApprovalRequest : CoreEntity
     public long SourceId { get; set; }
     public string Title { get; set; } = string.Empty;
     public long? RequesterUserId { get; set; }
+    /// <summary>Accounts besides the requester that may not decide it, comma separated: the module that sends it knows who had
+    /// a hand in it (whoever organised a stock count or counted in it).</summary>
+    public string? BarredUserIds { get; set; }
     public ApprovalRequestStatus Status { get; set; } = ApprovalRequestStatus.Pending;
     public long? WorkflowInstanceId { get; set; }
     public DateTime? DecidedAt { get; set; }

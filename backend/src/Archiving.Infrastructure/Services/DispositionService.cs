@@ -75,6 +75,7 @@ public sealed class DispositionService(
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.DocumentNumber).FirstOrDefault(),
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.Title).FirstOrDefault(),
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.ExpiryDate).FirstOrDefault(),
+                db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.DocumentDate).FirstOrDefault(),
                 db.Boxes.Where(bx => bx.Id == db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.BoxId).FirstOrDefault()).Select(bx => bx.BoxCode).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.RequestedByUserId).Select(u => u.FullName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.VerifiedByUserId).Select(u => u.FullName).FirstOrDefault(),
@@ -232,6 +233,20 @@ public sealed class DispositionService(
         if (doc is null) return Fail("الوثيقة غير موجودة");
         if (Blocked(req.RequestedAction, doc) is { } kept) return Fail(kept);
 
+        PaperOutcome? paper = null;
+        var paperNote = string.IsNullOrWhiteSpace(r.PaperNote) ? null : r.PaperNote.Trim();
+        if (req.RequestedAction == DispositionAction.Destroy)
+        {
+            if (!Enum.TryParse<PaperOutcome>(r.PaperOutcome, true, out var outcome) || !Enum.IsDefined(outcome))
+                return Fail("حدّد ما صار بالنسخة الورقية");
+            if (outcome == PaperOutcome.None && doc.BoxId is not null) return Fail("للوثيقة نسخة ورقية في صندوق. حدّد ما صار بها");
+            if (outcome == PaperOutcome.Kept && paperNote is null) return Fail("اكتب أين بقيت النسخة الورقية");
+            if (paperNote?.Length > 500) return Fail("ملاحظة النسخة الورقية أطول من 500 حرف");
+            paper = outcome;
+        }
+        else if (r.NewExpiryDate is { } until && (until <= Hr.HrCommon.TodayLocal() || until < doc.ExpiryDate))
+            return Fail("تاريخ التجديد يكون بعد اليوم وبعد نهاية الحفظ الحالية");
+
         req.FinalApprovedByUserId = Uid; req.FinalApprovedAtUtc = now; req.FinalApprovalNotes = r.Notes.Trim();
         req.Status = DispositionStatus.Approved;
         // Capture the box before ReleaseBoxAsync clears it; dispatched on the next SaveChanges.
@@ -248,6 +263,7 @@ public sealed class DispositionService(
             doc.IsTombstone = true;
             doc.DestroyedAtUtc = now;
             doc.Status = DocumentStatus.Disposed;
+            var boxCode = doc.BoxId is { } boxId ? await db.Boxes.Where(b => b.Id == boxId).Select(b => b.BoxCode).FirstOrDefaultAsync(ct) : null;
             await ReleaseBoxAsync(doc, ct);
 
             var cert = new DispositionCertificate
@@ -258,6 +274,9 @@ public sealed class DispositionService(
                 DestructionMethod = req.CustomMethod ?? MethodLabel(req.Method),
                 VerifiedByUserId = req.VerifiedByUserId,
                 FinalApprovedByUserId = Uid,
+                Paper = paper,
+                PaperNote = paperNote,
+                PaperBoxCode = boxCode,
             };
             db.DispositionCertificates.Add(cert);
             await db.SaveChangesAsync(ct);
@@ -272,6 +291,7 @@ public sealed class DispositionService(
         else // Renew
         {
             var newExpiry = r.NewExpiryDate ?? DateOnly.FromDateTime(now).AddYears(1);
+            if (doc.ExpiryDate > newExpiry) newExpiry = doc.ExpiryDate.Value;   // a renewal never brings the end forward
             await CompleteRenewAsync(req, doc, newExpiry, ct);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("Renewed", "Document", doc.Id, doc.DocumentNumber,
@@ -322,13 +342,15 @@ public sealed class DispositionService(
         var ends = docs.Select(d => d.ExpiryDate).ToList();
         DateOnly? retentionEnd = ends.Count > 0 && ends.All(d => d != null) ? ends.Max() : null;
         var issued = DateOnly.FromDateTime(Hr.HrCommon.ToLocal(cert.GeneratedAtUtc));
-        var reason = await db.DispositionRequests.Where(r => r.Id == requestId).Select(r => r.Reason).FirstOrDefaultAsync(ct);
+        var request = await db.DispositionRequests.Where(r => r.Id == requestId)
+            .Select(r => new { r.Reason, r.RequestedAtUtc, Requester = db.Users.Where(u => u.Id == r.RequestedByUserId).Select(u => u.FullName).FirstOrDefault() }).FirstAsync(ct);
         var verifier = await db.Users.Where(u => u.Id == cert.VerifiedByUserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
         var approver = await db.Users.Where(u => u.Id == cert.FinalApprovedByUserId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
 
         return Result<DispositionCertificateDto>.Ok(new DispositionCertificateDto(
             requestId, cert.CertificateNumber, ids, numbers, cert.DestructionMethod, verifier, approver, cert.GeneratedAtUtc,
-            retentionEnd, retentionEnd is { } end && end <= issued, reason));
+            retentionEnd, retentionEnd is { } end && end <= issued, request.Reason,
+            request.Requester, request.RequestedAtUtc, cert.Paper?.ToString(), cert.PaperNote, cert.PaperBoxCode));
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -453,6 +475,7 @@ public sealed class DispositionService(
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.DocumentNumber).FirstOrDefault(),
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.Title).FirstOrDefault(),
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.ExpiryDate).FirstOrDefault(),
+                db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.DocumentDate).FirstOrDefault(),
                 db.Boxes.Where(bx => bx.Id == db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.BoxId).FirstOrDefault()).Select(bx => bx.BoxCode).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.RequestedByUserId).Select(u => u.FullName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.VerifiedByUserId).Select(u => u.FullName).FirstOrDefault(),
@@ -464,7 +487,7 @@ public sealed class DispositionService(
     }
 
     private sealed record Row(
-        DispositionRequest R, string? DocNumber, string? DocTitle, DateOnly? ExpiryDate, string? BoxCode,
+        DispositionRequest R, string? DocNumber, string? DocTitle, DateOnly? ExpiryDate, DateOnly? DocumentDate, string? BoxCode,
         string? RequestedByName, string? VerifiedByName, string? FinalApprovedByName, string? RejectedByName,
         string? CertificateNumber);
 
@@ -480,7 +503,7 @@ public sealed class DispositionService(
             r.FinalApprovedByUserId, x.FinalApprovedByName, r.FinalApprovedAtUtc, r.FinalApprovalNotes,
             r.RejectedByUserId, x.RejectedByName, r.RejectedAtUtc, r.RejectionReason,
             r.NewExpiryDate, (int)r.Method, r.CustomMethod, r.CertificateId, x.CertificateNumber,
-            x.ExpiryDate, x.BoxCode);
+            x.ExpiryDate, x.BoxCode, x.DocumentDate);
     }
 
     private static string ActionLabel(DispositionAction a) => a switch

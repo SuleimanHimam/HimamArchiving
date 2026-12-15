@@ -288,9 +288,8 @@ public sealed class EscalationBackgroundService(
     internal static async Task<long?> ManagerOfAssigneeAsync(AppDbContext db, WorkflowTask task, CancellationToken ct)
     {
         if (task.AssignedToPositionId is not { } assignedPos) return null;
-        var skipUser = task.WorkflowInstance?.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
-            ? task.WorkflowInstance.InitiatedByUserId : null;
-        return (await SeatClimb.AboveAsync(db, assignedPos, skipUser, ct))?.Seat;
+        var barred = task.WorkflowInstance is { } instance ? await Approvers.BarredAsync(db, instance, ct) : [];
+        return (await SeatClimb.AboveAsync(db, assignedPos, barred, ct))?.Seat;
     }
 
     private static Task<long?> OccupantAsync(AppDbContext db, long positionId, CancellationToken ct) =>

@@ -32,6 +32,7 @@ export interface DispositionRequest {
   certificateNumber: string | null
   expiryDate: string | null
   boxCode: string | null
+  documentDate: string | null
 }
 
 export interface DispositionCertificate {
@@ -47,7 +48,18 @@ export interface DispositionCertificate {
   /** Whether the retention had ended when it was destroyed. */
   retentionWasOver: boolean
   reason: string | null
+  /** Null when the system raised it at the end of the retention. */
+  requestedByName: string | null
+  requestedAtUtc: string | null
+  /** Null on certificates issued before it was asked for. */
+  paperOutcome: PaperOutcome | null
+  paperNote: string | null
+  paperBoxCode: string | null
 }
+
+/** What became of the paper original. */
+export const PAPER_OUTCOMES = ['Destroyed', 'Kept', 'None'] as const
+export type PaperOutcome = (typeof PAPER_OUTCOMES)[number]
 
 export interface Paged<T> { items: T[]; page: number; pageSize: number; totalCount: number; totalPages: number }
 
@@ -75,8 +87,8 @@ export const disposition = {
     api.post<DispositionRequest>('/disposition-requests', b).then((r) => r.data),
   verify: (id: number, decision: 'Verify' | 'Reject', notes: string) =>
     api.post<DispositionRequest>(`/disposition-requests/${id}/verify`, { decision, notes }).then((r) => r.data),
-  finalApprove: (id: number, decision: 'Approve' | 'Reject', notes: string, newExpiryDate?: string | null) =>
-    api.post<DispositionRequest>(`/disposition-requests/${id}/final-approve`, { decision, notes, newExpiryDate }).then((r) => r.data),
+  finalApprove: (id: number, decision: 'Approve' | 'Reject', notes: string, paper?: { paperOutcome: PaperOutcome; paperNote: string | null }) =>
+    api.post<DispositionRequest>(`/disposition-requests/${id}/final-approve`, { decision, notes, ...paper }).then((r) => r.data),
   reject: (id: number, reason: string) =>
     api.post<DispositionRequest>(`/disposition-requests/${id}/reject`, { reason }).then((r) => r.data),
   certificate: (id: number) =>

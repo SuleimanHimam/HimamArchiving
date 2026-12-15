@@ -2,13 +2,14 @@ import { useEffect, useState, useCallback, useMemo } from 'react'
 import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
 import { auth } from '../../lib/auth'
-import { disposition, type DispositionRequest, DISPOSITION_STATUS, DISPOSITION_ACTION } from '../../lib/disposition'
+import { PAPER_OUTCOMES, type PaperOutcome, disposition, type DispositionRequest, DISPOSITION_STATUS, DISPOSITION_ACTION } from '../../lib/disposition'
 import { useToast } from '../../components/toast'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import { ShieldCheck, Gavel, CheckCircle2, User, RefreshCw, Award, X, Search, Inbox } from 'lucide-react'
 import DispositionTimeline from '../../components/DispositionTimeline'
 import DestructionCertificate from '../../components/DestructionCertificate'
+import { useTranslation } from 'react-i18next'
 import RequestDispositionModal from '../../components/RequestDispositionModal'
 import SearchSelect from '../../components/SearchSelect'
 import '../../styles/forms.css'
@@ -94,6 +95,9 @@ export default function DispositionPage() {
   const [sel, setSel] = useState<DispositionRequest | null>(null)
   const [certFor, setCertFor] = useState<number | null>(null)
   const [notes, setNotes] = useState('')
+  const { t } = useTranslation()
+  const [paper, setPaper] = useState<PaperOutcome | ''>('')
+  const [paperNote, setPaperNote] = useState('')
 
   const load = useCallback(async () => {
     try {
@@ -143,7 +147,7 @@ export default function DispositionPage() {
   const fDone = useMemo(() => applyFilters(doneQ), [applyFilters, doneQ])
   const fMine = useMemo(() => applyFilters(mineQ), [applyFilters, mineQ])
 
-  function open(r: DispositionRequest) { setSel(r); setNotes('') }
+  function open(r: DispositionRequest) { setSel(r); setNotes(''); setPaper(''); setPaperNote('') }
 
   async function act(fn: () => Promise<unknown>, ok: string) {
     setBusy(true)
@@ -161,7 +165,10 @@ export default function DispositionPage() {
   function doApprove(decision: 'Approve' | 'Reject') {
     if (!sel) return
     if (!notes.trim()) { toast.error('الملاحظات مطلوبة'); return }
-    act(() => disposition.finalApprove(sel.id, decision, notes.trim()),
+    const destroys = decision === 'Approve' && sel.requestedAction === DISPOSITION_ACTION.Destroy
+    if (destroys && !paper) { toast.error(t('destruction.paper.required')); return }
+    if (destroys && paper === 'Kept' && !paperNote.trim()) { toast.error(t('destruction.paper.whereRequired')); return }
+    act(() => disposition.finalApprove(sel.id, decision, notes.trim(), destroys && paper ? { paperOutcome: paper, paperNote: paperNote.trim() || null } : undefined),
       decision === 'Approve' ? 'تم الاعتماد النهائي وتنفيذ التصرّف' : 'تم رفض الطلب')
   }
 
@@ -302,6 +309,7 @@ export default function DispositionPage() {
                 <dt>الإجراء المطلوب</dt><dd><span className={`badge ${sel.requestedAction === DISPOSITION_ACTION.Destroy ? 'secret' : 'internal'}`}>{sel.requestedActionLabel}</span></dd>
                 <dt>السبب</dt><dd>{sel.reason}</dd>
                 <dt>الموقع الفعلي</dt><dd className="mono">{sel.boxCode ?? '—'}</dd>
+                <dt>{t('destruction.docDate')}</dt><dd className="mono">{sel.documentDate ?? '—'}</dd>
                 <dt>انتهاء الحفظ</dt><dd className="mono">{sel.expiryDate ?? '—'}</dd>
                 <dt>مُقدِّم الطلب</dt><dd>{sel.requestedByName ?? 'النظام (انتهت مدة الحفظ)'}</dd>
               </dl>
@@ -312,6 +320,25 @@ export default function DispositionPage() {
                   <strong>ملاحظات موافقة مدير القسم</strong> <span className="muted">({sel.verifiedByName})</span>
                   <p style={{ margin: '.3rem 0 0' }}>{sel.verificationNotes}</p>
                 </div>
+              )}
+
+              {stage === 'approve' && canApprove && sel.requestedAction === DISPOSITION_ACTION.Destroy && (
+                <>
+                  <label className="field field--wide">
+                    <span>{t('destruction.paper.title')} *</span>
+                    <select value={paper} onChange={(e) => setPaper(e.target.value as PaperOutcome | '')}>
+                      <option value="">{t('destruction.paper.choose')}</option>
+                      {/* One that has a box has a paper original. */}
+                      {PAPER_OUTCOMES.filter((o) => o !== 'None' || !sel.boxCode).map((o) => <option key={o} value={o}>{t(`destruction.paper.${o}`)}</option>)}
+                    </select>
+                  </label>
+                  {paper && paper !== 'None' && (
+                    <label className="field field--wide">
+                      <span>{t(paper === 'Kept' ? 'destruction.paper.where' : 'destruction.paper.note')}</span>
+                      <input value={paperNote} maxLength={500} onChange={(e) => setPaperNote(e.target.value)} />
+                    </label>
+                  )}
+                </>
               )}
 
               <label className="field field--wide">

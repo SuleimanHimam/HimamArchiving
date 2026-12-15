@@ -2,6 +2,7 @@ using System.Text;
 using Archiving.Application.Common.Interfaces;
 using Archiving.Application.Features.Disposition;
 using Archiving.Application.Features.Documents;
+using Archiving.Application.Features.InternalMail;
 using Archiving.Application.Features.Locations;
 using Archiving.Domain.Entities;
 using Archiving.Domain.Enums;
@@ -120,6 +121,15 @@ public sealed class ArchiveRulesTests
         Assert.Equal((Dept, true, "نموذج.pdf"), (doc.OwningOrgUnitId, doc.IsRestricted, Assert.Single(doc.Attachments).FileName));
         Assert.Contains("مفقود.pdf", doc.Description);       // what could not be copied is said, not lost
 
+        // Locked from that moment, though it has not been sent to the archive yet (management's decision on QA 86).
+        Assert.Equal((DocumentStatus.Active, true), (doc.Status, doc.IsLocked));
+        foreach (var who in new[] { Clerk, Keeper, Admin })
+        {
+            Assert.False((await Docs(db, User(who), files).RemoveAttachmentAsync(doc.Id, doc.Attachments.Single().Id)).Succeeded);
+            Assert.False((await Docs(db, User(who), files).DeleteAsync(doc.Id)).Succeeded);
+        }
+        Assert.True((await docs.GetAsync(doc.Id)).Value!.CanSendToArchive);
+
         Assert.True((await docs.GetAsync(doc.Id)).Succeeded);
         Assert.Equal(1, (await docs.ListAsync(new DocumentQuery(null, null, null, null, null, null))).TotalCount);
         Assert.True((await Docs(db, User(Head)).GetAsync(doc.Id)).Succeeded);
@@ -177,6 +187,86 @@ public sealed class ArchiveRulesTests
         Assert.Equal((by.AddYears(2), 1L), (db.Documents.Single().ExpiryDate!.Value, db.Documents.Single().BoxId!.Value));
     }
 
+    // ---- QA 86 ----
+
+    [Fact]
+    public async Task The_date_of_an_archived_document_is_fixed_and_so_is_the_end_of_its_retention()
+    {
+        var db = NewDb();
+        var d = Seed(db);
+        var docs = Docs(db, User(Keeper));
+        UpdateDocumentRequest Edit(DateOnly? date, DateOnly? ends) => new("عنوان جديد", null, null, null, ConfidentialityLevel.Internal, null, date, ends, null);
+
+        Assert.Contains("لا يتغيّر تاريخها", (await docs.UpdateAsync(d.Id, Edit(Today.AddYears(-11), null))).Error);
+        Assert.Contains("لا يتغيّر تاريخها", (await docs.UpdateAsync(d.Id, Edit(null, null))).Error);
+        Assert.True((await docs.UpdateAsync(d.Id, Edit(d.DocumentDate, d.ExpiryDate))).Succeeded);
+        Assert.Equal("عنوان جديد", db.Documents.Single().Title);
+
+        // One without a date counts from its registration, not from whatever is typed.
+        var undated = Seed(db);
+        (undated.DocumentDate, undated.ExpiryDate, undated.CreatedAt) = (null, null, DateTime.UtcNow);
+        db.SaveChanges();
+        Assert.False((await docs.UpdateAsync(undated.Id, Edit(null, Today.AddDays(-1)))).Succeeded);
+
+        // A renewal puts it back in use, and it stays locked; the end a renewal gave is not taken back by an edit.
+        d.LockedAtUtc = DateTime.UtcNow;
+        db.SaveChanges();
+        var renewal = (await Disposition(db, Keeper).CreateAsync(new(d.Id, (int)DispositionAction.Renew, "سبب"))).Value!;
+        var ends = d.ExpiryDate!.Value;
+        Assert.False((await Disposition(db, ArchiveHead).FinalApproveAsync(renewal.Id, new("Approve", "موافق", ends.AddYears(-1)))).Succeeded);
+        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(renewal.Id, new("Approve", "موافق", ends.AddYears(3)))).Succeeded);
+        Assert.Equal((DocumentStatus.Active, true), (d.Status, d.IsLocked));
+        Assert.False((await docs.UpdateAsync(d.Id, Edit(d.DocumentDate, ends))).Succeeded);
+        Assert.False((await docs.DeleteAsync(d.Id)).Succeeded);
+    }
+
+    [Fact]
+    public async Task The_certificate_says_who_asked_why_and_what_became_of_the_paper()
+    {
+        var db = NewDb();
+        var d = Seed(db, ends: Today.AddDays(-1));
+        d.BoxId = 1;
+        db.SaveChanges();
+        var request = (await Disposition(db, Keeper).CreateAsync(new(d.Id, (int)DispositionAction.Destroy, "انتهت الحاجة"))).Value!;
+        Assert.Equal(d.DocumentDate, request.DocumentDate);
+        Task<Archiving.Application.Common.Models.Result<DispositionRequestDto>> Approve(string? paper, string? note = null) =>
+            Disposition(db, ArchiveHead).FinalApproveAsync(request.Id, new("Approve", "موافق", PaperOutcome: paper, PaperNote: note));
+
+        Assert.Contains("النسخة الورقية", (await Approve(null)).Error);
+        Assert.Contains("نسخة ورقية في صندوق", (await Approve("None")).Error);
+        Assert.Contains("أين بقيت", (await Approve("Kept")).Error);
+        Assert.True((await Approve("Kept", "خزنة القسم")).Succeeded);
+
+        var c = (await Disposition(db, ArchiveHead).GetCertificateAsync(request.Id)).Value!;
+        Assert.Equal(("انتهت الحاجة", $"مستخدم {Keeper}", $"مستخدم {ArchiveHead}"), (c.Reason, c.RequestedByName, c.FinalApprovedByName));
+        Assert.Equal(("Kept", "خزنة القسم", "BX-1"), (c.PaperOutcome, c.PaperNote, c.PaperBoxCode));
+    }
+
+    // ---- QA 87 ----
+
+    [Fact]
+    public async Task Whoever_writes_a_message_opens_it_and_adds_files_whatever_their_clearance()
+    {
+        var me = User(Clerk, ConfidentialityLevel.Public);
+        var db = NewDb(me);
+        var mail = new InternalMailService(db, me, new Files(), new NoopAuditWriter(), Docs(db, me), new AccessScope(db, me), new NoopWorkflowService());
+        ComposeInternalRequest To(long user, ConfidentialityLevel level) => new("موضوع", null, level, Priority.Normal, null, null, null, false, null, null, null, "نص",
+            null, null, [new RecipientInput(CorrespondenceAddressing.To, RecipientKind.Employee, user, null)]);
+
+        var sent = await mail.ComposeAsync(To(Head, ConfidentialityLevel.Internal));
+        Assert.True(sent.Succeeded, sent.Error);
+        Assert.True((await mail.AddAttachmentAsync(sent.Value!.Id, "a.pdf", "application/pdf", "%PDF"u8.ToArray())).Succeeded);
+        Assert.Single((await mail.GetByIdAsync(sent.Value.Id)).Value!.Attachments);
+        Assert.Equal(1, (await mail.ListAsync(new InternalListFilter("sent", null, null, null, null))).TotalCount);
+
+        // It is not sent to somebody who could never open it.
+        db.Users.Find(Colleague)!.Clearance = ConfidentialityLevel.Public;
+        db.SaveChanges();
+        var refused = await mail.ComposeAsync(To(Colleague, ConfidentialityLevel.Internal));
+        Assert.Contains($"مستخدم {Colleague}", refused.Error);
+        Assert.True((await mail.ComposeAsync(To(Colleague, ConfidentialityLevel.Public))).Succeeded);
+    }
+
     // ---- QA 82 ----
 
     [Fact]
@@ -193,10 +283,10 @@ public sealed class ArchiveRulesTests
         var request = (await Disposition(db, Keeper).CreateAsync(Destroy(due.Id))).Value!;
         due.ExpiryDate = Today.AddYears(1);
         db.SaveChanges();
-        Assert.False((await Disposition(db, ArchiveHead).FinalApproveAsync(request.Id, new("Approve", "موافق"))).Succeeded);
+        Assert.False((await Disposition(db, ArchiveHead).FinalApproveAsync(request.Id, new("Approve", "موافق", PaperOutcome: "Destroyed"))).Succeeded);
         due.ExpiryDate = Today.AddDays(-1);
         db.SaveChanges();
-        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(request.Id, new("Approve", "موافق"))).Succeeded);
+        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(request.Id, new("Approve", "موافق", PaperOutcome: "Destroyed"))).Succeeded);
 
         var paper = (await Disposition(db, ArchiveHead).GetCertificateAsync(request.Id)).Value!;
         Assert.Equal((true, (string?)null), (paper.RetentionWasOver, paper.VerifiedByName));
@@ -220,7 +310,7 @@ public sealed class ArchiveRulesTests
         Assert.Equal(1, (await Disposition(db, Head).ListAsync("verification", 1, 50)).TotalCount);
         Assert.False((await Disposition(db, Colleague).VerifyAsync(r.Id, new("Verify", "x"))).Succeeded);
         Assert.True((await Disposition(db, Head).VerifyAsync(r.Id, new("Verify", "موافق"))).Succeeded);
-        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(r.Id, new("Approve", "موافق"))).Succeeded);
+        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(r.Id, new("Approve", "موافق", PaperOutcome: "None"))).Succeeded);
     }
 
     // ---- QA 83 ----

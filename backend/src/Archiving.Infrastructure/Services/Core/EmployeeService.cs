@@ -31,6 +31,7 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
             var visitors = (await Hr.Secondments.LoadAsync(db, today, today, ct)).To(siteId);
             query = query.Where(e => e.SiteId == siteId || visitors.Contains(e.Id));
         }
+        if (q.WithoutSite) query = query.Where(e => e.SiteId == null && e.Status != EmployeeStatus.Terminated);
         if (Enum.TryParse<EmployeeCategory>(q.Category, ignoreCase: true, out var category))
             query = query.Where(e => e.Category == category);
         if (Enum.TryParse<EmployeeStatus>(q.Status, ignoreCase: true, out var status))
@@ -125,6 +126,30 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
 
         await audit.WriteAsync("Updated", "Employee", e.Id, e.FullName, newValues: CoreGuards.Json(new { e.SiteId, Site = site }), ct: ct);
         return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
+    }
+
+    public async Task<Result<FillEmployeeSitesResult>> FillSitesAsync(FillEmployeeSitesRequest r, CancellationToken ct = default)
+    {
+        var ids = (r.EmployeeIds ?? []).Distinct().ToList();
+        if (ids.Count == 0) return Result<FillEmployeeSitesResult>.Fail("اختر موظفاً واحداً على الأقل");
+        if (ids.Count > MaxPageSize) return Result<FillEmployeeSitesResult>.Fail($"{MaxPageSize} موظف كحد أقصى في المرة الواحدة");
+        var site = await db.Sites.Where(s => s.Id == r.SiteId && s.IsActive).Select(s => s.Name).FirstOrDefaultAsync(ct);
+        if (site is null) return Result<FillEmployeeSitesResult>.Fail("مكان العمل غير موجود أو غير نشط");
+
+        var reachable = await (await ScopedAsync(ct)).Where(e => ids.Contains(e.Id) && e.SiteId == null).Select(e => e.Id).ToListAsync(ct);
+        try
+        {
+            return await db.InTransactionAsync(async () =>
+            {
+                var rows = await db.Employees.Where(e => reachable.Contains(e.Id) && e.SiteId == null).ToListAsync(ct);
+                foreach (var e in rows) e.SiteId = r.SiteId;
+                await db.SaveChangesAsync(ct);
+                foreach (var e in rows)
+                    await audit.WriteAsync("Updated", "Employee", e.Id, e.FullName, newValues: CoreGuards.Json(new { e.SiteId, Site = site }), ct: ct);
+                return Result<FillEmployeeSitesResult>.Ok(new FillEmployeeSitesResult(rows.Count, ids.Count - rows.Count));
+            }, x => x.Succeeded, ct);
+        }
+        catch (DbUpdateConcurrencyException) { return Result<FillEmployeeSitesResult>.Fail(CoreGuards.Stale); }
     }
 
     public async Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest r, CancellationToken ct = default)

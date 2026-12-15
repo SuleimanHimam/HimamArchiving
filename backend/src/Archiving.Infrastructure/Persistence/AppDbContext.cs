@@ -445,6 +445,7 @@ public class AppDbContext : DbContext
             .HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<DispositionCertificate>().Property(x => x.DocumentIds).HasColumnType(LongText);
+        b.Entity<DispositionCertificate>().Property(x => x.PaperNote).HasMaxLength(500);
         b.Entity<DispositionCertificate>().HasIndex(x => x.DispositionRequestId);
         b.Entity<DispositionCertificate>().HasIndex(x => x.CertificateNumber).IsUnique();
 

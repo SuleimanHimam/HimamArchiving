@@ -219,6 +219,7 @@ internal sealed class CountCycleConfiguration : IEntityTypeConfiguration<CountCy
         b.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<OrgUnit>().WithMany().HasForeignKey(x => x.OrgUnitId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Employee>().WithMany().HasForeignKey(x => x.CustodianEmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasMany(x => x.Committee).WithOne().HasForeignKey(m => m.CountCycleId).OnDelete(DeleteBehavior.Restrict);
         b.MapPlatformTable(SupplySchema.Name, "count_cycles");
     }

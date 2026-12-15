@@ -150,6 +150,25 @@ public class CoreEmployeeSiteTests
     }
 
     [Fact]
+    public async Task The_place_of_work_is_filled_in_for_a_group_and_those_who_have_one_keep_it()
+    {
+        using var db = NewDb();
+        db.Sites.Add(new Site { Id = 902, Code = "X", Name = "معبر تجريبي" });
+        Employee Old(string number, long unit, long? site = null) => new() { EmployeeNumber = number, FullName = $"موظف {number}", OrgUnitId = unit, JobTitle = "محاسب", SiteId = site };
+        Employee[] rows = [Old("T-1", UnitA), Old("T-2", UnitA), Old("T-3", UnitA, Hq), Old("T-4", UnitB)];
+        db.Employees.AddRange(rows);
+        await db.SaveChangesAsync();
+        Assert.Equal(3, (await Employees(db).ListAsync(new EmployeeListQuery(WithoutSite: true))).TotalCount);
+
+        // Out of the caller's reach counts as skipped, as one who has a site does.
+        var r = await Employees(db, admin: false, UnitA).FillSitesAsync(new FillEmployeeSitesRequest(902, rows.Select(e => e.Id).ToList()));
+        Assert.Equal((2, 2), (r.Value!.Filled, r.Value.Skipped));
+        Assert.Equal([902, 902, Hq, null], await db.Employees.AsNoTracking().OrderBy(e => e.Id).Select(e => e.SiteId).ToListAsync());
+        Assert.False((await Employees(db).FillSitesAsync(new FillEmployeeSitesRequest(999, [rows[3].Id]))).Succeeded);
+        Assert.False((await Employees(db).FillSitesAsync(new FillEmployeeSitesRequest(902, []))).Succeeded);
+    }
+
+    [Fact]
     public async Task A_user_account_links_to_one_employee_only()
     {
         using var db = NewDb();

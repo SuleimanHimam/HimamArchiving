@@ -68,6 +68,7 @@ public sealed class SupplyCountService(
         if (c is null) return Result<CountCycleDto>.Fail(NotFound);
         if (c.Status != CountStatus.Planning) return Result<CountCycleDto>.Fail("الدورة بدأت مسبقاً");
         if (c.Committee.Count == 0) return Result<CountCycleDto>.Fail("شكّل اللجنة أولاً");
+        if (c.CustodianEmployeeId is null) return Result<CountCycleDto>.Fail("حدّد صاحب العهدة الحاضر للجرد (أمين المستودع) من «تعديل»");
         // Only the committee can end the count, so one nobody on it can sign in to would keep the warehouse frozen.
         var members = c.Committee.Select(m => m.EmployeeId).ToList();
         if (!await db.Employees.AnyAsync(e => members.Contains(e.Id) && db.Users.Any(u => u.Id == e.UserId && u.IsActive), ct))
@@ -303,7 +304,8 @@ public sealed class SupplyCountService(
         foreach (var l in lines) doc.Lines.Add(l);
         db.SupplyDocuments.Add(doc);
         await db.SaveChangesAsync(ct);
-        if (await SupplyDocumentService.SubmitCoreAsync(db, approvals, numbering, audit, doc, ct) is { } error) return error;
+        // Whoever organised the count or took part in it does not approve what it found; it goes to the manager above them.
+        if (await SupplyDocumentService.SubmitCoreAsync(db, approvals, numbering, audit, doc, ct, await TookPartAsync(c, ct)) is { } error) return error;
         c.Status = CountStatus.Settling;
         c.AdjustmentDocumentId = doc.Id;
         await db.SaveChangesAsync(ct);
@@ -325,6 +327,16 @@ public sealed class SupplyCountService(
 
     // ---- helpers ----
 
+    /// <summary>The accounts of the organiser, the committee and the custodian.</summary>
+    private async Task<List<long>> TookPartAsync(CountCycle c, CancellationToken ct)
+    {
+        var employees = await db.CountCommitteeMembers.Where(m => m.CountCycleId == c.Id).Select(m => m.EmployeeId).ToListAsync(ct);
+        if (c.CustodianEmployeeId is { } custodian) employees.Add(custodian);
+        var accounts = await db.Employees.Where(e => employees.Contains(e.Id) && e.UserId != null).Select(e => e.UserId!.Value).ToListAsync(ct);
+        if (c.CreatedBy is { } organiser) accounts.Add(organiser);
+        return accounts;
+    }
+
     private async Task<string?> ApplyAsync(CountCycle c, SaveCountCycleRequest r, CancellationToken ct)
     {
         var name = CoreGuards.Clean(r.Name);
@@ -343,6 +355,12 @@ public sealed class SupplyCountService(
             return "عضو لجنة غير موجود أو ليس على رأس عمله";
         if (await ApproverAmongAsync(members, ct) is { } approver)
             return $"{approver} يدير اللوازم ويعتمد محضر التسوية، ومن عدّ لا يعتمد. اختر عضواً آخر";
+        if (r.CustodianEmployeeId is { } custodian)
+        {
+            if (members.Contains(custodian)) return "صاحب العهدة يحضر الجرد ولا يكون عضواً في لجنته";
+            if (!await db.Employees.AnyAsync(e => e.Id == custodian && e.Status == EmployeeStatus.Active, ct)) return "صاحب العهدة غير موجود أو ليس على رأس عمله";
+        }
+        c.CustodianEmployeeId = r.CustodianEmployeeId;
         c.Name = name; c.Scope = s; c.PlannedDate = r.PlannedDate; c.FreezeMovements = r.FreezeMovements;
         c.WarehouseId = s == CountScope.Warehouse ? r.WarehouseId : null;
         c.OrgUnitId = s == CountScope.OrgUnit ? r.OrgUnitId : null;
@@ -417,7 +435,10 @@ public sealed class SupplyCountService(
         var whs = await SupplyCommon.WarehouseNamesAsync(db, ct);
         var units = await SupplyCommon.UnitNamesAsync(db, rows.Where(c => c.OrgUnitId != null).Select(c => c.OrgUnitId!.Value), ct);
         var sites = await db.Sites.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name, ct);
-        var names = await HrCommon.NamesAsync(db, rows.SelectMany(c => c.Committee).Select(m => m.EmployeeId), ct);
+        var names = await HrCommon.NamesAsync(db, rows.SelectMany(c => c.Committee).Select(m => m.EmployeeId)
+            .Concat(rows.Select(c => c.CustodianEmployeeId).OfType<long>()), ct);
+        var organisers = rows.Select(c => c.CreatedBy).OfType<long>().Distinct().ToList();
+        var accounts = await db.Users.AsNoTracking().Where(u => organisers.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         var ids = rows.Select(c => c.Id).ToList();
         var counts = await db.CountEntries.AsNoTracking().Where(e => ids.Contains(e.CountCycleId)).GroupBy(e => e.CountCycleId)
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
@@ -426,6 +447,7 @@ public sealed class SupplyCountService(
             c.SiteId, c.SiteId is { } s ? sites.GetValueOrDefault(s) : null, c.PlannedDate, c.FreezeMovements, c.Status.ToString(),
             c.Committee.Select(m => m.EmployeeId).ToList(), c.Committee.Select(m => names.GetValueOrDefault(m.EmployeeId) ?? string.Empty).ToList(),
             counts.GetValueOrDefault(c.Id), c.AdjustmentDocumentId, c.ClosedAt, me is { } m2 && c.Committee.Any(x => x.EmployeeId == m2),
-            HrCommon.B64(c.RowVersion))).ToList();
+            HrCommon.B64(c.RowVersion), c.CustodianEmployeeId, c.CustodianEmployeeId is { } cu ? names.GetValueOrDefault(cu) : null,
+            c.CreatedBy is { } by ? accounts.GetValueOrDefault(by) : null)).ToList();
     }
 }

@@ -31,6 +31,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("BarredUserIds")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)")
+                        .HasColumnName("barred_user_ids");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("created_at");
@@ -1522,6 +1527,17 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<DateTime>("GeneratedAtUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("Paper")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PaperBoxCode")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("PaperNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<string>("PdfStorageKey")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -2018,6 +2034,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<string>("Keywords")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("LockedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<long?>("OwnerPositionId")
                         .HasColumnType("bigint");
@@ -8384,6 +8403,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("created_by");
 
+                    b.Property<long?>("CustodianEmployeeId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("custodian_employee_id");
+
                     b.Property<DateTime?>("DeletedAt")
                         .HasColumnType("datetime2")
                         .HasColumnName("deleted_at");
@@ -8451,6 +8474,8 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnName("warehouse_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CustodianEmployeeId");
 
                     b.HasIndex("Number")
                         .IsUnique()
@@ -11178,6 +11203,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
             modelBuilder.Entity("Archiving.Domain.Supply.CountCycle", b =>
                 {
+                    b.HasOne("Archiving.Domain.Core.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("CustodianEmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Archiving.Domain.Entities.OrgUnit", null)
                         .WithMany()
                         .HasForeignKey("OrgUnitId")

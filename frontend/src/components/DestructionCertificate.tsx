@@ -29,6 +29,13 @@ export default function DestructionCertificate({ requestId, onClose }: { request
     t(c.verifiedByName ? 'destruction.cert.twoSteps' : 'destruction.cert.oneStep'),
   ].join(' ')
 
+  const asked = c && `${c.requestedByName ?? t('destruction.cert.bySystem')}${c.requestedAtUtc ? ` · ${formatDateTime(c.requestedAtUtc, i18n.language)}` : ''}`
+  const paper = c?.paperOutcome && [
+    t(`destruction.paper.${c.paperOutcome}`),
+    c.paperBoxCode && t('destruction.paper.box', { code: c.paperBoxCode }),
+    c.paperNote,
+  ].filter(Boolean).join(' · ')
+
   function print() {
     if (!c) return
     // A certificate is immutable once issued (§26.3) — it must render in the
@@ -58,7 +65,9 @@ export default function DestructionCertificate({ requestId, onClose }: { request
       </div>
       <table><thead><tr><th>#</th><th>${t('destruction.cert.docNumber')}</th><th>${t('destruction.cert.docId')}</th></tr></thead><tbody>${rows}</tbody></table>
       <p>${t('destruction.cert.attestation')} ${facts}</p>
+      <p><strong>${t('destruction.cert.requester')}:</strong> ${esc(asked ?? '')}</p>
       ${c.reason ? `<p><strong>${t('destruction.cert.reason')}:</strong> ${esc(c.reason)}</p>` : ''}
+      ${paper ? `<p><strong>${t('destruction.paper.title')}:</strong> ${esc(paper)}</p>` : ''}
       <div class="sign">
         ${c.verifiedByName ? `<div>${t('destruction.cert.verifier')}<br><br>${esc(c.verifiedByName)}</div>` : ''}
         <div>${t('destruction.cert.approver')}<br><br>${esc(c.finalApprovedByName ?? '—')}</div>
@@ -90,6 +99,9 @@ export default function DestructionCertificate({ requestId, onClose }: { request
                 <dt>عدد الوثائق</dt><dd>{c.documentNumbers.length}</dd>
                 <dt>الوثائق</dt><dd className="mono">{c.documentNumbers.join('، ') || '—'}</dd>
                 {c.retentionEndDate && <><dt>انتهاء مدة الحفظ</dt><dd className="mono">{c.retentionEndDate}</dd></>}
+                <dt>{t('destruction.cert.requester')}</dt><dd>{asked}</dd>
+                {c.reason && <><dt>{t('destruction.cert.reason')}</dt><dd>{c.reason}</dd></>}
+                {paper && <><dt>{t('destruction.paper.title')}</dt><dd>{paper}</dd></>}
                 {c.verifiedByName && <><dt>{t('destruction.cert.verifier')}</dt><dd>{c.verifiedByName}</dd></>}
                 <dt>{t('destruction.cert.approver')}</dt><dd>{c.finalApprovedByName ?? '—'}</dd>
                 <dt>تاريخ الإصدار</dt><dd className="mono">{formatDateTime(c.generatedAtUtc, i18n.language)}</dd>

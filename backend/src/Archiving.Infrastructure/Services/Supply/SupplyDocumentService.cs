@@ -96,7 +96,7 @@ public sealed class SupplyDocumentService(
 
     /// <summary>Shared by the count (ADJ) and opening (OPN) flows. Returns an error, or null on success.</summary>
     internal static async Task<string?> SubmitCoreAsync(AppDbContext db, IApprovalService approvals, INumberingService numbering,
-        IAuditWriter audit, SupplyDocument d, CancellationToken ct)
+        IAuditWriter audit, SupplyDocument d, CancellationToken ct, IReadOnlyCollection<long>? barred = null)
     {
         if (d.Status is not (DocumentStatus.Draft or DocumentStatus.Returned)) return "المحضر مقدّم مسبقاً أو مغلق";
         if (d.Lines.Count == 0) return "المحضر بلا أسطر";
@@ -111,7 +111,7 @@ public sealed class SupplyDocumentService(
         return await db.InTransactionAsync<string?>(async () =>
         {
             d.Number ??= await SupplyCommon.NumberAsync(numbering, SupplyCommon.DocumentNumbering(d.Type), "المحاضر", ct);
-            var submitted = await approvals.SubmitAsync(new SubmitApprovalRequest(RequestType, "Supply", d.Id, $"{d.Number}: {d.Title}", workflowId), ct);
+            var submitted = await approvals.SubmitAsync(new SubmitApprovalRequest(RequestType, "Supply", d.Id, $"{d.Number}: {d.Title}", workflowId, BarredUserIds: barred), ct);
             if (!submitted.Succeeded) return submitted.Error;
             d.Status = DocumentStatus.Submitted;
             d.ApprovalRequestId = submitted.Value!.Id;

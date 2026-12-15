@@ -39,9 +39,14 @@ public partial class SupplyTests
 
     private sealed class StubApprovals : IApprovalService
     {
-        public Task<Result<ApprovalRequestDto>> SubmitAsync(SubmitApprovalRequest r, CancellationToken ct = default) =>
+        public SubmitApprovalRequest? Last { get; private set; }
+        public Task<Result<ApprovalRequestDto>> SubmitAsync(SubmitApprovalRequest r, CancellationToken ct = default)
+        {
+            Last = r;
+            return
             Task.FromResult(Result<ApprovalRequestDto>.Ok(new ApprovalRequestDto(0, "REQ", r.RequestType, r.SourceModule, r.SourceId, r.Title,
                 "Pending", null, DateTime.UtcNow, null, null)));
+        }
         public Task<IReadOnlyList<ApprovalRequestDto>> ListMineAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ApprovalRequestDto>>([]);
         public Task<IReadOnlyList<ApprovalInboxItem>> InboxAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ApprovalInboxItem>>([]);
         public Task<ApprovalProgressDto?> ProgressAsync(long approvalRequestId, CancellationToken ct = default) => Task.FromResult<ApprovalProgressDto?>(null);
@@ -348,7 +353,7 @@ public partial class SupplyTests
 
         // A count's adjustment goes back to the count, which can settle again.
         var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
-        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id]))).Value!;
+        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
         await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 18, null, null, null));
         foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
@@ -601,7 +606,7 @@ public partial class SupplyTests
         var f = NewDb();
         await ReceiveAsync(f);
         var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
-        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id]))).Value!;
+        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
         await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 19, null, null, null));
         foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
@@ -642,11 +647,19 @@ public partial class SupplyTests
         var noLogin = new Employee { EmployeeNumber = "T-8", FullName = "موظف د", OrgUnitId = Unit, JobTitle = "موظف" };
         f.Db.Employees.AddRange(boss, noLogin);
         await f.Db.SaveChangesAsync();
-        SupplyCountService As(long user, Scope scope) => new(f.Db, scope, new MutableCurrentUser { UserId = user }, new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
+        var approvals = new StubApprovals();
+        SupplyCountService As(long user, Scope scope) => new(f.Db, scope, new MutableCurrentUser { UserId = user }, new NoopAuditWriter(), approvals, Numbering(f.Db));
         var manager = As(9, new Scope(false, "SupplyAdmin.View", "SupplyCount.View", "SupplyCount.Create", "SupplyCount.Edit"));
         var member = As(6, new Scope(false));          // an ordinary employee: no supply right at all
         var admin = As(5, new Scope());                // not on the committee either
-        SaveCountCycleRequest Cycle(params long[] members) => new("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), true, members);
+        SaveCountCycleRequest Cycle(params long[] members) => new("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), true, members, CustodianEmployeeId: f.Keeper.Id);
+
+        // The keeper attends and is not a member, and the count does not start without naming one.
+        Assert.Contains("صاحب العهدة يحضر", (await manager.CreateAsync(Cycle(f.Keeper.Id))).Error);
+        var unattended = (await manager.CreateAsync(Cycle(f.Staff.Id) with { CustodianEmployeeId = null })).Value!;
+        Assert.Contains("صاحب العهدة الحاضر", (await manager.StartAsync(unattended.Id)).Error);
+        Assert.True((await manager.CancelAsync(unattended.Id)).Succeeded);
+        Assert.Empty(f.Db.SupplyDocuments.Where(d => d.CountCycleId == unattended.Id));   // cancelling makes no document
 
         // Whoever will approve the result is not put on the committee, and one nobody can sign in to does not start.
         Assert.Contains("مدير ج", (await manager.CreateAsync(Cycle(boss.Id, f.Staff.Id))).Error);
@@ -655,7 +668,7 @@ public partial class SupplyTests
 
         var c = (await manager.CreateAsync(Cycle(f.Staff.Id))).Value!;
         Assert.True((await manager.StartAsync(c.Id)).Succeeded);
-        Assert.Equal([c.Id], (await member.ListAsync()).Select(x => x.Id));   // their own only
+        Assert.Equal([c.Id], (await member.ListAsync()).Where(x => x.Status == "Counting").Select(x => x.Id));   // their own only
         Assert.False((await member.GetAsync(stuck.Id)).Succeeded);
 
         foreach (var outsider in new[] { manager, admin })
@@ -675,6 +688,8 @@ public partial class SupplyTests
         }
         Assert.False((await manager.SettleAsync(c.Id)).Succeeded);
         Assert.Equal("Settling", (await member.SettleAsync(c.Id)).Value!.Status);
+        // Nobody who organised it or took part in it approves what it found.
+        Assert.Contains(6, approvals.Last!.BarredUserIds!);
     }
 
     [Fact]
@@ -684,7 +699,7 @@ public partial class SupplyTests
         await ReceiveAsync(f);
         var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
         var cycle = (await counts.CreateAsync(new SaveCountCycleRequest("جرد تجريبي", "Warehouse", W1, null, null,
-            new DateOnly(2026, 11, 20), true, [f.Keeper.Id]))).Value!;
+            new DateOnly(2026, 11, 20), true, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         Assert.StartsWith("CNT-", cycle.Number);
         await counts.StartAsync(cycle.Id);
 

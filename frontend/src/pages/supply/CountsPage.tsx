@@ -66,8 +66,9 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
   const employees = useSupplyEmployees()
   const [f, setF] = useState<SaveCountCycle>(existing
     ? { name: existing.name, scope: existing.scope, warehouseId: existing.warehouseId, orgUnitId: existing.orgUnitId, siteId: existing.siteId,
-        plannedDate: existing.plannedDate, freezeMovements: existing.freezeMovements, committeeEmployeeIds: existing.committeeEmployeeIds, rowVersion: existing.rowVersion }
-    : { name: '', scope: 'Warehouse', warehouseId: null, orgUnitId: null, siteId: null, plannedDate: todayHebron(), freezeMovements: true, committeeEmployeeIds: [] })
+        plannedDate: existing.plannedDate, freezeMovements: existing.freezeMovements, committeeEmployeeIds: existing.committeeEmployeeIds, rowVersion: existing.rowVersion,
+        custodianEmployeeId: existing.custodianEmployeeId }
+    : { name: '', scope: 'Warehouse', warehouseId: null, orgUnitId: null, siteId: null, plannedDate: todayHebron(), freezeMovements: true, committeeEmployeeIds: [], custodianEmployeeId: null })
   const set = (p: Partial<SaveCountCycle>) => setF((x) => ({ ...x, ...p }))
 
   async function submit(e: FormEvent) {
@@ -88,7 +89,12 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
         {COUNT_SCOPES.map((s) => <option key={s} value={s}>{t(`sup.countScope.${s}`)}</option>)}
       </LabeledSelect>
       {f.scope === 'Warehouse' && (
-        <LabeledSelect label={t('sup.req.warehouse')} required value={f.warehouseId ?? ''} onChange={(e) => set({ warehouseId: Number(e.target.value) || null })}>
+        <LabeledSelect label={t('sup.req.warehouse')} required value={f.warehouseId ?? ''} onChange={(e) => {
+          const w = warehouses.find((x) => x.id === Number(e.target.value))
+          // Its keeper is who attends, until somebody else is chosen.
+          set({ warehouseId: w?.id ?? null, custodianEmployeeId: w?.keeperEmployeeId ?? f.custodianEmployeeId,
+            committeeEmployeeIds: f.committeeEmployeeIds.filter((x) => x !== w?.keeperEmployeeId) })
+        }}>
           <option value="" />{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </LabeledSelect>
       )}
@@ -102,11 +108,18 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
           <option value="" />{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </LabeledSelect>
       )}
+      <LabeledSelect label={t('sup.count.custodian')} value={f.custodianEmployeeId ?? ''} hint={t('sup.count.custodianHint')}
+        onChange={(e) => {
+          const who = Number(e.target.value) || null
+          set({ custodianEmployeeId: who, committeeEmployeeIds: f.committeeEmployeeIds.filter((x) => x !== who) })
+        }}>
+        <option value="" />{employees.map((e) => <option key={e.id} value={e.id}>{e.employeeNumber} · {e.fullName}</option>)}
+      </LabeledSelect>
       <Check label={t('sup.count.freeze')} checked={f.freezeMovements} onChange={(v) => set({ freezeMovements: v })} />
       <fieldset className="field--wide" style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '.5rem .8rem' }}>
         <legend className="muted" style={{ fontSize: '.8rem' }}>{t('sup.count.committee')}</legend>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.3rem 1rem', maxBlockSize: '10rem', overflow: 'auto' }}>
-          {employees.map((e) => (
+          {employees.filter((e) => e.id !== f.custodianEmployeeId).map((e) => (
             <Check key={e.id} label={`${e.employeeNumber} · ${e.fullName}`} checked={f.committeeEmployeeIds.includes(e.id)}
               onChange={(v) => set({ committeeEmployeeIds: v ? [...f.committeeEmployeeIds, e.id] : f.committeeEmployeeIds.filter((x) => x !== e.id) })} />
           ))}
@@ -165,6 +178,8 @@ export function CountCyclePage() {
           <dl className="sup-facts">
             <dt>{t('sup.count.scope')}</dt><dd>{scopeText(t, c)}</dd>
             <dt>{t('sup.count.committee')}</dt><dd>{c.committeeNames.join('، ') || '—'}</dd>
+            <dt>{t('sup.count.custodian')}</dt><dd>{c.custodianName ?? '—'}</dd>
+            <dt>{t('sup.count.organizer')}</dt><dd>{c.organizerName ?? '—'}</dd>
             <dt>{t('sup.doc.date')}</dt><dd dir="ltr">{day(c.plannedDate)}</dd>
             <dt>{t('sup.count.freeze')}</dt><dd>{c.freezeMovements ? t('sup.count.freezeOn') : t('sup.count.freezeOff')}</dd>
             <dt>{t('hr.common.status')}</dt><dd><CountStatusPill status={c.status} /></dd>
@@ -329,6 +344,7 @@ function Variances({ cycle, onSettle }: { cycle: CountCycleDto; onSettle?: () =>
       {cycle.status === 'Reconciled' && onSettle && (
         <div className="row-actions" style={{ marginTop: '.8rem' }}>
           <button className="btn btn-success" onClick={onSettle}><CheckCheck size={15} aria-hidden /> {t('sup.count.settle')}</button>
+          <span className="muted">{t('sup.count.whoApproves')}</span>
         </div>
       )}
     </section>

@@ -652,10 +652,9 @@ public sealed class WorkflowService(
 
         // An approval request is decided by others (QA bug 24: the requester sat on the committee and
         // rejected his own hire). His task stays open, read-only; a committee quorum is reached without it.
-        if (instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
-            && r.Action != WorkflowActionType.Comment
-            && instance.InitiatedByUserId is { } requester && requester == currentUser.UserId)
-            return Result<WorkflowInstanceDto>.Fail("لا يمكنك اتخاذ قرار في طلب قدّمته بنفسك");
+        if (r.Action != WorkflowActionType.Comment && currentUser.UserId is { } decider && (await BarredAsync(instance, ct)).Contains(decider))
+            return Result<WorkflowInstanceDto>.Fail(instance.InitiatedByUserId == decider
+                ? "لا يمكنك اتخاذ قرار في طلب قدّمته بنفسك" : "لا يمكنك اتخاذ قرار في طلب نظّمته أو شاركت فيه");
 
         // Where a return (or a reject configured to bounce back) goes: the step before this one that the
         // run passed through. A committee is one step, on either side (QA: a member's return went to
@@ -832,6 +831,7 @@ public sealed class WorkflowService(
         if (archiveDoc is not null && instance.Status == WorkflowStatus.Completed)
         {
             archiveDoc.Status = DocumentStatus.Archived;
+            archiveDoc.LockedAtUtc ??= DateTime.UtcNow;
             archiveDoc.ArchiveWorkflowInstanceId = null;
             archiveDoc.ArchiveReturnReason = null;
             await db.SaveChangesAsync(ct);
@@ -898,8 +898,8 @@ public sealed class WorkflowService(
     private async Task<(long? PositionId, long? UserId)> AboveIfIdleAsync(
         WorkflowInstance instance, (long? PositionId, long? UserId) assigned, CancellationToken ct)
     {
-        var requester = RequesterOf(instance);
-        if (await Approvers.CanActAsync(db, assigned.PositionId, assigned.UserId, requester, ct)) return assigned;
+        var barred = await BarredAsync(instance, ct);
+        if (await Approvers.CanActAsync(db, assigned.PositionId, assigned.UserId, barred, ct)) return assigned;
 
         // A named person is placed by the seat they hold, a manager's seat before any other.
         var seat = assigned.PositionId ?? (assigned.UserId is { } holder
@@ -907,15 +907,15 @@ public sealed class WorkflowService(
                 .OrderByDescending(p => db.OrgUnits.Any(u => u.ManagerPositionId == p.Id)).ThenBy(p => p.Id)
                 .Select(p => (long?)p.Id).FirstOrDefaultAsync(ct)
             : null);
-        if (seat is { } s && await SeatClimb.AboveAsync(db, s, requester, ct) is { Occupant: { } above } found
-            && await Approvers.CanActAsync(db, null, above, requester, ct))
+        if (seat is { } s && await SeatClimb.AboveAsync(db, s, barred, ct) is { Occupant: { } above } found
+            && await Approvers.CanActAsync(db, null, above, barred, ct))
             return (found.Seat, above);
 
         // Holding no seat, they still belong to a department.
         if (seat is null && assigned.UserId is { } person
             && await db.Users.Where(u => u.Id == person).Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct) is { } unit
-            && await ClimbToActingSeatAsync(unit, requester, ct) is { UserId: { } head } climbed
-            && await Approvers.CanActAsync(db, null, head, requester, ct))
+            && await ClimbToActingSeatAsync(unit, barred, ct) is { UserId: { } head } climbed
+            && await Approvers.CanActAsync(db, null, head, barred, ct))
             return climbed;
         return assigned;
     }
@@ -945,20 +945,18 @@ public sealed class WorkflowService(
 
         // On an approval request the requester never approves himself (WorkflowService refuses it), so
         // his own seat is passed over rather than handed a task he cannot act on.
-        var skipUser = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
-            ? instance.InitiatedByUserId : null;
-        var seat = start is { } unitId ? await ClimbToActingSeatAsync(unitId, skipUser, ct) : null;
+        var seat = start is { } unitId ? await ClimbToActingSeatAsync(unitId, await BarredAsync(instance, ct), ct) : null;
         return seat ?? await ResolveAssigneeAsync(stage, ct);   // fail-safe fallback
     }
 
     /// <summary>
     /// From a unit up the structure, the first manager seat someone can act from: filled, by an account that is
-    /// not switched off, and not held by <paramref name="skipUser"/>. A vacant head moves the request to the head above (e.g. a section
+    /// not switched off, and not one of <paramref name="skip"/>. A vacant head moves the request to the head above (e.g. a section
     /// without a head → its department's manager → the unit's director). When nothing above can act,
     /// the first seat found is returned, vacant or not, so the request waits on its proper desk and
     /// escalation picks it up. Absence on leave is not this: the seat's delegate already sees its tasks.
     /// </summary>
-    private async Task<(long? PositionId, long? UserId)?> ClimbToActingSeatAsync(long unitId, long? skipUser, CancellationToken ct)
+    private async Task<(long? PositionId, long? UserId)?> ClimbToActingSeatAsync(long unitId, IReadOnlyCollection<long> skip, CancellationToken ct)
     {
         (long? PositionId, long? UserId)? first = null;
         var seen = new HashSet<long>();
@@ -971,7 +969,7 @@ public sealed class WorkflowService(
             {
                 var occupant = await OccupantOfAsync(seat, ct);
                 first ??= (seat, occupant);
-                if (occupant is { } o && o != skipUser && !await Approvers.IsOffAsync(db, o, ct)) return (seat, occupant);
+                if (occupant is { } o && !skip.Contains(o) && !await Approvers.IsOffAsync(db, o, ct)) return (seat, occupant);
             }
             cur = unit.ParentId;
         }
@@ -1031,8 +1029,7 @@ public sealed class WorkflowService(
         WorkflowInstance instance, long? positionId, long? userId, CancellationToken ct)
     {
         if (absence is null || userId is null) return (positionId, userId);
-        var requester = instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType
-            ? instance.InitiatedByUserId : null;
+        var barred = await BarredAsync(instance, ct);
         var now = DateTime.UtcNow;
         var (pos, user) = (positionId, userId);
         for (var hop = 0; hop < 5 && user is { } uid; hop++)
@@ -1041,13 +1038,13 @@ public sealed class WorkflowService(
                     && d.StartDate <= now && d.EndDate >= now, ct))
                 break;
             if (await absence.StandInAsync(uid, ct) is not { } standIn) break;
-            if (standIn.SubstituteUserId is { } sub && sub != uid && sub != requester)
+            if (standIn.SubstituteUserId is { } sub && sub != uid && !barred.Contains(sub))
             {
                 user = sub;
                 break;
             }
             if (!standIn.GoUp || pos is not { } seat
-                || await SeatClimb.AboveAsync(db, seat, requester, ct) is not { Occupant: not null } above)
+                || await SeatClimb.AboveAsync(db, seat, barred, ct) is not { Occupant: not null } above)
                 break;
             (pos, user) = (above.Seat, above.Occupant);
         }
@@ -1087,7 +1084,7 @@ public sealed class WorkflowService(
         instance.DueAt = due;
 
         // The requester sitting on his own request's path cannot act on it, so is not told to.
-        if (userId is { } uid && uid != RequesterOf(instance)) await NotifyAssigneeAsync(instance, stage, uid, ct);
+        if (userId is { } uid && !(await BarredAsync(instance, ct)).Contains(uid)) await NotifyAssigneeAsync(instance, stage, uid, ct);
     }
 
     /// <summary>Tells the requester that a stage approved and where the request went. A vote that moved nothing on (one
@@ -1132,8 +1129,13 @@ public sealed class WorkflowService(
     private static bool IsApprovalRequest(WorkflowInstance instance) =>
         instance.EntityType == Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType;
 
-    /// <summary>Who may not decide the run: the requester, on an approval request only.</summary>
-    private static long? RequesterOf(WorkflowInstance instance) => IsApprovalRequest(instance) ? instance.InitiatedByUserId : null;
+    private readonly Dictionary<(long Run, long? Requester), IReadOnlyCollection<long>> _barred = [];
+
+    /// <summary>Who may not decide the run: the requester and whoever had a hand in it, on an approval request only. Set
+    /// once, when the request is sent.</summary>
+    private async Task<IReadOnlyCollection<long>> BarredAsync(WorkflowInstance instance, CancellationToken ct) =>
+        _barred.TryGetValue((instance.Id, instance.InitiatedByUserId), out var known) && instance.Id != 0 ? known
+            : _barred[(instance.Id, instance.InitiatedByUserId)] = await Approvers.BarredAsync(db, instance, ct);
 
     /// <summary>
     /// Looks again at the approval requests waiting on nobody: a unit without a head, a vacant seat with no one
@@ -1149,6 +1151,7 @@ public sealed class WorkflowService(
             .Where(t => t.CompletedAt == null && open.Contains(t.Status)
                 && t.WorkflowInstance.EntityType == approval && t.WorkflowInstance.Status == WorkflowStatus.Running
                 && (t.AssignedToUserId == null || t.AssignedToUserId == t.WorkflowInstance.InitiatedByUserId
+                    || db.ApprovalRequests.Any(a => a.Id == t.WorkflowInstance.EntityId && a.BarredUserIds != null)
                     || !db.Users.Any(u => u.Id == t.AssignedToUserId && u.IsActive)))
             .OrderBy(t => t.Id).ToListAsync(ct);
 
@@ -1156,16 +1159,17 @@ public sealed class WorkflowService(
         foreach (var task in waiting)
         {
             var instance = task.WorkflowInstance;
-            var requester = RequesterOf(instance);
+            var barred = await BarredAsync(instance, ct);
+            if (task.AssignedToUserId is { } has && await Approvers.CanActAsync(db, null, has, barred, ct)) continue;
             // The seat it already waits on, if somebody sits there now; else the stage worked out afresh.
             var seat = task.AssignedToPositionId;
             var person = seat is { } s ? await OccupantOfAsync(s, ct) : null;
-            if (!await Approvers.CanActAsync(db, null, person, requester, ct))
+            if (!await Approvers.CanActAsync(db, null, person, barred, ct))
             {
-                if (await Approvers.CanActAsync(db, seat, null, requester, ct)) continue;   // its delegate has it
+                if (await Approvers.CanActAsync(db, seat, null, barred, ct)) continue;   // its delegate has it
                 (seat, person) = await ResolveStageAsync(instance, task.Stage, ct);
             }
-            if (person is { } p && await Approvers.CanActAsync(db, null, p, requester, ct))
+            if (person is { } p && await Approvers.CanActAsync(db, null, p, barred, ct))
             {
                 (seat, person) = await CoverForAbsentAsync(instance, seat, p, ct);
                 task.AssignedToPositionId = seat;
@@ -1197,9 +1201,9 @@ public sealed class WorkflowService(
         var tasks = await db.WorkflowTasks.Include(t => t.Stage)
             .Where(t => t.WorkflowInstanceId == instance.Id && t.CompletedAt == null).OrderBy(t => t.Id).ToListAsync(ct);
         if (tasks.Count == 0) return;
-        var requester = RequesterOf(instance);
+        var barred = await BarredAsync(instance, ct);
         foreach (var t in tasks)
-            if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, requester, ct)) return;
+            if (await Approvers.CanActAsync(db, t.AssignedToPositionId, t.AssignedToUserId, barred, ct)) return;
 
         var since = tasks.Min(t => t.CreatedAt);
         if (await db.Notifications.AnyAsync(n => n.EntityType == StrandedEntityType && n.EntityId == instance.EntityId && n.CreatedAt >= since, ct)) return;
@@ -1223,7 +1227,9 @@ public sealed class WorkflowService(
 
     private async Task<string> WhyStrandedAsync(WorkflowInstance instance, WorkflowTask task, CancellationToken ct)
     {
-        if (task.AssignedToUserId is { } u && u == RequesterOf(instance)) return "لا معتمد فوق مقدّم الطلب نفسه.";
+        if (task.AssignedToUserId is { } u && (await BarredAsync(instance, ct)).Contains(u))
+            return instance.InitiatedByUserId == u ? "لا معتمد فوق مقدّم الطلب نفسه."
+                : "المعتمد نظّم الطلب أو شارك فيه، ولا مدير فوقه له حساب فعّال. عيّن شاغلاً للمقعد الأعلى.";
         if (task.AssignedToPositionId is { } seat)
         {
             var title = await db.Positions.Where(p => p.Id == seat).Select(p => p.Title).FirstOrDefaultAsync(ct);

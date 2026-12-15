@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import { useNavigate, useParams, Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
+import { useTranslation } from 'react-i18next'
 import { documents } from '../../lib/documents'
 import { auth } from '../../lib/auth'
 import { type Confidentiality } from '../../lib/shared'
@@ -16,6 +17,7 @@ export default function DocumentEditPage() {
   const { id } = useParams()
   const docId = Number(id)
   const navigate = useNavigate()
+  const { t } = useTranslation()
   const [docNumber, setDocNumber] = useState('')
   const [ownerPositionId, setOwnerPositionId] = useState<number | null>(null)
   const [form, setForm] = useState({
@@ -23,6 +25,7 @@ export default function DocumentEditPage() {
     keywords: '', documentDate: '', expiryDate: '',
   })
   const [boxId, setBoxId] = useState<number | null>(null)
+  const [locked, setLocked] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -33,6 +36,7 @@ export default function DocumentEditPage() {
         setDocNumber(d.documentNumber)
         setOwnerPositionId(d.ownerPositionId)
         setBoxId(d.boxId ?? null)
+        setLocked(!!d.isLocked)
         setForm({
           title: d.title,
           description: d.description ?? '',
@@ -92,9 +96,10 @@ export default function DocumentEditPage() {
             <option value={0}>عام</option><option value={1}>داخلي</option>
             <option value={2}>سري</option><option value={3}>سري للغاية</option>
           </LabeledSelect>
-          <LabeledInput label="تاريخ الوثيقة" type="date" dir="ltr" value={form.documentDate} onChange={set('documentDate')} />
+          <LabeledInput label="تاريخ الوثيقة" type="date" dir="ltr" value={form.documentDate} onChange={set('documentDate')}
+            disabled={locked} hint={locked ? t('documents.lockedDate') : undefined} />
           <LabeledInput label="تاريخ انتهاء الحفظ" type="date" dir="ltr" value={form.expiryDate} onChange={set('expiryDate')}
-            hint="اتركه فارغًا ليُحتسب تلقائيًا من مدة الحفظ" />
+            hint={locked ? t('documents.lockedRetention') : 'اتركه فارغًا ليُحتسب تلقائيًا من مدة الحفظ'} />
           <LabeledInput label="الكلمات المفتاحية" containerClassName="field--wide" value={form.keywords} onChange={set('keywords')} />
           <LabeledTextarea label="الوصف" containerClassName="field--wide" rows={4} value={form.description} onChange={set('description')} />
           {/* Only the archive may move a paper original between places; everyone else edits the

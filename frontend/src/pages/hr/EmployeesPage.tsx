@@ -2,13 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileSpreadsheet, FolderOpen, UserPlus } from 'lucide-react'
+import { FileSpreadsheet, FolderOpen, MapPin, UserPlus } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError, EMPLOYEE_CATEGORIES, hrApi, type EmployeeCategory, type SaveEmployee } from '../../lib/hr'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { EmployeeStatusPill, PageHead } from './hrShared'
 import EmployeeImport from './EmployeeImport'
+import EmployeeSites from './EmployeeSites'
 import { day, useAccounts, useSites, useUnitOptions } from '../../lib/hrHooks'
 import { organization } from '../../lib/organization'
 
@@ -21,8 +22,8 @@ export default function EmployeesPage() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
-  const [open, setOpen] = useState<'add' | 'import' | null>(null)
-  const toggle = (panel: 'add' | 'import') => setOpen((o) => (o === panel ? null : panel))
+  const [open, setOpen] = useState<'add' | 'import' | 'sites' | null>(null)
+  const toggle = (panel: 'add' | 'import' | 'sites') => setOpen((o) => (o === panel ? null : panel))
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['hr', 'employees', search, status, page],
@@ -46,8 +47,14 @@ export default function EmployeesPage() {
             <FileSpreadsheet size={15} aria-hidden /> {t('hr.import.open')}
           </button>
         )}
+        {auth.hasPermission('Employees.Edit') && (
+          <button className="btn btn-ghost" onClick={() => toggle('sites')}>
+            <MapPin size={15} aria-hidden /> {t('hr.sites.open')}
+          </button>
+        )}
       </PageHead>
 
+      {open === 'sites' && <EmployeeSites onDone={() => setOpen(null)} />}
       {open === 'add' && <AddExistingForm onDone={() => setOpen(null)} />}
       {open === 'import' && <EmployeeImport onDone={() => setOpen(null)} />}
 

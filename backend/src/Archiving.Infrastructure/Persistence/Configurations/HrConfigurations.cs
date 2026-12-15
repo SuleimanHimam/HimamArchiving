@@ -35,6 +35,7 @@ internal sealed class ApprovalRequestConfiguration : IEntityTypeConfiguration<Ap
         b.Property(x => x.RequestType).HasMaxLength(64).IsRequired();
         b.Property(x => x.SourceModule).HasMaxLength(32).IsRequired();
         b.Property(x => x.Title).HasMaxLength(300).IsRequired();
+        b.Property(x => x.BarredUserIds).HasMaxLength(1000);
         b.Property(x => x.DecisionNote).HasMaxLength(2000);
         b.HasIndex(x => x.Number).IsUnique();
         b.HasIndex(x => new { x.SourceModule, x.SourceId });

@@ -120,7 +120,7 @@ public partial class SupplyTests
         var f = NewDb();
         await ReceiveAsync(f);
         var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
-        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id]))).Value!;
+        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
         await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 19, null, null, null));
         foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
@@ -242,7 +242,7 @@ public partial class SupplyTests
         await Documents(f.Db).SubmitAsync(more.Id);
         await ApproveAsync(f.Db, more.Id);                          // a third laptop stays in the store
         var counts = new SupplyCountService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
-        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد عهد الدائرة", "OrgUnit", null, Unit, null, new DateOnly(2026, 11, 20), true, [f.Keeper.Id]))).Value!;
+        var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد عهد الدائرة", "OrgUnit", null, Unit, null, new DateOnly(2026, 11, 20), true, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
 
         // A unit-scope freeze blocks returning a piece held by that unit.

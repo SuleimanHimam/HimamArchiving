@@ -96,6 +96,33 @@ public sealed class StrandedRequestTests
     private static void Unit(AppDbContext db, long id, Action<OrgUnit> change) => change(db.OrgUnits.Find(id)!);
     private static void Seat(AppDbContext db, long id, long? occupant) => db.Positions.Find(id)!.CurrentOccupantUserId = occupant;
 
+    // A stock count is approved by nobody who organised it or took part in it (management's decision, 2026-12-15).
+    [Fact]
+    public async Task Whoever_took_part_is_passed_over_for_the_manager_above()
+    {
+        var r = await StartAsync(db => db.ApprovalRequests.Local.Single().BarredUserIds = $"{SectionHead},{Aide}");
+        Assert.Equal(Head, (await r.OpenAsync()).AssignedToUserId);
+        Assert.Empty(await r.AlertsAsync());
+        Assert.False((await r.ProgressAsync()).NoApprover);
+        Assert.Null(await r.ActAsync(Head));
+    }
+
+    [Fact]
+    public async Task With_nobody_above_who_took_part_it_says_so_and_moves_when_there_is_somebody()
+    {
+        var r = await StartAsync(db => { db.ApprovalRequests.Local.Single().BarredUserIds = $"{SectionHead}"; Seat(db, TopSeat, null); });
+        Assert.Contains("نظّمته أو شاركت فيه", await r.ActAsync(SectionHead));
+        Assert.Contains("نظّم الطلب أو شارك فيه", Assert.Single(await r.AlertsAsync()).Body);
+        var progress = await r.ProgressAsync();
+        Assert.Equal((true, true), (progress.NoApprover, progress.OnlyBarredLeft));
+
+        Seat(r.Db, TopSeat, Head);
+        await r.Db.SaveChangesAsync();
+        Assert.Equal(1, await r.SweepAsync());
+        Assert.Equal(Head, (await r.OpenAsync()).AssignedToUserId);
+        Assert.Equal(0, await r.SweepAsync());   // it is with somebody who can decide it now
+    }
+
     [Fact]
     public async Task A_healthy_path_alerts_nobody()
     {

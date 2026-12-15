@@ -32,7 +32,8 @@ public record DispositionRequestDto(
     long? CertificateId,
     string? CertificateNumber,
     DateOnly? ExpiryDate,
-    string? BoxCode);
+    string? BoxCode,
+    DateOnly? DocumentDate = null);
 
 /// <summary>Manually raise a disposition request (the daily job raises them automatically on expiry).</summary>
 public record CreateDispositionRequest(long DocumentId, int RequestedAction, string Reason, int Method = 0, string? CustomMethod = null);
@@ -40,8 +41,10 @@ public record CreateDispositionRequest(long DocumentId, int RequestedAction, str
 /// <summary>Step 1 — Records Officer. Decision: "Verify" | "Reject". Notes mandatory.</summary>
 public record VerifyDispositionRequest(string Decision, string Notes);
 
-/// <summary>Step 2 — Legal / Department Head. Decision: "Approve" | "Reject". Notes mandatory; NewExpiryDate for Renew.</summary>
-public record FinalApproveDispositionRequest(string Decision, string Notes, DateOnly? NewExpiryDate = null);
+/// <summary>Step 2 — Legal / Department Head. Decision: "Approve" | "Reject". Notes mandatory; NewExpiryDate for Renew.
+/// PaperOutcome ("None" | "Destroyed" | "Kept") is mandatory when a destruction is approved, and PaperNote with "Kept".</summary>
+public record FinalApproveDispositionRequest(string Decision, string Notes, DateOnly? NewExpiryDate = null,
+    string? PaperOutcome = null, string? PaperNote = null);
 
 /// <summary>Reject at whichever step the request currently sits. Reason mandatory.</summary>
 public record RejectDispositionRequest(string Reason);
@@ -60,4 +63,10 @@ public record DispositionCertificateDto(
     DateOnly? RetentionEndDate = null,
     /// <summary>Whether it had ended by then: the certificate says which.</summary>
     bool RetentionWasOver = false,
-    string? Reason = null);
+    string? Reason = null,
+    /// <summary>Null when the system raised the request at the end of the retention.</summary>
+    string? RequestedByName = null,
+    DateTime? RequestedAtUtc = null,
+    string? PaperOutcome = null,
+    string? PaperNote = null,
+    string? PaperBoxCode = null);

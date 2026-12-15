@@ -56,14 +56,15 @@ public sealed class InternalMailService(
                         && u.OrgUnitId != null && managed.Contains(u.OrgUnitId.Value))))));
     }
 
-    /// <summary>What the caller's clearance lets them read. An approval request's messages are always open to those on
+    /// <summary>What the caller's clearance lets them read. Whoever wrote a message reads it whatever its level: cleared below
+    /// it, they used to send it and never see it again (QA 87). An approval request's messages are always open to those on
     /// its path: whoever asked for a leave or has to decide it reads it, whatever their clearance (QA 74).</summary>
     private IQueryable<InternalMail> Cleared(IQueryable<InternalMail> q)
     {
         const string approval = Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType;
         var (me, clearance) = (Uid, currentUser.Clearance);
-        return q.Where(x => x.Classification <= clearance
-            || ((x.SenderUserId == me || x.Reads.Any(rd => rd.UserId == me))
+        return q.Where(x => x.Classification <= clearance || x.SenderUserId == me
+            || (x.Reads.Any(rd => rd.UserId == me)
                 && db.WorkflowInstances.Any(i => i.Id == x.WorkflowInstanceId && i.EntityType == approval)));
     }
 
@@ -77,6 +78,7 @@ public sealed class InternalMailService(
             return Fail("المراسلات الداخلية تُرسَل إلى موظف أو إدارة أو مجموعة فقط");
 
         if (await NotAMemberOfAsync(r.Recipients, ct) is { } blocked) return Fail(blocked);
+        if (await NotClearedAsync(r.Recipients, r.Classification, ct) is { } unreadable) return Fail(unreadable);
 
         var institutionId = await db.Institutions.OrderBy(i => i.Id).Select(i => (long?)i.Id).FirstOrDefaultAsync(ct);
         if (institutionId is null) return Fail("لا توجد مؤسسة مُعرّفة");
@@ -526,6 +528,17 @@ public sealed class InternalMailService(
         var names = await db.CorrespondenceGroups.Where(g => denied.Contains(g.Id))
             .Select(g => g.Name).ToListAsync(ct);
         return $"لا يمكن الإرسال إلى مجموعة لست عضوًا فيها: {string.Join("، ", names)}";
+    }
+
+    /// <summary>The people named who could not open a message of this level. It was delivered to them and hidden from them,
+    /// with nobody told. Departments and groups are not checked: some of their people may read it.</summary>
+    private async Task<string?> NotClearedAsync(IReadOnlyCollection<RecipientInput> recipients, ConfidentialityLevel level, CancellationToken ct)
+    {
+        var people = recipients.Where(x => x.TargetKind == RecipientKind.Employee && x.TargetId is not null && x.TargetId != Uid)
+            .Select(x => x.TargetId!.Value).Distinct().ToList();
+        var names = await db.Users.Where(u => people.Contains(u.Id) && u.Clearance < level).OrderBy(u => u.Id).Select(u => u.FullName).ToListAsync(ct);
+        return names.Count == 0 ? null
+            : $"درجة سرية المراسلة أعلى مما يُسمح بقراءته لـ: {string.Join("، ", names)}. خفّض درجة المراسلة، أو اطلب من مدير النظام رفع درجة الحساب";
     }
 
     /// <summary>Next number in the year's sequence, taken from the highest number already issued.

@@ -31,6 +31,10 @@ public sealed record LinkEmployeeAccountRequest(long? UserId, string? RowVersion
 
 public sealed record SetEmployeeSiteRequest(long SiteId, string? RowVersion);
 
+/// <summary>The same for several at once. Those who already have one are left as they are.</summary>
+public sealed record FillEmployeeSitesRequest(long SiteId, IReadOnlyList<long> EmployeeIds);
+public sealed record FillEmployeeSitesResult(int Filled, int Skipped);
+
 /// <summary>A login account already held by an employee. The name is withheld (null) when that
 /// employee is outside the caller's scope: the picker only needs to know the account is taken.</summary>
 public sealed record LinkedAccountDto(long UserId, long EmployeeId, string? EmployeeName);
@@ -43,7 +47,7 @@ public sealed record SaveEmployeeRequest(
 
 public sealed record EmployeeListQuery(
     string? Search = null, long? OrgUnitId = null, long? SiteId = null,
-    string? Category = null, string? Status = null, int Page = 1, int PageSize = 20);
+    string? Category = null, string? Status = null, int Page = 1, int PageSize = 20, bool WithoutSite = false);
 
 public interface ISiteService
 {
@@ -67,6 +71,7 @@ public interface IEmployeeService
     Task<Result<bool>> DeleteAsync(long id, CancellationToken ct = default);
     /// <summary>The place of work of somebody registered without one (launch data). Once there is one, it changes through an
     /// approved transfer, like the grade and the appointment type.</summary>
+    Task<Result<FillEmployeeSitesResult>> FillSitesAsync(FillEmployeeSitesRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> SetSiteAsync(long id, SetEmployeeSiteRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<LinkedAccountDto>> LinkedAccountsAsync(CancellationToken ct = default);

@@ -109,6 +109,15 @@ public sealed class EmployeesController(IEmployeeService employees) : Controller
     [HasPermission("Employees.Edit")]
     public async Task<IActionResult> LinkedAccounts(CancellationToken ct) => Ok(await employees.LinkedAccountsAsync(ct));
 
+    /// <summary>Fills in the place of work of several employees registered without one.</summary>
+    [HttpPut("sites")]
+    [HasPermission("Employees.Edit")]
+    public async Task<IActionResult> FillSites([FromBody] FillEmployeeSitesRequest request, CancellationToken ct)
+    {
+        var r = await employees.FillSitesAsync(request, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
     /// <summary>Fills in the place of work of an employee registered without one. Changing it is a transfer.</summary>
     [HttpPut("{id:long}/site")]
     [HasPermission("Employees.Edit")]
