@@ -345,8 +345,8 @@ public sealed class LeaveService(
             foreach (var l in leaves)
             {
                 // The leave replaced the employee's shifts on the roster, so which of its days were rest is no longer known.
-                if ((await HrCommon.RosteredAsync(db, [l.EmployeeId], l.FromDate, l.ToDate, ct)).Count > 0) { skipped++; continue; }
-                var days = await HrCommon.WorkingDaysAsync(db, employees[l.EmployeeId], l.FromDate, l.ToDate, ct);
+                if (await HrCommon.WorksByRosterAsync(db, employees[l.EmployeeId], l.FromDate, l.ToDate, ct)) { skipped++; continue; }
+                var (days, _) = await HrCommon.WorkingDaysAsync(db, employees[l.EmployeeId], l.FromDate, l.ToDate, ct);
                 var less = l.Quantity - days;
                 if (less <= 0) continue;
                 if (l.LeaveType.DeductsBalance)
@@ -384,6 +384,7 @@ public sealed class LeaveService(
     {
         var problems = new List<string>();
         decimal qty = 0;
+        var allDays = false;
         if (employee.Status != EmployeeStatus.Active) problems.Add("الموظف ليس على رأس عمله");
         if (!type.AppliesTo(employee.Category)) problems.Add("هذا النوع لا ينطبق على فئة الموظف");
         if (r.FromDate == default || r.ToDate == default || r.ToDate < r.FromDate) problems.Add("تاريخ البداية والنهاية غير صالحين");
@@ -402,9 +403,8 @@ public sealed class LeaveService(
         if (problems.Count == 0)
         {
             if (type.Kind == LeaveKind.Departure) qty = WorkCalendar.Hours(fromTime, toTime);
-            else
-                qty = type.CountWorkingDaysOnly ? await HrCommon.WorkingDaysAsync(db, employee, r.FromDate, r.ToDate, ct)
-                    : r.ToDate.DayNumber - r.FromDate.DayNumber + 1;
+            else if (type.CountWorkingDaysOnly) (qty, allDays) = await HrCommon.WorkingDaysAsync(db, employee, r.FromDate, r.ToDate, ct);
+            else qty = r.ToDate.DayNumber - r.FromDate.DayNumber + 1;
             if (qty <= 0) problems.Add("لا توجد أيام عمل في الفترة المختارة");
         }
 
@@ -448,7 +448,7 @@ public sealed class LeaveService(
             if (!sufficient) problems.Add("الرصيد لا يكفي");
         }
         return new LeaveCheckDto(qty, balance, after, sufficient, problems,
-            qty > 0 && type.MonthlyLimitHours is not null ? await MonthAsync(db, employee.Id, type, r.FromDate, excludeId, qty, ct) : null);
+            qty > 0 && type.MonthlyLimitHours is not null ? await MonthAsync(db, employee.Id, type, r.FromDate, excludeId, qty, ct) : null, allDays);
     }
 
     /// <summary>The month of <paramref name="day"/> for one departure type. <paramref name="adding"/> is a request not yet
@@ -584,7 +584,7 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
         if (employee.UserId is { } uid && uid != request.RequesterUserId)
             HrCommon.Notify(db, uid, "اعتُمد طلبك", $"{l.LeaveType.Name} {l.Number}", "LeaveRequest", l.Id);
         // HR is not a stage of the path, so this is how it learns of the leave.
-        foreach (var hr in await HrWatchersAsync(employee.OrgUnitId, ct))
+        foreach (var hr in await HrCommon.WatchersAsync(db, [employee.OrgUnitId], "HrLeave.Edit", ct))
             if (hr != employee.UserId && hr != request.RequesterUserId)
                 HrCommon.Notify(db, hr, $"إجازة معتمدة {l.Number}", $"{employee.FullName}: {l.LeaveType.Name}، {l.FromDate:yyyy-MM-dd} إلى {l.ToDate:yyyy-MM-dd}.",
                     Email.EmailTopics.LeaveNotice, l.Id);
@@ -632,23 +632,6 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
         if (uid is { } u && u != request.RequesterUserId)
             HrCommon.Notify(db, u, title, $"{l.LeaveType.Name}: {reason}", "LeaveRequest", l.Id);
         await audit.WriteAsync(status.ToString(), "LeaveRequest", l.Id, l.LeaveType.Name, newValues: reason, ct: ct);
-    }
-
-    /// <summary>
-    /// HR staff for a unit: whoever manages leave (HrLeave.Edit, by role or personal grant) and has that unit in
-    /// their row scope — the same employees they can open. System administrators hold every permission but are
-    /// not HR, so they are left out.
-    /// </summary>
-    private async Task<List<long>> HrWatchersAsync(long unitId, CancellationToken ct)
-    {
-        var units = await UnitTree.WithUnitsAboveAsync(db, unitId, ct);
-        return await db.Users.AsNoTracking()
-            .Where(u => u.IsActive
-                && ((u.OrgUnitId != null && units.Contains(u.OrgUnitId.Value)) || db.UserOrgUnitAccess.Any(g => g.UserId == u.Id && units.Contains(g.OrgUnitId)))
-                && !db.UserRoles.Any(ur => ur.UserId == u.Id && ur.Role.Name == "System Administrator")
-                && (db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission.Code == "HrLeave.Edit"))
-                    || db.UserPermissionGrants.Any(g => g.UserId == u.Id && db.Permissions.Any(x => x.Id == g.PermissionId && x.Code == "HrLeave.Edit"))))
-            .Select(u => u.Id).ToListAsync(ct);
     }
 
     private async Task<LeaveRequest> LoadAsync(ApprovalRequest request, CancellationToken ct) =>

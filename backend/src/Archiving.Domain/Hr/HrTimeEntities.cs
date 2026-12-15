@@ -37,11 +37,15 @@ public static class HrSettingKeys
     public const string PunchMinMinutes = "punch_min_minutes";
     /// <summary>The approval path of «تصحيح بصمة» requests.</summary>
     public const string PunchCorrectionWorkflow = "punch_correction_workflow_id";
+    /// <summary>Whether leave of military and shift staff counts every day while the month's roster is not published: "true" (default) or "false".</summary>
+    public const string LeaveAllDaysBeforeRoster = "leave_all_days_before_roster";
+    /// <summary>How many days before a month HR is told that a roster is incomplete. 0 = never.</summary>
+    public const string RosterWarningDays = "roster_warning_days";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence, LeaveInMail, LocationPunch, PunchRadiusMeters, PunchMaxAccuracyMeters,
-        PunchMinMinutes, PunchCorrectionWorkflow,
+        PunchMinMinutes, PunchCorrectionWorkflow, LeaveAllDaysBeforeRoster, RosterWarningDays,
     };
 }
 
@@ -194,6 +198,8 @@ public class ShiftRoster : CoreEntity
     public int Month { get; set; }
     public RosterStatus Status { get; set; } = RosterStatus.Draft;
     public DateTime? PublishedAt { get; set; }
+    /// <summary>The last day HR was told that the month is incomplete.</summary>
+    public DateOnly? GapNotifiedOn { get; set; }
 }
 
 /// <summary>Minimum staff on one shift at one site; the coverage row turns red below it.</summary>

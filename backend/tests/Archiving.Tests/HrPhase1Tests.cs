@@ -984,8 +984,138 @@ public class HrPhase1Tests
         await DecideAsync(c, r.Value!.Id, WorkflowStatus.Completed);
     }
 
+    // ================= effective date =================
+
+    private static async Task<long> ApprovedAsync(Ctx c, PersonnelActionEffect effect, long? employee, DateOnly on, PersonnelActionPayload payload)
+    {
+        var r = await Actions(c).CreateAsync(new SavePersonnelActionRequest(c.Types[effect], employee, on, "سبب تجريبي", payload));
+        Assert.True(r.Succeeded, r.Error);
+        await DecideAsync(c, r.Value!.Id, WorkflowStatus.Completed);
+        return r.Value.Id;
+    }
+
+    private static Task<PersonnelAction> ActionAsync(Ctx c, long id) => c.Db.PersonnelActions.AsNoTracking().FirstAsync(a => a.Id == id);
+
+    private static async Task<int> RunDueAsync(Ctx c, DateOnly day)
+    {
+        var due = await DueActions.ListAsync(c.Db, day, default);
+        foreach (var id in due)
+        {
+            c.Db.ChangeTracker.Clear();
+            await DueActions.RunAsync(c.Db, new PersonnelActionEffectHandler(c.Db, new NumberingService(c.Db, new NoopAuditWriter()), new NoopAuditWriter()),
+                new NoopAuditWriter(), id, default);
+        }
+        c.Db.ChangeTracker.Clear();
+        return due.Count;
+    }
+
+    [Fact]
+    public async Task An_approved_action_waits_for_its_effective_date()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        var on = Today.AddDays(10);
+        var id = await ApprovedAsync(c, PersonnelActionEffect.Transfer, e.Id, on, new PersonnelActionPayload(OrgUnitId: UnitB));
+
+        var waiting = await ActionAsync(c, id);
+        Assert.Equal((PersonnelActionStatus.Approved, null, null), (waiting.Status, waiting.Number, waiting.ExecutedAt));
+        Assert.Equal(UnitA, (await c.Db.Employees.AsNoTracking().SingleAsync()).OrgUnitId);
+        var effect = new PersonnelActionEffectHandler(c.Db, new NumberingService(c.Db, new NoopAuditWriter()), new NoopAuditWriter());
+        Assert.Contains($"{on:yyyy-MM-dd}", await effect.ResultNoteAsync(new ApprovalRequest { SourceId = id }, default));
+
+        Assert.Equal(0, await RunDueAsync(c, on.AddDays(-1)));
+        Assert.Equal(1, await RunDueAsync(c, on));
+        var done = await ActionAsync(c, id);
+        Assert.Equal((PersonnelActionStatus.Executed, true), (done.Status, done.Number!.StartsWith("HR-MV-")));
+        Assert.Equal(UnitB, (await c.Db.Employees.AsNoTracking().SingleAsync()).OrgUnitId);
+        Assert.Equal(0, await RunDueAsync(c, on.AddDays(1)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-30)]
+    public async Task An_action_effective_today_or_before_takes_effect_on_approval(int days)
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        var id = await ApprovedAsync(c, PersonnelActionEffect.Transfer, e.Id, Today.AddDays(days), new PersonnelActionPayload(OrgUnitId: UnitB));
+        Assert.Equal(PersonnelActionStatus.Executed, (await ActionAsync(c, id)).Status);
+        Assert.Equal(UnitB, (await c.Db.Employees.AsNoTracking().SingleAsync()).OrgUnitId);
+    }
+
+    // Two hires for one seat: the first takes it, the second stays with the reason and goes through once the seat is free.
+    [Fact]
+    public async Task One_that_cannot_take_effect_keeps_waiting_with_its_reason_and_the_rest_go_on()
+    {
+        var c = NewCtx();
+        var seat = new Position { OrgUnitId = UnitB, Title = "مقعد تجريبي", IsActive = true };
+        c.Db.Positions.Add(seat);
+        c.Db.SaveChanges();
+        var on = Today.AddDays(5);
+        PersonnelActionPayload Hire(string number) => new(number, $"موظف {number}", null, "Contract", UnitB, seat.Id, "مدقق", SiteId: Hq);
+        var first = await ApprovedAsync(c, PersonnelActionEffect.Hire, null, on, Hire("T-0401"));
+        var second = await ApprovedAsync(c, PersonnelActionEffect.Hire, null, on, Hire("T-0402"));
+        var third = await ApprovedAsync(c, PersonnelActionEffect.Hire, null, on, Hire("T-0403") with { PositionId = null });
+        var request = await c.Db.ApprovalRequests.FirstAsync(r => r.SourceId == second);
+        request.RequesterUserId = UserOne;
+        (await c.Db.PersonnelActions.FirstAsync(a => a.Id == second)).ApprovalRequestId = request.Id;
+        c.Db.SaveChanges();
+
+        await RunDueAsync(c, on);
+        await RunDueAsync(c, on);   // tried again: HR is not told twice
+
+        Assert.Equal(PersonnelActionStatus.Executed, (await ActionAsync(c, first)).Status);
+        Assert.Equal(PersonnelActionStatus.Executed, (await ActionAsync(c, third)).Status);
+        var stuck = await ActionAsync(c, second);
+        Assert.Equal((PersonnelActionStatus.Approved, null), (stuck.Status, stuck.Number));
+        Assert.DoesNotContain("أعد الحركة", stuck.ExecutionError);
+        Assert.False(await c.Db.Employees.AnyAsync(e => e.EmployeeNumber == "T-0402"));
+        Assert.Single(await c.Db.Notifications.Where(n => n.RecipientUserId == UserOne && n.Title.StartsWith("لم تُنفَّذ")).ToListAsync());
+
+        (await c.Db.Employees.FirstAsync(e => e.EmployeeNumber == "T-0401")).PositionId = null;
+        c.Db.SaveChanges();
+        await RunDueAsync(c, on.AddDays(1));
+        var done = await ActionAsync(c, second);
+        Assert.Equal((PersonnelActionStatus.Executed, null), (done.Status, done.ExecutionError));
+        Assert.Contains(await c.Db.Notifications.ToListAsync(), n => n.Title.Contains(done.Number!));
+    }
+
+    [Fact]
+    public async Task Nothing_takes_effect_on_somebody_who_has_left_meanwhile()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        var id = await ApprovedAsync(c, PersonnelActionEffect.Promote, e.Id, Today.AddDays(5), new PersonnelActionPayload(GradeId: c.Grade2));
+        (await c.Db.Employees.SingleAsync()).Status = EmployeeStatus.Terminated;
+        c.Db.SaveChanges();
+        await RunDueAsync(c, Today.AddDays(5));
+        Assert.Contains("منتهية", (await ActionAsync(c, id)).ExecutionError);
+    }
+
+    [Fact]
+    public async Task A_waiting_action_is_cancelled_by_its_sender_or_the_administrator_with_a_reason()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db);
+        var id = await ApprovedAsync(c, PersonnelActionEffect.Transfer, e.Id, Today.AddDays(5), new PersonnelActionPayload(OrgUnitId: UnitB));
+        var request = await c.Db.ApprovalRequests.FirstAsync(r => r.SourceId == id);
+        request.RequesterUserId = UserOne;
+        (await c.Db.PersonnelActions.FirstAsync(a => a.Id == id)).ApprovalRequestId = request.Id;
+        c.Db.SaveChanges();
+
+        PersonnelActionService As(long user) => new(c.Db, new FakeScope(false, UnitA), new NoopAuditWriter(), new StubApprovals(), new MutableCurrentUser { UserId = user });
+        Assert.False((await As(UserOne + 1).CancelAsync(id, "سبب")).Succeeded);
+        Assert.False((await As(UserOne).CancelAsync(id, " ")).Succeeded);
+        var cancelled = await As(UserOne).CancelAsync(id, "عدل الموظف عن النقل");
+        Assert.True(cancelled.Succeeded, cancelled.Error);
+        Assert.Equal("Cancelled", cancelled.Value!.Status);
+        Assert.Equal(0, await RunDueAsync(c, Today.AddDays(5)));
+        Assert.Equal(UnitA, (await c.Db.Employees.AsNoTracking().SingleAsync()).OrgUnitId);
+    }
+
     private static async Task<long?> ActingOnAsync(Ctx c, long seat, DateOnly? day = null)
     {
+        await RunDueAsync(c, day ?? Today);   // an appointment approved ahead of its date
         await ActingAppointments.ApplyAsync(c.Db, new NoopAuditWriter(), day ?? Today, default);
         return await c.Db.Positions.Where(p => p.Id == seat).Select(p => p.ActingUserId).SingleAsync();
     }

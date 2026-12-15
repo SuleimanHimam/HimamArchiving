@@ -8,6 +8,7 @@ import '../documents/documents.css'
 const EMPLOYEE_PILL: Record<EmployeeStatus, string> = { Active: 's-active', Suspended: 's-onhold', Terminated: 's-archived' }
 const ACTION_PILL: Record<ActionStatus, string> = {
   Draft: 's-new', Submitted: 's-inprogress', Executed: 's-closed', Rejected: 's-overdue', Returned: 's-onhold', Cancelled: 's-archived',
+  Approved: 's-assigned',
 }
 
 export function EmployeeStatusPill({ status }: { status: EmployeeStatus }) {

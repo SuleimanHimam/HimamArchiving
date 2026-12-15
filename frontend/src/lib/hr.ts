@@ -100,7 +100,7 @@ export interface ActionPayload {
   gradeId?: number | null; appointmentTypeId?: number | null; toDate?: string | null; notes?: string | null
 }
 
-export type ActionStatus = 'Draft' | 'Submitted' | 'Executed' | 'Rejected' | 'Returned' | 'Cancelled'
+export type ActionStatus = 'Draft' | 'Submitted' | 'Executed' | 'Rejected' | 'Returned' | 'Cancelled' | 'Approved'
 
 /** Where an approval request stands (core approvals engine): who holds it, and each level's decision. */
 export interface ApprovalProgress {
@@ -123,6 +123,8 @@ export interface PersonnelActionDto {
   reason: string; payload: ActionPayload; details: { field: string; before: string | null; after: string | null }[]
   approvalRequestId: number | null; executedAt: string | null; decisionNote: string | null
   createdAt: string; rowVersion: string
+  /** Approved and due, but could not take effect: why. */
+  executionError: string | null
 }
 export interface SavePersonnelAction {
   actionTypeId: number; employeeId: number | null; effectiveDate: string; reason: string

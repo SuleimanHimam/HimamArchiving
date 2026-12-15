@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Archiving.Infrastructure.Services.Hr;
 
 /// <summary>
-/// Where employees work while seconded (ندب). Read from the executed actions themselves, so a secondment begins and
+/// Where employees work while seconded (ندب). Read from the approved actions themselves, so a secondment begins and
 /// ends on its own dates with nothing to switch on or restore: <see cref="Employee.SiteId"/> stays the home site.
 /// </summary>
 internal sealed class Secondments
@@ -21,7 +21,7 @@ internal sealed class Secondments
     public static async Task<Secondments> LoadAsync(AppDbContext db, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var rows = await db.PersonnelActions.AsNoTracking()
-            .Where(a => a.Status == PersonnelActionStatus.Executed && a.ActionType.Effect == PersonnelActionEffect.Second
+            .Where(a => (a.Status == PersonnelActionStatus.Executed || a.Status == PersonnelActionStatus.Approved) && a.ActionType.Effect == PersonnelActionEffect.Second
                 && a.EmployeeId != null && a.EffectiveDate <= to)
             .OrderBy(a => a.EffectiveDate).ThenBy(a => a.Id).ToListAsync(ct);
         return new Secondments(rows.Select(a => (Action: a, Payload: PersonnelActionService.Payload(a)))

@@ -11,9 +11,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Archiving.Infrastructure.Services.Hr;
 
 /// <summary>
-/// Applies an approved personnel action (operations sequence §8.3). Runs inside the approval transaction:
-/// throwing <see cref="DomainException"/> rolls the approval back. The decision number is issued here, on
-/// execution, so a rolled-back approval leaves no gap.
+/// Applies an approved personnel action (operations sequence §8.3) on its effective date: at once, inside the approval
+/// transaction, when that day has come, where throwing <see cref="DomainException"/> rolls the approval back; otherwise
+/// the action waits and <see cref="DueActions"/> applies it. The decision number is issued here, on execution, so one
+/// that was rolled back or cancelled while it waited leaves no gap.
 /// </summary>
 public sealed class PersonnelActionEffectHandler(
     AppDbContext db,
@@ -22,6 +23,8 @@ public sealed class PersonnelActionEffectHandler(
 {
     public const string ActionNumbering = "PersonnelAction";
     public const string ClearanceNumbering = "Clearance";
+    /// <summary>What an approver can do about it. No help with a waiting action, so <see cref="DueActions"/> drops it.</summary>
+    internal const string ReturnIt = ". أعد الحركة لتصحيحها";
 
     public string RequestType => PersonnelActionService.RequestType;
 
@@ -45,7 +48,30 @@ public sealed class PersonnelActionEffectHandler(
     {
         var a = await LoadAsync(request, ct);
         if (a.Status != PersonnelActionStatus.Submitted) throw new DomainException("الحركة ليست بانتظار الاعتماد");
+        if (a.EffectiveDate > HrCommon.TodayLocal())
+        {
+            a.Status = PersonnelActionStatus.Approved;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Approved", "PersonnelAction", a.Id, a.ActionType.Name, newValues: $"effective {a.EffectiveDate:yyyy-MM-dd}", ct: ct);
+            return;
+        }
+        await ExecuteAsync(a, ct);
+    }
+
+    public async Task<string?> ResultNoteAsync(ApprovalRequest request, CancellationToken ct) =>
+        await db.PersonnelActions.FindAsync([request.SourceId], ct) is { Status: PersonnelActionStatus.Approved } a
+            ? $"تُنفَّذ الحركة في تاريخ نفاذها {a.EffectiveDate:yyyy-MM-dd}." : null;
+
+    /// <summary>Makes the change. The caller owns the transaction; <paramref name="a"/> is tracked, with its type.</summary>
+    internal async Task ExecuteAsync(PersonnelAction a, CancellationToken ct)
+    {
         var p = PersonnelActionService.Payload(a);
+        // Weeks may have passed since it was submitted.
+        if (a.EmployeeId is { } id && await db.Employees.AnyAsync(e => e.Id == id && e.Status == EmployeeStatus.Terminated, ct))
+            throw new DomainException("خدمة الموظف منتهية");
+        if (a.ActionType.Effect is PersonnelActionEffect.Hire or PersonnelActionEffect.Transfer
+            && p.OrgUnitId is { } target && await db.OrgUnits.AnyAsync(u => u.Id == target && !u.IsActive, ct))
+            throw new DomainException("الوحدة التنظيمية غير مفعّلة" + ReturnIt);
 
         object? before = null, after = null;
         switch (a.ActionType.Effect)
@@ -80,7 +106,7 @@ public sealed class PersonnelActionEffectHandler(
                     ? await db.Positions.Where(x => x.CurrentOccupantUserId == login).OrderBy(x => x.Id).Select(x => (long?)x.Id).FirstOrDefaultAsync(ct) : null);
                 if (p.PositionId is { } seat && seat != oldSeat
                     && await PersonnelActionService.SeatTakenAsync(db, seat, e.Id, e.UserId, ct) is { } taken)
-                    throw new DomainException(taken + ". أعد الحركة لتصحيحها");
+                    throw new DomainException(taken + ReturnIt);
                 before = new { e.OrgUnitId, PositionId = oldSeat, e.JobTitle, e.SiteId };
                 // Moving to another unit without a new seat leaves the old seat behind: it belongs to the old unit.
                 e.PositionId = p.PositionId ?? (p.OrgUnitId == e.OrgUnitId ? oldSeat : null);
@@ -124,7 +150,7 @@ public sealed class PersonnelActionEffectHandler(
             {
                 // Re-checked at execution: the seat may have been filled while the request was in the path.
                 if (await PersonnelActionService.CannotActAsync(db, p.PositionId!.Value, await EmployeeAsync(a, ct), ct) is { } why)
-                    throw new DomainException(why + ". أعد الحركة لتصحيحها");
+                    throw new DomainException(why + ReturnIt);
                 after = p;
                 break;
             }
@@ -144,6 +170,7 @@ public sealed class PersonnelActionEffectHandler(
         a.Number = await numbering.GenerateNumberAsync(ActionNumbering, ct: ct)
             ?? throw new DomainException("قالب ترقيم الحركات الإدارية غير معرّف");
         a.Status = PersonnelActionStatus.Executed;
+        a.ExecutionError = null;
         a.ExecutedAt = DateTime.UtcNow;
         a.BeforeJson = before is null ? null : JsonSerializer.Serialize(before, PersonnelActionService.Json);
         a.AfterJson = after is null ? null : JsonSerializer.Serialize(after, PersonnelActionService.Json);
@@ -215,12 +242,12 @@ public sealed class PersonnelActionEffectHandler(
     {
         // Re-checked at execution: the number may have been taken while the request was in the path.
         if (await db.Employees.IgnoreQueryFilters().AnyAsync(e => e.EmployeeNumber == p.EmployeeNumber, ct))
-            throw new DomainException("الرقم الوظيفي مستخدم. أعد الحركة لتصحيحه");
+            throw new DomainException("الرقم الوظيفي مستخدم" + ReturnIt);
         if (p.OrgUnitId is not { } unitId || !await db.OrgUnits.AnyAsync(u => u.Id == unitId, ct))
             throw new DomainException("الوحدة التنظيمية غير موجودة");
         // Re-checked at execution: the seat may have been filled while the request was in the path.
         if (p.PositionId is { } seat && await PersonnelActionService.SeatTakenAsync(db, seat, null, null, ct) is { } taken)
-            throw new DomainException(taken + ". أعد الحركة لتصحيحها");
+            throw new DomainException(taken + ReturnIt);
 
         var employee = new Employee
         {

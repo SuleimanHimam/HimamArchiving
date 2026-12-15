@@ -27,6 +27,9 @@ public interface IApprovalEffect
     /// null keeps the request number.</summary>
     Task<string?> ResultNumberAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
 
+    /// <summary>A sentence for the requester about what the approval leads to, when there is more to say than its number.</summary>
+    Task<string?> ResultNoteAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult<string?>(null);
+
     /// <summary>What the request asks for, shown to its approvers before they decide.</summary>
     Task<ApprovalDescription> DescribeAsync(ApprovalRequest request, CancellationToken ct) => Task.FromResult(ApprovalDescription.Empty);
 }

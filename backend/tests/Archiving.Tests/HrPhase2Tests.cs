@@ -639,22 +639,100 @@ public partial class HrPhase2Tests
         db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.WeekendOf(EmployeeCategory.Military), Value = "" });
         db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.WeekendOf(EmployeeCategory.Contract), Value = "Friday" });
         db.SaveChanges();
-        Task<int> Days(Employee e) => HrCommon.WorkingDaysAsync(db, e, new(2026, 12, 1), new(2026, 12, 7), default);
+        async Task<int> Days(Employee e) => (await HrCommon.WorkingDaysAsync(db, e, new(2026, 12, 1), new(2026, 12, 7), default)).Days;
         var civil = AddEmployee(db, "T-1");
         Assert.Equal(4, await Days(civil));   // the general weekend: Friday and Saturday
         Assert.Equal(5, await Days(AddEmployee(db, "T-2", cat: EmployeeCategory.Contract)));
-        Assert.Equal(6, await Days(AddEmployee(db, "T-3", cat: EmployeeCategory.Military)));
+        Assert.Equal(5, await Days(AddEmployee(db, "T-4", cat: EmployeeCategory.DailyWage)));   // Friday alone where nothing is set
+        // Military staff work by a roster, and it is not out: every day, the holiday too.
+        var soldier = AddEmployee(db, "T-3", cat: EmployeeCategory.Military);
+        Assert.Equal(7, await Days(soldier));
 
         // Rostered: works the Friday and the holiday, rests the Tuesday. Only once the roster is published.
         void Cell(int day, RosterCellKind kind) => db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = civil.Id, Date = new(2026, 12, day), Kind = kind, SiteId = site.Id });
         Cell(1, RosterCellKind.Rest); Cell(3, RosterCellKind.Shift); Cell(4, RosterCellKind.Shift);
         var roster = new ShiftRoster { SiteId = site.Id, Year = 2026, Month = 12 };
         db.ShiftRosters.Add(roster);
+        (civil.SiteId, soldier.SiteId) = (site.Id, site.Id);
         db.SaveChanges();
-        Assert.Equal(4, await Days(civil));
+        Assert.Equal(7, await Days(civil));   // on a roster that is not out yet
+        var off = new HrSetting { Key = HrSettingKeys.LeaveAllDaysBeforeRoster, Value = "false" };
+        db.HrSettings.Add(off);
+        db.SaveChanges();
+        Assert.Equal((4, 6), (await Days(civil), await Days(soldier)));
+        db.HrSettings.Remove(off);
         roster.Status = RosterStatus.Published;
         db.SaveChanges();
-        Assert.Equal(5, await Days(civil));
+        Assert.Equal((5, 6), (await Days(civil), await Days(soldier)));
+    }
+
+    [Fact]
+    public async Task HR_is_told_once_before_the_month_and_once_in_it_that_a_roster_is_incomplete()
+    {
+        var db = NewDb();
+        var (crossing, office) = (new Site { Name = "معبر تجريبي", Code = "S1" }, new Site { Name = "المقر", Code = "S2" });
+        var day = new ShiftType { Code = "D", Name = "صباحي", StartTime = new(8, 0), EndTime = new(15, 0) };
+        db.AddRange(crossing, office, day);
+        var role = new Role { Name = "موارد بشرية تجريبي" };
+        var permission = new Permission { Code = "HrShifts.Edit" };
+        db.AddRange(role, permission);
+        db.SaveChanges();
+        var (a, b, clerk, desk) = (AddEmployee(db, "T-1"), AddEmployee(db, "T-2", cat: EmployeeCategory.Military), AddEmployee(db, "T-3"), AddEmployee(db, "T-4"));
+        (a.SiteId, b.SiteId, clerk.SiteId, desk.SiteId) = (crossing.Id, crossing.Id, crossing.Id, office.Id);
+        db.AddRange(new RolePermission { RoleId = role.Id, PermissionId = permission.Id },
+            new User { Id = 700, FullName = "موظف موارد", Email = "hr@test.invalid", OrgUnitId = a.OrgUnitId, IsActive = true },
+            new UserRole { UserId = 700, RoleId = role.Id });
+        var first = new DateOnly(HrCommon.TodayLocal().Year, HrCommon.TodayLocal().Month, 1).AddMonths(1);
+        var last = first.AddMonths(1).AddDays(-1);
+        for (var d = first; d <= last; d = d.AddDays(1))
+            db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = a.Id, Date = d, Kind = RosterCellKind.Shift, ShiftTypeId = day.Id, SiteId = crossing.Id });
+        db.SaveChanges();
+        // This month is done with, so that only the next one is in question.
+        db.ShiftRosters.Add(new ShiftRoster { SiteId = crossing.Id, Year = first.AddMonths(-1).Year, Month = first.AddMonths(-1).Month, GapNotifiedOn = first.AddMonths(-1) });
+        db.SaveChanges();
+        Task<List<Notification>> Told() => db.Notifications.Where(n => n.RecipientUserId == 700).OrderBy(n => n.Id).ToListAsync();
+
+        Assert.Equal(0, await RosterGaps.NotifyAsync(db, first.AddDays(-6), default));
+        Assert.Equal(1, await RosterGaps.NotifyAsync(db, first.AddDays(-5), default));
+        Assert.Equal(0, await RosterGaps.NotifyAsync(db, first.AddDays(-4), default));
+        var notice = Assert.Single(await Told());
+        Assert.Contains(crossing.Name, notice.Title);
+        // The soldier has no days; the clerk works no shifts and is not missed; the office has no roster.
+        Assert.Contains("فارغة: 1", notice.Body);
+        Assert.Contains("غير منشور", notice.Body);
+
+        Assert.Equal(1, await RosterGaps.NotifyAsync(db, first, default));
+        Assert.Equal(0, await RosterGaps.NotifyAsync(db, first.AddDays(1), default));
+        Assert.Equal(2, (await Told()).Count);
+
+        var gaps = (await new ShiftService(db, new Scope(), new NoopAuditWriter()).RosterAsync(crossing.Id, first.Year, first.Month)).Value!.Gaps!;
+        Assert.Equal((b.Id, last.Day, 0), (Assert.Single(gaps.Employees).EmployeeId, gaps.Employees[0].Days, gaps.ShortShifts));
+    }
+
+    [Fact]
+    public async Task A_published_and_complete_roster_is_not_reported_and_a_short_shift_is()
+    {
+        var db = NewDb();
+        var site = new Site { Name = "معبر تجريبي", Code = "S1" };
+        var day = new ShiftType { Code = "D", Name = "صباحي", StartTime = new(8, 0), EndTime = new(15, 0) };
+        db.AddRange(site, day);
+        db.SaveChanges();
+        var e = AddEmployee(db, "T-1");
+        e.SiteId = site.Id;
+        var first = new DateOnly(HrCommon.TodayLocal().Year, HrCommon.TodayLocal().Month, 1).AddMonths(1);
+        for (var d = first; d < first.AddMonths(1); d = d.AddDays(1))
+            db.ShiftAssignments.Add(new ShiftAssignment { EmployeeId = e.Id, Date = d, Kind = RosterCellKind.Shift, ShiftTypeId = day.Id, SiteId = site.Id });
+        var past = first.AddMonths(-1);
+        db.ShiftRosters.AddRange(new ShiftRoster { SiteId = site.Id, Year = past.Year, Month = past.Month, GapNotifiedOn = past },
+            new ShiftRoster { SiteId = site.Id, Year = first.Year, Month = first.Month, Status = RosterStatus.Published });
+        db.SaveChanges();
+        Assert.Equal(0, await RosterGaps.NotifyAsync(db, first.AddDays(-1), default));
+        db.CoverageRules.Add(new CoverageRule { SiteId = site.Id, ShiftTypeId = day.Id, MinCount = 2 });
+        db.SaveChanges();
+        Assert.Equal(1, await RosterGaps.NotifyAsync(db, first.AddDays(-1), default));
+        db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.RosterWarningDays, Value = "0" });
+        db.SaveChanges();
+        Assert.Equal(0, await RosterGaps.NotifyAsync(db, first, default));
     }
 
     [Fact]
@@ -876,7 +954,8 @@ public partial class HrPhase2Tests
 
         // Still with the approvers: nothing has moved.
         Assert.Empty((await svc.RosterAsync(crossing.Id, month.Year, month.Month)).Value!.Employees);
-        action.Status = PersonnelActionStatus.Executed;
+        // Approved, its date still to come: the roster of that month is planned before it begins.
+        action.Status = PersonnelActionStatus.Approved;
         db.SaveChanges();
 
         var there = Assert.Single((await svc.RosterAsync(crossing.Id, month.Year, month.Month)).Value!.Employees);
