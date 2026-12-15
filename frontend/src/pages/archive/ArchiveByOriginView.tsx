@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Inbox, Search, Send, Mail } from 'lucide-react'
 import ArchiveTreePanel, { type ArchiveTreeSelection } from '../../components/ArchiveTreePanel'
 import { archiveTree, type ArchiveTreeDocumentDto, type ArchiveTreeMode } from '../../lib/archiveTree'
+import { DOC_STATUS_LABELS } from '../../lib/documents'
 
 const PAGE_SIZE = 20
 
@@ -89,14 +90,15 @@ export default function ArchiveByOriginView() {
               <th>{t('archiveTree.cols.date')}</th>
               <th>{t('archiveTree.cols.title')}</th>
               <th>{t('archiveTree.cols.type')}</th>
+              <th>{t('documents.columns.status')}</th>
               <th>{t('archiveTree.cols.department')}</th>
               <th>{t('archiveTree.cols.origin')}</th>
               <th>{t('archiveTree.cols.direction')}</th>
             </tr></thead>
             <tbody>
-              {loading && <tr><td colSpan={7} className="reg-empty">{t('common.loading')}</td></tr>}
+              {loading && <tr><td colSpan={8} className="reg-empty">{t('common.loading')}</td></tr>}
               {!loading && rows.length === 0 && (
-                <tr><td colSpan={7} className="reg-empty">{t('archiveTree.noDocs')}</td></tr>
+                <tr><td colSpan={8} className="reg-empty">{t('archiveTree.noDocs')}</td></tr>
               )}
               {!loading && rows.map((d) => (
                 <tr
@@ -109,6 +111,7 @@ export default function ArchiveByOriginView() {
                   <td className="mono">{(d.documentDate ?? d.createdAt).slice(0, 10)}</td>
                   <td>{d.title}</td>
                   <td>{d.documentTypeName || '—'}</td>
+                  <td><span className={`status-pill s-${d.status.toLowerCase()}`}>{DOC_STATUS_LABELS[d.status] ?? d.status}</span></td>
                   <td>{d.departmentName || '—'}</td>
                   {/* Origin reads from the register the document was filed from. An internal
                       message has no external party, so its own label goes here instead of a dash
@@ -129,6 +132,7 @@ export default function ArchiveByOriginView() {
                         <Send className="h-3.5 w-3.5" />{t('corr.dir.Outgoing')}
                       </span>
                     )}
+                    {d.direction === 'Internal' && t('corr.dir.internal')}
                     {!d.direction && '—'}
                   </td>
                 </tr>

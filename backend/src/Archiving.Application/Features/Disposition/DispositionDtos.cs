@@ -33,7 +33,13 @@ public record DispositionRequestDto(
     string? CertificateNumber,
     DateOnly? ExpiryDate,
     string? BoxCode,
-    DateOnly? DocumentDate = null);
+    DateOnly? DocumentDate = null,
+    /// <summary>What the approver should know of it: the day it was registered, by whom, whether it ever reached the archive,
+    /// and the reason written for its date. One registered after its retention had ended stands out (QA 90).</summary>
+    DateTime? RegisteredAt = null,
+    string? RegisteredByName = null,
+    bool NeverArchived = false,
+    string? DateReason = null);
 
 /// <summary>Manually raise a disposition request (the daily job raises them automatically on expiry).</summary>
 public record CreateDispositionRequest(long DocumentId, int RequestedAction, string Reason, int Method = 0, string? CustomMethod = null);

@@ -53,6 +53,28 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
 
     private Task<bool> CanSeeDocAsync(long id, CancellationToken ct) => ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, id, ct);
 
+    private Task<bool> CanShareDocAsync(long id, CancellationToken ct) => ScopeFilters.CanShareDocumentAsync(db, scope, currentUser, id, ct);
+
+    private static readonly object NotYoursToShare = new { error = "يشارك الوثيقة من سجّلها أو من قسمه، والأرشيف بعد أن تصله" };
+
+    private Task<string?> NameAsync(long userId, CancellationToken ct) => db.Users.Where(u => u.Id == userId).Select(u => u.FullName).FirstOrDefaultAsync(ct);
+
+    private Task<string?> DocTitleAsync(long id, CancellationToken ct) => db.Documents.Where(d => d.Id == id).Select(d => d.Title).FirstOrDefaultAsync(ct);
+
+    /// <summary>Told once, when it is first shared with them; the caller saves.</summary>
+    private async Task NotifySharedAsync(long id, IEnumerable<long> users, CancellationToken ct)
+    {
+        var doc = await db.Documents.Where(d => d.Id == id).Select(d => new { d.Title, d.DocumentNumber }).FirstAsync(ct);
+        var by = await NameAsync(Uid, ct);
+        db.Notifications.AddRange(users.Where(u => u != Uid).Select(u => new Notification
+        {
+            RecipientUserId = u, Title = "شورِكت معك وثيقة", Body = $"{by}: «{doc.Title}» ({doc.DocumentNumber})",
+            Type = Archiving.Domain.Enums.NotificationType.Info, Channels = Archiving.Domain.Enums.NotificationChannel.InApp, EntityType = "Document", EntityId = id, CreatedBy = Uid,
+        }));
+    }
+
+    private static string Grant(string? name, bool canEdit) => $"{name} ({(canEdit ? "عرض وتعديل" : "عرض فقط")})";
+
     // ---------------- Who may reach a folder or a file ----------------
 
     /// <summary>
@@ -413,6 +435,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
             return BadRequest(new { error = "المجلد الأعلى غير موجود أو لا تملك الإضافة إليه" });
         var f = new Folder { UserId = Uid, Name = r.Name.Trim(), ParentId = r.ParentId, Color = r.Color, Icon = r.Icon };
         db.Folders.Add(f); await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("FolderCreated", "Folder", f.Id, f.Name, ct: ct);
         return Ok(new FolderDto(f.Id, f.Name, f.ParentId, 0, f.Color, f.Icon));
     }
 
@@ -431,6 +454,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         f.Color = r.Color;
         f.Icon = r.Icon;
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("FolderUpdated", "Folder", f.Id, f.Name, ct: ct);
         return Ok(new FolderDto(f.Id, f.Name, f.ParentId, await db.Documents.CountAsync(d => d.FolderId == f.Id, ct),
             f.Color, f.Icon));
     }
@@ -444,6 +468,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         await db.Documents.Where(d => d.FolderId == id).ExecuteUpdateAsync(s => s.SetProperty(d => d.FolderId, (long?)null), ct);
         await db.Folders.Where(x => x.ParentId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ParentId, (long?)null), ct);
         db.Folders.Remove(f); await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("FolderDeleted", "Folder", f.Id, f.Name, ct: ct);
         return NoContent();
     }
 
@@ -453,10 +478,16 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return NotFound();
         if (!await CanSeeDocAsync(id, ct)) return Forbid();
-        if (r.FolderId is { } fid && !(await FolderRightsAsync(ct)).Write.Contains(fid))
+        var rights = await FolderRightsAsync(ct);
+        if (r.FolderId is { } fid && !rights.Write.Contains(fid))
             return BadRequest(new { error = "المجلد غير موجود أو لا تملك الإضافة إليه" });
+        // A document is in one folder: taking it would empty somebody else's drawer.
+        if (doc.FolderId is { } current && current != r.FolderId && !rights.Write.Contains(current) && await db.Folders.AnyAsync(x => x.Id == current, ct))
+            return BadRequest(new { error = "الوثيقة في مجلد زميل. اطلب منه إخراجها أو مشاركة المجلد معك" });
         doc.FolderId = r.FolderId;
         await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("MovedToFolder", "Document", doc.Id, doc.Title,
+            newValues: r.FolderId is { } to ? await db.Folders.Where(x => x.Id == to).Select(x => x.Name).FirstOrDefaultAsync(ct) : null, ct: ct);
         return Ok(new { doc.Id, doc.FolderId });
     }
 
@@ -495,15 +526,19 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     {
         if (!await db.Documents.AnyAsync(d => d.Id == id, ct)) return NotFound();
         if (!await CanSeeDocAsync(id, ct)) return Forbid();
-        if (!await db.Users.AnyAsync(u => u.Id == r.UserId, ct)) return BadRequest(new { error = "المستخدم غير موجود" });
+        if (!await CanShareDocAsync(id, ct)) return StatusCode(StatusCodes.Status403Forbidden, NotYoursToShare);
+        if (await NameAsync(r.UserId, ct) is not { } name) return BadRequest(new { error = "المستخدم غير موجود" });
 
         var existing = await db.DocumentShares.FirstOrDefaultAsync(s => s.DocumentId == id && s.SharedWithUserId == r.UserId, ct);
         if (existing is null)
+        {
             db.DocumentShares.Add(new DocumentShare { DocumentId = id, SharedWithUserId = r.UserId, SharedByUserId = Uid, CanEdit = r.CanEdit });
+            await NotifySharedAsync(id, [r.UserId], ct);
+        }
         else
             existing.CanEdit = r.CanEdit;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("Shared", "Document", id, $"user={r.UserId}", ct: ct);
+        await audit.WriteAsync("Shared", "Document", id, await DocTitleAsync(id, ct), newValues: Grant(name, r.CanEdit), ct: ct);
         return Ok(new { shared = true });
     }
 
@@ -511,8 +546,14 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     public async Task<IActionResult> Unshare(long id, long userId, CancellationToken ct)
     {
         if (!await CanSeeDocAsync(id, ct)) return Forbid();
+        if (!await CanShareDocAsync(id, ct)) return StatusCode(StatusCodes.Status403Forbidden, NotYoursToShare);
         var s = await db.DocumentShares.FirstOrDefaultAsync(x => x.DocumentId == id && x.SharedWithUserId == userId, ct);
-        if (s is not null) { db.DocumentShares.Remove(s); await db.SaveChangesAsync(ct); }
+        if (s is not null)
+        {
+            db.DocumentShares.Remove(s);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("Unshared", "Document", id, await DocTitleAsync(id, ct), oldValues: await NameAsync(userId, ct), ct: ct);
+        }
         return NoContent();
     }
 
@@ -552,7 +593,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         else existing.CanEdit = r.CanEdit;
 
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("FolderShared", "Folder", id, $"user={r.UserId} edit={r.CanEdit}", ct: ct);
+        await audit.WriteAsync("FolderShared", "Folder", id, await db.Folders.Where(f => f.Id == id).Select(f => f.Name).FirstOrDefaultAsync(ct), newValues: Grant(await NameAsync(r.UserId, ct), r.CanEdit), ct: ct);
         return Ok(new { shared = true });
     }
 
@@ -565,7 +606,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         {
             db.FolderShares.Remove(s);
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("FolderUnshared", "Folder", id, $"user={userId}", ct: ct);
+            await audit.WriteAsync("FolderUnshared", "Folder", id, await db.Folders.Where(f => f.Id == id).Select(f => f.Name).FirstOrDefaultAsync(ct), oldValues: await NameAsync(userId, ct), ct: ct);
         }
         return NoContent();
     }
@@ -600,7 +641,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         else existing.CanEdit = r.CanEdit;
 
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("FileShared", "UserFile", id, $"user={r.UserId} edit={r.CanEdit}", ct: ct);
+        await audit.WriteAsync("FileShared", "UserFile", id, file.Name, newValues: Grant(await NameAsync(r.UserId, ct), r.CanEdit), ct: ct);
         return Ok(new { shared = true });
     }
 
@@ -613,7 +654,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
         {
             db.UserFileShares.Remove(s);
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("FileUnshared", "UserFile", id, $"user={userId}", ct: ct);
+            await audit.WriteAsync("FileUnshared", "UserFile", id, await db.UserFiles.Where(f => f.Id == id).Select(f => f.Name).FirstOrDefaultAsync(ct), oldValues: await NameAsync(userId, ct), ct: ct);
         }
         return NoContent();
     }
@@ -695,6 +736,7 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     {
         if (!await db.Documents.AnyAsync(d => d.Id == id, ct)) return NotFound();
         if (!await CanSeeDocAsync(id, ct)) return Forbid();
+        if (!await CanShareDocAsync(id, ct)) return StatusCode(StatusCodes.Status403Forbidden, NotYoursToShare);
 
         var everyone = await EveryoneElseAsync(ct);
         var already = await db.DocumentShares.Where(s => s.DocumentId == id).ToListAsync(ct);
@@ -704,8 +746,9 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
             {
                 DocumentId = id, SharedWithUserId = uid, SharedByUserId = Uid, CanEdit = r.CanEdit,
             }));
+        await NotifySharedAsync(id, everyone.Except(already.Select(s => s.SharedWithUserId)).ToList(), ct);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("SharedWithAll", "Document", id, $"count={everyone.Count} edit={r.CanEdit}", ct: ct);
+        await audit.WriteAsync("SharedWithAll", "Document", id, await DocTitleAsync(id, ct), newValues: Grant($"الجميع: {everyone.Count}", r.CanEdit), ct: ct);
         return Ok(new { shared = everyone.Count });
     }
 
@@ -714,8 +757,9 @@ public sealed class UserFeaturesController(AppDbContext db, ICurrentUser current
     {
         if (!await db.Documents.AnyAsync(d => d.Id == id, ct)) return NotFound();
         if (!await CanSeeDocAsync(id, ct)) return Forbid();
+        if (!await CanShareDocAsync(id, ct)) return StatusCode(StatusCodes.Status403Forbidden, NotYoursToShare);
         var removed = await db.DocumentShares.Where(s => s.DocumentId == id).ExecuteDeleteAsync(ct);
-        await audit.WriteAsync("UnsharedFromAll", "Document", id, $"count={removed}", ct: ct);
+        await audit.WriteAsync("UnsharedFromAll", "Document", id, await DocTitleAsync(id, ct), newValues: $"count={removed}", ct: ct);
         return NoContent();
     }
 

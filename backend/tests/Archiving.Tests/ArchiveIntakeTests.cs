@@ -36,6 +36,11 @@ public class ArchiveIntakeTests
         db.Roles.Add(new Role { Id = 2, Name = "Archive Officer" });
         db.Permissions.Add(new Permission { Id = 1, Code = "Archive.Archive", Resource = "Archive", Action = PermissionAction.Archive });
         db.RolePermissions.Add(new RolePermission { RoleId = 2, PermissionId = 1 });
+        foreach (var (id, code) in new[] { (2L, "Documents.Archive"), (3L, "Documents.Delete") })
+        {
+            db.Permissions.Add(new Permission { Id = id, Code = code, Resource = "Documents", Action = PermissionAction.View });
+            db.RolePermissions.Add(new RolePermission { RoleId = 1, PermissionId = id });
+        }
 
         db.Users.Add(new User { Id = Clerk, FullName = "موظف أ", Email = "c@x", OrgUnitId = DeptA });
         db.Users.Add(new User { Id = Archivist, FullName = "أمين الأرشيف", Email = "a@x", OrgUnitId = ArchiveDept });
@@ -205,7 +210,6 @@ public class ArchiveIntakeTests
     {
         var db = NewDb();
         var id = SeedDocument(db);
-        await Docs(db, Clerk).SendToArchiveAsync(id);
 
         // The submission opens no instance here (NoopWorkflowService), so stand one up as the real
         // engine would, with an open task on it.
@@ -223,7 +227,7 @@ public class ArchiveIntakeTests
         });
         db.SaveChanges();
 
-        Assert.True((await Docs(db, Archivist).DeleteAsync(id)).Succeeded);
+        Assert.True((await Docs(db, Clerk).DeleteAsync(id)).Succeeded);
 
         Assert.Equal(WorkflowStatus.Cancelled, db.WorkflowInstances.Single(w => w.Id == instance.Id).Status);
         Assert.All(db.WorkflowTasks.Where(t => t.WorkflowInstanceId == instance.Id),

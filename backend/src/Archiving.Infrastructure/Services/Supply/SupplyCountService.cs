@@ -191,12 +191,16 @@ public sealed class SupplyCountService(
 
         foreach (var old in await db.CountVariances.Where(v => v.CountCycleId == id).ToListAsync(ct)) db.CountVariances.Remove(old);
         foreach (var v in variances)
+        {
+            var lost = v.AssetId is { } piece && scannedAssets.GetValueOrDefault(piece)?.Status == AssetStatus.Missing;
             db.CountVariances.Add(new CountVariance
             {
-                CountCycleId = id, Kind = v.Kind, ItemId = v.ItemId, WarehouseId = v.WarehouseId, AssetId = v.AssetId, Barcode = v.Barcode,
+                CountCycleId = id, Kind = v.Kind, ItemId = v.ItemId, WarehouseId = lost ? await FoundInAsync(v.AssetId!.Value, warehouses, ct) : v.WarehouseId,
+                AssetId = v.AssetId, Barcode = v.Barcode,
                 Expected = v.Expected, Counted = v.Counted, Difference = v.Counted - v.Expected, CountedCondition = v.CountedCondition,
-                Description = v.Kind == VarianceKind.Surplus && v.ItemId is null ? "باركود غير معرّف في النظام" : null,
+                Description = lost ? FoundAgain : v.Kind == VarianceKind.Surplus && v.ItemId is null ? "باركود غير معرّف في النظام" : null,
             });
+        }
         // Every piece the committee actually saw has now been counted.
         var today = SupplyCommon.Today();
         foreach (var a in await db.Assets.Where(a => scannedIds.Contains(a.Id)).ToListAsync(ct)) a.LastCountedDate = today;
@@ -232,7 +236,8 @@ public sealed class SupplyCountService(
         if (c.Status != CountStatus.Reconciled) return Result<CountVarianceDto>.Fail("التبرير في مرحلة المطابقة");
         if (!await OnCommitteeAsync(id, ct)) return Result<CountVarianceDto>.Fail("يبرّر الفروقات أعضاء لجنة الجرد");
         var text = CoreGuards.Clean(justification);
-        if (text.Length is 0 or > 1000) return Result<CountVarianceDto>.Fail("التبرير مطلوب");
+        // One letter let forty reams and three laptops be written off (QA 89).
+        if (text.Length is < MinJustification or > 1000) return Result<CountVarianceDto>.Fail($"اكتب التبرير بما لا يقل عن {MinJustification} أحرف");
         var v = await db.CountVariances.FirstOrDefaultAsync(x => x.Id == varianceId && x.CountCycleId == id, ct);
         if (v is null) return Result<CountVarianceDto>.Fail("الفرق غير موجود");
         v.Justification = text;
@@ -272,6 +277,10 @@ public sealed class SupplyCountService(
                     break;
                 case VarianceKind.Missing when v.AssetId is { } a && v.ItemId is { } item:
                     lines.Add(new SupplyDocumentLine { ItemId = item, AssetId = a, Quantity = -1, Note = v.Justification });
+                    break;
+                // Missing since an earlier count, and found: back into the store it was found in.
+                case VarianceKind.Misplaced when v.Description == FoundAgain && v.AssetId is { } a && v.ItemId is { } item && v.WarehouseId is { } wh:
+                    lines.Add(new SupplyDocumentLine { ItemId = item, AssetId = a, WarehouseId = wh, Quantity = 1, Condition = v.CountedCondition, Note = v.Justification });
                     break;
                 case VarianceKind.ConditionChanged when v.AssetId is { } a && v.ItemId is { } item:
                     lines.Add(new SupplyDocumentLine { ItemId = item, AssetId = a, Quantity = 0, Condition = v.CountedCondition, Note = v.Justification });
@@ -326,6 +335,19 @@ public sealed class SupplyCountService(
     }
 
     // ---- helpers ----
+
+    private const int MinJustification = 10;
+    private const string FoundAgain = "مفقود سابقاً — وُجد";
+
+    /// <summary>The store a piece written off as missing was found in: the one counted, or of several the one it was last in.
+    /// Null when no store was counted.</summary>
+    private async Task<long?> FoundInAsync(long assetId, List<long> warehouses, CancellationToken ct)
+    {
+        if (warehouses.Count <= 1) return warehouses.Count == 0 ? null : warehouses[0];
+        var last = await db.StockMovements.AsNoTracking().Where(m => m.AssetId == assetId && warehouses.Contains(m.WarehouseId))
+            .OrderByDescending(m => m.Id).Select(m => (long?)m.WarehouseId).FirstOrDefaultAsync(ct);
+        return last ?? warehouses[0];
+    }
 
     /// <summary>The accounts of the organiser, the committee and the custodian.</summary>
     private async Task<List<long>> TookPartAsync(CountCycle c, CancellationToken ct)

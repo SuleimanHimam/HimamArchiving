@@ -82,6 +82,11 @@ export interface DocumentListItem {
   updatedAt: string | null
   primaryAttachmentId: number | null      // that same attachment, for fetching a real thumbnail
   customValues?: Record<string, string>   // admin custom field values, keyed by field id
+  /** What the caller may do with it now: the server decides, and checks again when they do it. */
+  canEdit?: boolean
+  canDelete?: boolean
+  canShare?: boolean
+  canRequestDisposal?: boolean
 }
 
 export interface DocumentAttachmentDto {
@@ -167,9 +172,12 @@ export interface DocumentDetail extends DocumentListItem {
   archiveReturnReason?: string | null
   /** What the caller may do with it now: the server decides, and checks again when they do it. */
   canSendToArchive?: boolean
-  canEdit?: boolean
   canAttach?: boolean
   canRemoveAttachments?: boolean
+  /** It is in the archive, and the caller may move it to another box. */
+  canMoveBox?: boolean
+  /** Why its date ended the retention at once, or why the date was changed. */
+  dateReason?: string | null
   /** Archived: its date and its files stay as they are. */
   isLocked?: boolean
   /** When it was handed to the archive; null once filed or returned. */
@@ -191,6 +199,8 @@ export interface CreateDocument {
   boxNumber?: string | null
   fileNumber?: string | null
   boxId?: number | null
+  /** Required when the date puts the end of retention on or before today, and when the date changes. */
+  dateReason?: string | null
   // Archiving path: 0 Manual (standalone) | 1 Correspondence (linked to a mail record)
   archiveMode?: 0 | 1
   linkedMailId?: number | null

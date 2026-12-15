@@ -18,7 +18,9 @@ public sealed record AuditChainReport(
     int Total,
     int Verified,
     long? FirstBrokenId,
-    string? Detail);
+    string? Detail,
+    /// <summary>Entries written at the same moment as another, before the chain was written under a lock: not a break.</summary>
+    IReadOnlyList<long>? Forks = null);
 
 /// <summary>Outcome of a PDF/A validation run (veraPDF).</summary>
 public sealed record PdfaValidationResult(bool Validated, string? Note);

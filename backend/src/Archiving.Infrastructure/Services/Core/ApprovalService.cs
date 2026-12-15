@@ -167,10 +167,14 @@ public sealed class ApprovalService(
         var positions = await db.Positions.AsNoTracking().Where(p => positionIds.Contains(p.Id))
             .ToDictionaryAsync(p => p.Id, p => p.Title, ct);
         string? UserName(long? id) => id is { } v && users.TryGetValue(v, out var n) ? n : null;
+        // A stage set for one seat that another holds went up to it: whoever the stage names may not decide this one, and the
+        // stage's own name beside somebody else's read as a mistake (QA 89).
+        static string StageName(Archiving.Domain.Entities.WorkflowTask t) =>
+            t.Stage.AssigneeType == StageAssigneeType.Position && t.Stage.AssigneePositionId is { } set && t.AssignedToPositionId is { } held && set != held ? "تصعيد" : t.Stage.Name;
 
         var steps = tasks.Where(t => t.CompletedAt != null && t.ActionTaken is not (WorkflowActionType.None
                 or WorkflowActionType.Comment or WorkflowActionType.Hold))
-            .Select(t => new ApprovalStepDto(t.Stage.Name, UserName(t.CompletedByUserId), t.ActionTaken switch
+            .Select(t => new ApprovalStepDto(StageName(t), UserName(t.CompletedByUserId), t.ActionTaken switch
             {
                 WorkflowActionType.Approve or WorkflowActionType.Close or WorkflowActionType.Forward => "Approved",
                 WorkflowActionType.Reject => "Rejected",
@@ -192,7 +196,7 @@ public sealed class ApprovalService(
         var open = tasks.Where(t => t.CompletedAt == null).ToList();
         if (request.Status == ApprovalRequestStatus.Pending && open.Count > 0)
         {
-            stage = string.Join("، ", open.Select(t => t.Stage.Name).Distinct());
+            stage = string.Join("، ", open.Select(StageName).Distinct());
             with = string.Join("، ", open.Select(t => UserName(t.AssignedToUserId)
                 ?? (t.AssignedToPositionId is { } p && positions.TryGetValue(p, out var title) ? title : null))
                 .Where(n => n is not null).Distinct());

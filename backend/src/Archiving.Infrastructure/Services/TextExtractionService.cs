@@ -18,6 +18,8 @@ public sealed class TextExtractionService : ITextExtractionService
 {
     private static readonly HashSet<string> ImageExts = new(StringComparer.OrdinalIgnoreCase)
         { "jpg", "jpeg", "png", "tif", "tiff", "bmp" };
+    private static readonly HashSet<string> PlainExts = new(StringComparer.OrdinalIgnoreCase) { "csv", "txt" };
+    private const int PlainMaxBytes = 2_000_000;
 
     private readonly ILogger<TextExtractionService> _log;
     private readonly string _tessData;
@@ -42,7 +44,7 @@ public sealed class TextExtractionService : ITextExtractionService
     public bool CanExtract(string fileExtension)
     {
         var ext = fileExtension.TrimStart('.');
-        return ext.Equals("pdf", StringComparison.OrdinalIgnoreCase) || ImageExts.Contains(ext);
+        return ext.Equals("pdf", StringComparison.OrdinalIgnoreCase) || ImageExts.Contains(ext) || PlainExts.Contains(ext);
     }
 
     public Task<TextExtractionResult> ExtractAsync(byte[] fileBytes, string fileExtension, CancellationToken ct = default)
@@ -61,7 +63,21 @@ public sealed class TextExtractionService : ITextExtractionService
         if (ImageExts.Contains(ext))
             return Task.FromResult(OcrImage(fileBytes));
 
+        if (PlainExts.Contains(ext)) return Task.FromResult(new TextExtractionResult(PlainText(fileBytes), "Embedded"));
+
         return Task.FromResult(new TextExtractionResult(null, "None"));
+    }
+
+    /// <summary>UTF-8, with or without its mark, or what Arabic Excel writes a CSV in.</summary>
+    private static string PlainText(byte[] bytes)
+    {
+        var part = bytes.AsSpan(0, Math.Min(bytes.Length, PlainMaxBytes));
+        try { return new UTF8Encoding(false, throwOnInvalidBytes: bytes.Length <= PlainMaxBytes).GetString(part).TrimStart('\uFEFF').Trim(); }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(1256).GetString(part).Trim();
+        }
     }
 
     private bool Meaningful(string? text) =>

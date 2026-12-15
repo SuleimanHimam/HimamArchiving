@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'motion/react'
-import { ChevronDown, ChevronUp, Trash2, ShieldAlert, ShieldCheck, Download, Stamp, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, EyeOff, ShieldAlert, ShieldCheck, Download, Stamp, Search, X } from 'lucide-react'
 import {
   auditApi,
   type AuditLogEntry,
@@ -86,7 +86,7 @@ function LogRow({ entry, canDelete, onDelete }:
                 if (await confirm({ message: t('audit.hide.confirm'), destructive: true })) onDelete(entry.id)
               }}
             >
-              <Trash2 size={13} />
+              <EyeOff size={13} />
             </button>
           )}
           {hasDiff && (open ? <ChevronUp size={14} /> : <ChevronDown size={14} />)}
@@ -143,11 +143,12 @@ function presetFrom(days: number) {
 export default function MonitoringPage() {
   const { t } = useTranslation()
   const canView   = auth.hasPermission('Audit.View')
-  const canDelete = auth.hasPermission('Audit.Delete')
   const canReseal = auth.hasPermission('Audit.Edit')
 
   const [entries,     setEntries]     = useState<AuditLogEntry[]>([])
   const [total,       setTotal]       = useState(0)
+  const [coverage,    setCoverage]    = useState<'All' | 'Department' | 'Own'>('All')
+  const [canDelete,   setCanDelete]   = useState(false)   // the system administrator alone: the server says
   const [page,        setPage]        = useState(1)
   const [loading,     setLoading]     = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -240,6 +241,8 @@ export default function MonitoringPage() {
       const data = await auditApi.logs({ ...f, page: pg, pageSize: PAGE_SIZE })
       setEntries(data.items)
       setTotal(data.total)
+      setCoverage(data.coverage)
+      setCanDelete(data.canHide)
     } finally {
       setLoading(false)
     }
@@ -291,10 +294,29 @@ export default function MonitoringPage() {
   }
 
   function clearAll() {
-    setPreset(''); setSearch(''); applyFilter(BLANK_FILTER)
+    typed.current = false; setPreset(''); setSearch(''); applyFilter(BLANK_FILTER)
   }
 
   const selectedUser = auditUsers.find((u) => String(u.id) === String(filter.userId))
+
+  // The search runs on the server over the whole log, once the typing pauses.
+  const typed = useRef(false)
+  useEffect(() => {
+    if (!typed.current) return
+    const id = setTimeout(() => applyFilter({ ...filter, search: search.trim() }), 400)
+    return () => clearTimeout(id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
+
+  /** One choice per kind of record as the reader sees it: "Document" and "Documents" are both «وثيقة». */
+  const entityGroups = useMemo(() => {
+    const byLabel = new Map<string, string[]>()
+    for (const e of entityTypes) {
+      const label = t(`audit.entity.${e}`, { defaultValue: e })
+      byLabel.set(label, [...(byLabel.get(label) ?? []), e])
+    }
+    return [...byLabel].map(([label, codes]) => ({ label, value: codes.join(',') })).sort((a, b) => a.label.localeCompare(b.label, 'ar'))
+  }, [entityTypes, t])
 
   function changePage(p: number) { setPage(p); load(filter, p) }
 
@@ -305,19 +327,6 @@ export default function MonitoringPage() {
     (filter.userId ? 1 : 0) + (filter.from ? 1 : 0) + (filter.to ? 1 : 0)
 
   const hasAnyFilter = activeFilterCount > 0 || search.trim().length > 0
-
-  // Free-text search runs client-side over the loaded page — the server exposes no
-  // text-search param (see AuditController.Logs), so this narrows what's on screen.
-  const visibleEntries = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return entries
-    return entries.filter((e) => {
-      const actionLabel = t(`audit.action.${e.action}`, { defaultValue: e.action })
-      const entityLabel = e.entityType ? t(`audit.entity.${e.entityType}`, { defaultValue: e.entityType }) : ''
-      return [e.entityTitle, e.userFullName, e.userEmail, e.ipAddress, actionLabel, entityLabel]
-        .some((v) => v?.toLowerCase().includes(q))
-    })
-  }, [entries, search, t])
 
   if (!canView) {
     return (
@@ -370,7 +379,7 @@ export default function MonitoringPage() {
             className={`mon-chain ${chain ? (chain.intact ? 'is-valid' : 'is-broken') : 'is-unknown'}`}
             onClick={verifyChain}
             disabled={chainBusy}
-            title={t('audit.chain.recheck')}
+            title={chain?.intact === false && chain.detail ? chain.detail : chain?.forks?.length ? t('audit.chain.forksHint', { ids: chain.forks.slice(0, 5).map((x) => `#${x}`).join('، ') }) : t('audit.chain.recheck')}
           >
             {chain?.intact ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}
             <span>
@@ -379,7 +388,7 @@ export default function MonitoringPage() {
                 : !chain
                   ? t('audit.chain.unknown')
                   : chain.intact
-                    ? t('audit.chain.valid', { count: chain.verified })
+                    ? t('audit.chain.valid', { count: chain.verified }) + (chain.forks?.length ? ` · ${t('audit.chain.forks', { count: chain.forks.length })}` : '')
                     : t('audit.chain.broken', { id: chain.firstBrokenId ?? '—' })}
             </span>
           </button>
@@ -396,7 +405,7 @@ export default function MonitoringPage() {
 
           {canDelete && (
             <button className="btn btn-ghost btn-sm mon-delall" onClick={() => setConfirmOpen(true)} disabled={entries.length === 0}>
-              <Trash2 size={14} aria-hidden /> {t('audit.hideAll.action')}
+              <EyeOff size={14} aria-hidden /> {t('audit.hideAll.action')}
             </button>
           )}
         </div>
@@ -413,7 +422,7 @@ export default function MonitoringPage() {
             <Search size={15} className="mon-search__icon" aria-hidden />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { typed.current = true; setSearch(e.target.value) }}
               placeholder={t('audit.filter.searchPlaceholder')}
               aria-label={t('audit.filter.search')}
             />
@@ -424,9 +433,8 @@ export default function MonitoringPage() {
             </button>
           )}
         </div>
-        {/* The search box only reaches the 50 rows already loaded — the API has no text-search
-            parameter. Saying so beats letting people believe they searched 600 records. */}
-        <p className="mon-scope">{t('audit.filter.searchScope')}</p>
+        {/* A log of one department reads as a log with entries missing, unless it says so (QA 92). */}
+        {coverage !== 'All' && <p className="mon-scope">{t(`audit.coverage.${coverage}`)}</p>}
 
         <div className="mon-fgroup">
           <span className="mon-fgroup__label">{t('audit.filter.action')}</span>
@@ -483,9 +491,7 @@ export default function MonitoringPage() {
             <span className="mon-fgroup__label">{t('audit.filter.entity')}</span>
             <select value={filter.entityType ?? ''} onChange={(e) => applyFilter({ ...filter, entityType: e.target.value })}>
               <option value="">{t('audit.filter.allEntities')}</option>
-              {entityTypes.map((et) => (
-                <option key={et} value={et}>{t(`audit.entity.${et}`, { defaultValue: et })}</option>
-              ))}
+              {entityGroups.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
             </select>
           </label>
           {/* Searchable rather than a list of chips: this installation has 120 audited users. */}
@@ -508,9 +514,8 @@ export default function MonitoringPage() {
       <p className="mon-resultline">
         {loading
           ? t('common.loading')
-          : search.trim()
-            ? t('audit.matchCount', { count: visibleEntries.length })
-            : t('audit.totalCount', { count: total })}
+          : t('audit.totalCount', { count: total })}
+        {!loading && totalPages > 1 && ` · ${t('common.pageOf', { page, total: totalPages })}`}
       </p>
 
       <div className="mt-4">
@@ -538,10 +543,10 @@ export default function MonitoringPage() {
                     <AnimatePresence>
                       {loading ? (
                         <tr><td colSpan={7} className="mon-loading">{t('common.loading')}</td></tr>
-                      ) : visibleEntries.length === 0 ? (
+                      ) : entries.length === 0 ? (
                         <tr><td colSpan={7} className="mon-empty">{t('audit.empty')}</td></tr>
                       ) : (
-                        visibleEntries.map((e) => <LogRow key={e.id} entry={e} canDelete={canDelete} onDelete={removeEntry} />)
+                        entries.map((e) => <LogRow key={e.id} entry={e} canDelete={canDelete} onDelete={removeEntry} />)
                       )}
                     </AnimatePresence>
                   </tbody>

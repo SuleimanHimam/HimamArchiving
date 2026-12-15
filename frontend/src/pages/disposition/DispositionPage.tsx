@@ -12,8 +12,12 @@ import DestructionCertificate from '../../components/DestructionCertificate'
 import { useTranslation } from 'react-i18next'
 import RequestDispositionModal from '../../components/RequestDispositionModal'
 import SearchSelect from '../../components/SearchSelect'
+import { day } from '../../lib/hrHooks'
 import '../../styles/forms.css'
 import './disposition.css'
+
+/** Registered after its retention had ended by the date typed for it. */
+const late = (r: DispositionRequest) => !!r.expiryDate && !!r.registeredAt && day(r.registeredAt) >= r.expiryDate
 
 const errOf = (e: unknown, f: string) => (e as AxiosError<{ error?: string }>).response?.data?.error ?? f
 
@@ -270,8 +274,9 @@ export default function DispositionPage() {
                         <span className="dispo-card__no">{r.documentNumber ?? `#${r.documentId}`}</span>
                         <span className={`badge ${r.requestedAction === DISPOSITION_ACTION.Destroy ? 'secret' : 'internal'}`}>{r.requestedActionLabel}</span>
                       </div>
+                      {r.documentTitle && <div className="dispo-card__title">{r.documentTitle}</div>}
                       <div className="dispo-card__reason">
-                        {r.status === DISPOSITION_STATUS.Rejected ? r.rejectionReason : r.newExpiryDate ? `تجديد حتى ${r.newExpiryDate}` : '—'}
+                        {r.status === DISPOSITION_STATUS.Rejected ? `سبب الرفض: ${r.rejectionReason}` : r.newExpiryDate ? `تجديد حتى ${r.newExpiryDate}` : r.reason}
                       </div>
                       <div className="dispo-card__foot">
                         <span className="status-pill">{r.statusLabel}</span>
@@ -312,7 +317,17 @@ export default function DispositionPage() {
                 <dt>{t('destruction.docDate')}</dt><dd className="mono">{sel.documentDate ?? '—'}</dd>
                 <dt>انتهاء الحفظ</dt><dd className="mono">{sel.expiryDate ?? '—'}</dd>
                 <dt>مُقدِّم الطلب</dt><dd>{sel.requestedByName ?? 'النظام (انتهت مدة الحفظ)'}</dd>
+                <dt>{t('destruction.registered')}</dt><dd>{day(sel.registeredAt)}{sel.registeredByName && ` · ${sel.registeredByName}`}</dd>
+                {sel.dateReason && <><dt>{t('documents.dateReason')}</dt><dd>{sel.dateReason}</dd></>}
               </dl>
+
+              {/* What makes a destruction look older than it is (QA 90). */}
+              {sel.requestedAction === DISPOSITION_ACTION.Destroy && (late(sel) || sel.neverArchived) && (
+                <div role="alert" style={{ border: '1px solid var(--seal)', borderRadius: 8, padding: '.6rem .8rem', marginBottom: '.8rem', color: 'var(--seal)' }}>
+                  {late(sel) && <p style={{ margin: 0 }}>{t('destruction.late', { date: day(sel.registeredAt), end: sel.expiryDate })}</p>}
+                  {sel.neverArchived && <p style={{ margin: 0 }}>{t('destruction.neverArchived')}</p>}
+                </div>
+              )}
 
               {/* At step 2, the verifier's notes are read-only context. */}
               {stage === 'approve' && sel.verificationNotes && (

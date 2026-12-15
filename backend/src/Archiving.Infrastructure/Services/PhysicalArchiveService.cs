@@ -93,7 +93,8 @@ public sealed class PhysicalArchiveService(
         if (locationId is null)
         {
             var rows = await db.Documents
-                .Where(d => d.BoxId != null && !d.IsTombstone && !covered.Contains(d.Id))
+                .Where(d => d.BoxId != null && !d.IsTombstone && d.Status != Domain.Enums.DocumentStatus.PendingArchive
+                    && d.ArchiveReturnReason == null && !covered.Contains(d.Id))
                 .Select(d => new { d.Id, d.DocumentNumber, d.Title, d.BoxId, d.CreatedAt, d.UpdatedAt })
                 .ToListAsync(ct);
 

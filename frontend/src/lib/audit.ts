@@ -21,6 +21,9 @@ export interface AuditLogsPage {
   page: number
   pageSize: number
   items: AuditLogEntry[]
+  /** Whose activity the caller reads: everybody's, their department's, or their own. */
+  coverage: 'All' | 'Department' | 'Own'
+  canHide: boolean
 }
 
 export interface AuditLogFilter {
@@ -29,6 +32,7 @@ export interface AuditLogFilter {
   userId?: number | ''
   from?: string
   to?: string
+  search?: string
   page?: number
   pageSize?: number
 }
@@ -47,6 +51,8 @@ export interface ChainVerifyResult {
   total: number
   verified: number
   firstBrokenId?: number | null
+  /** Entries written at the same moment as another: not a break. */
+  forks?: number[] | null
   detail?: string | null
 }
 
@@ -59,6 +65,7 @@ export const auditApi = {
   logs: (f: AuditLogFilter = {}) => {
     const params: Record<string, unknown> = { ...f }
     if (!params.userId) delete params.userId
+    if (!f.search?.trim()) delete params.search
     return api.get<AuditLogsPage>('/audit/logs', { params }).then((r) => r.data)
   },
 

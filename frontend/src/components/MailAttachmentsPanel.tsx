@@ -5,6 +5,7 @@ import { scanAgent } from '../lib/scanAgent'
 import { scannerSettings } from '../lib/scannerSettings'
 import { Paperclip, Trash2, Scan } from 'lucide-react'
 import { openFile } from '../lib/openFile'
+import { formatBytes } from '../lib/documents'
 import { useToast } from './toast'
 import { useConfirmDialog } from './ui/confirm-dialog'
 
@@ -13,7 +14,6 @@ export interface MailAttachmentItem {
   id: number
   fileName: string
   sizeBytes: number
-  ocrStatus: string
 }
 
 interface Props {
@@ -118,7 +118,7 @@ export default function MailAttachmentsPanel({
               {onOpen
                 ? <button type="button" className="corr__attachment-open" disabled={busy} onClick={() => void open(a)}>{a.fileName}</button>
                 : a.fileName}{' '}
-              <span className="muted mono">{Math.round(a.sizeBytes / 1024)} KB{a.ocrStatus !== 'NotApplicable' && ` · ${a.ocrStatus}`}</span>
+              <span className="muted mono">{formatBytes(a.sizeBytes)}</span>
               {canEdit && onRemove && (
                 <button type="button" className="btn btn-ghost btn-sm" title="حذف المرفق"
                   disabled={busy} onClick={() => remove(a)}><Trash2 size={14} aria-hidden /></button>

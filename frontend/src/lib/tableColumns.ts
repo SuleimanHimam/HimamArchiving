@@ -28,7 +28,6 @@ export const TABLE_DEFS: Record<string, ColDef[]> = {
     { key: 'expiryDate', label: 'تاريخ الانتهاء', defaultHidden: true },
     { key: 'version', label: 'الإصدار', defaultHidden: true },
     { key: 'box', label: 'رقم الصندوق', defaultHidden: true },
-    { key: 'file', label: 'رقم الملف', defaultHidden: true },
     { key: 'createdAt', label: 'تاريخ الإضافة', defaultHidden: true },
   ],
   incoming: [
@@ -62,7 +61,6 @@ export const TABLE_DEFS: Record<string, ColDef[]> = {
     { key: 'document', labelKey: 'archive.columns.document' },
     { key: 'location', labelKey: 'archive.columns.location' },
     { key: 'box', labelKey: 'archive.columns.box' },
-    { key: 'file', labelKey: 'archive.columns.file' },
     { key: 'title', label: 'عنوان الوثيقة', defaultHidden: true },
     { key: 'archivedAt', label: 'تاريخ الأرشفة', defaultHidden: true },
     { key: 'notes', label: 'ملاحظات', defaultHidden: true },

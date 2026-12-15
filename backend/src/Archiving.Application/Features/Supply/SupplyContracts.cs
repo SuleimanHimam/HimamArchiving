@@ -8,11 +8,13 @@ namespace Archiving.Application.Features.Supply;
 
 public sealed record SupplySettingsDto(IReadOnlyDictionary<string, long?> Workflows, decimal? ReplacementCostPercent,
     int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays,
-    IReadOnlyList<ApprovalPathDto> Paths);
+    IReadOnlyList<ApprovalPathDto> Paths,
+    /// <summary>Who a work order may be given to. Empty = anybody who can sign in.</summary>
+    IReadOnlyList<long>? TechnicianIds = null);
 /// <summary>An approval path a supply document may take. Not active: still linked, but nothing can be submitted on it.</summary>
 public sealed record ApprovalPathDto(long Id, string Name, bool IsActive);
 public sealed record SaveSupplySettingsRequest(IReadOnlyDictionary<string, long?> Workflows, decimal? ReplacementCostPercent,
-    int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays);
+    int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays, IReadOnlyList<long>? TechnicianIds = null);
 
 public sealed record ItemCategoryDto(long Id, long? ParentId, string Code, string Name, string Kind, bool IsActive, int ItemCount, string RowVersion);
 public sealed record SaveItemCategoryRequest(long? ParentId, string Code, string Name, string Kind, bool IsActive, string? RowVersion = null);
@@ -66,6 +68,7 @@ public sealed record AssetDto(long Id, string AssetNumber, string Barcode, long 
     /// <summary>In the holder's own list: the return waiting for the keeper to receive it.</summary>
     string? PendingReturn = null);
 
+public sealed record SaveAssetRequest(string? SerialNumber, decimal? Value, DateOnly? PurchaseDate, DateOnly? WarrantyEndDate, string? Reason, string? RowVersion);
 public sealed record AssetEventDto(DateTime At, string Kind, string? DocumentNumber, long? DocumentId, string Description);
 public sealed record AssetWorkOrderDto(long Id, string Number, string Description, string Status, decimal Cost, DateTime CreatedAt);
 public sealed record AssetCardDto(AssetDto Asset, IReadOnlyList<AssetEventDto> History, IReadOnlyList<AssetWorkOrderDto> Maintenance,
@@ -121,6 +124,8 @@ public interface ISupplyStockService
     Task<PagedResult<AssetDto>> AssetsAsync(AssetQuery query, CancellationToken ct = default);
     Task<Result<AssetDto>> FindByBarcodeAsync(string barcode, CancellationToken ct = default);
     Task<Result<AssetCardDto>> AssetCardAsync(long id, CancellationToken ct = default);
+    /// <summary>What was bought and for how much, put right after the piece was recorded.</summary>
+    Task<Result<AssetDto>> UpdateAssetAsync(long id, SaveAssetRequest request, CancellationToken ct = default);
     Task<Result<CustodySheetDto>> CustodyAsync(CustodyQuery query, CancellationToken ct = default);
     /// <summary>Everybody with something in their custody, in the caller's scope.</summary>
     Task<IReadOnlyList<CustodyHolderDto>> CustodyHoldersAsync(CancellationToken ct = default);
@@ -298,7 +303,17 @@ public sealed record WorkOrderDto(long Id, string Number, long? AssetId, string?
     /// <summary>The caller may move it on: maintenance, or the technician it was given to.</summary>
     bool CanWork = false,
     /// <summary>Only the technician it was given to says it is done.</summary>
-    bool CanClose = false, bool CanIssueParts = false);
+    bool CanClose = false, bool CanIssueParts = false,
+    /// <summary>What the technician asked for, and how much of each was issued.</summary>
+    IReadOnlyList<WorkOrderPartDto>? RequestedParts = null,
+    IReadOnlyList<WorkOrderIssueDto>? IssuedParts = null,
+    string? ShortageNote = null, DateTime? ShortageAt = null);
+/// <param name="Stores">Where there is some, for whoever issues or manages: the maintenance store, or one to move it from.</param>
+public sealed record WorkOrderPartDto(long ItemId, string ItemName, string Unit, decimal Quantity, decimal Issued, IReadOnlyList<PartStoreDto>? Stores = null);
+public sealed record PartStoreDto(string WarehouseName, decimal Quantity, bool IsMaintenance);
+public sealed record WorkOrderIssueDto(string ItemName, string Unit, decimal Quantity, long DocumentId, string? DocumentNumber, DateOnly Date);
+public sealed record RequestPartsRequest(IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion);
+public sealed record ShortageRequest(string? Note, string? RowVersion);
 /// <summary>The piece a fault is about to be reported on.</summary>
 public sealed record FaultAssetDto(string AssetNumber, string ItemName, string? HolderName);
 public sealed record CancelWorkOrderRequest(string? Reason, string? RowVersion);
@@ -307,7 +322,8 @@ public sealed record CancelWorkOrderRequest(string? Reason, string? RowVersion);
 public sealed record ReportFaultRequest(string? Barcode, string? Location, long? SiteId, string Description, long? AssetId = null);
 public sealed record UpdateWorkOrderRequest(long? AssigneeEmployeeId, string Status, string? Assessment, string? RowVersion);
 public sealed record WorkOrderPartsRequest(long WarehouseId, IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion);
-public sealed record CloseWorkOrderRequest(bool Repaired, decimal? LaborHours, decimal LaborCost, string Outcome, string? RowVersion);
+/// <param name="Repaired">Said by the technician, never assumed: null is refused.</param>
+public sealed record CloseWorkOrderRequest(bool? Repaired, decimal? LaborHours, decimal LaborCost, string Outcome, string? RowVersion);
 public sealed record WorkOrderCountsDto(int Open, int Mine, int Closed);
 
 public interface IMaintenanceService
@@ -320,6 +336,12 @@ public interface IMaintenanceService
     /// <summary>Issues maintenance supplies on the work order (executed ISS document from a maintenance warehouse).</summary>
     Task<Result<WorkOrderDto>> IssuePartsAsync(long id, WorkOrderPartsRequest request, CancellationToken ct = default);
     Task<Result<WorkOrderDto>> CloseAsync(long id, CloseWorkOrderRequest request, CancellationToken ct = default);
+    /// <summary>The technician says what the repair needs; the order then waits for the store.</summary>
+    Task<Result<WorkOrderDto>> RequestPartsAsync(long id, RequestPartsRequest request, CancellationToken ct = default);
+    /// <summary>The keeper says it is not in the store, to whoever decides what to bring.</summary>
+    Task<Result<WorkOrderDto>> ReportShortageAsync(long id, ShortageRequest request, CancellationToken ct = default);
+    /// <summary>Whom an order may be given to.</summary>
+    Task<IReadOnlyList<SupplyEmployeeDto>> TechniciansAsync(CancellationToken ct = default);
     /// <summary>A report made by mistake: by whoever made it while nobody has taken it up, or by maintenance.</summary>
     Task<Result<WorkOrderDto>> CancelAsync(long id, CancelWorkOrderRequest request, CancellationToken ct = default);
     /// <summary>The piece with this barcode, if a fault can be reported on it.</summary>

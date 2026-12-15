@@ -16,7 +16,7 @@ import { useTableColumns } from '../../hooks/useTableColumns'
 import { useDocumentThumbnails } from '../../hooks/useDocumentThumbnails'
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel,
-  ContextMenuSeparator, ContextMenuShortcut, ContextMenuTrigger,
+  ContextMenuSeparator, ContextMenuShortcut, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from '../../components/ui/context-menu'
 import {
   useExpandedRow, ExpandCell, ExpandHeadCell, ExpandedRow, DetailFields, DetailField, DetailActions,
@@ -50,7 +50,6 @@ function cellText(key: string, d: DocumentListItem): string {
     case 'expiryDate':     return d.expiryDate ?? '—'
     case 'version':        return String(d.version ?? '')
     case 'box':            return d.boxNumber ?? '—'
-    case 'file':           return d.fileNumber ?? '—'
     case 'createdAt':      return d.createdAt?.slice(0, 10) ?? '—'
     default:
       if (key.startsWith('cf_')) return d.customValues?.[key.slice(3)] ?? '—'
@@ -83,13 +82,11 @@ export default function DocumentsListPage() {
   const [error, setError] = useState('')
   const toast = useToast()
   const { prompt, confirm } = useConfirmDialog()
-  const canDestroy = auth.hasPermission('Disposition.Create')
-  const canDelete = auth.hasPermission('Documents.Delete')
+  const canDelete = auth.hasPermission('Documents.Delete')   // the bin
   const [reqFor, setReqFor] = useState<{ id: number; number: string; ends?: string | null } | null>(null)
   const [propsFor, setPropsFor] = useState<{ id: number; title: string } | null>(null)
   const [filePropsFor, setFilePropsFor] = useState<{ id: number; name: string } | null>(null)
 
-  const canEdit = auth.hasPermission('Documents.Edit')
   const canPrint = auth.hasPermission('Documents.Print')
   const copyNumber = (num: string) => navigator.clipboard.writeText(num).catch(() => {})
 
@@ -105,6 +102,8 @@ export default function DocumentsListPage() {
   // Excel-style per-column sort + value checklist over the loaded page. Column defs follow
   // the visible column set (including custom-field columns), so the header menus always match.
   const rows = useMemo(() => data?.items ?? [], [data])
+  /** The row behind a tile: what may be done with it comes from the server, document by document (QA 90). */
+  const rowOf = (id: number) => rows.find((x) => x.id === id)
   const columnDefs = useMemo<ColumnDef<DocumentListItem>[]>(
     () => columns.map((col) => ({ key: col.key, accessor: (d) => cellText(col.key, d) })),
     [columns],
@@ -341,8 +340,9 @@ export default function DocumentsListPage() {
         : (isFile ? 'نُقل الملف إلى المجلد.' : 'نُقلت الوثيقة إلى المجلد.'))
       await (isFile ? loadFiles() : load(true))
       foldersApi.list().then(setFolders).catch(() => {})
-    } catch {
-      toast.error(isFile ? 'تعذّر نقل الملف.' : 'تعذّر نقل الوثيقة.')
+    } catch (err) {
+      const said = (err as { response?: { data?: { error?: string } } }).response?.data?.error
+      toast.error(said ?? (isFile ? 'تعذّر نقل الملف.' : 'تعذّر نقل الوثيقة.'))
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, loadFiles])
@@ -469,6 +469,25 @@ export default function DocumentsListPage() {
     setSearchParams(next, { replace: true })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search])
+
+  /** «نقل إلى مجلد»: the folders the caller may put things in. The list has no drag and drop, and the browser's is easy to miss. */
+  const folderMenu = (file: { id: number; name: string }) => {
+    const targets = folders.filter((f) => f.canEdit !== false && String(f.id) !== folderId)
+    if (targets.length === 0) return null
+    return (
+      <ContextMenuSub>
+        <ContextMenuSubTrigger>
+          <FolderOpen className="ml-2 h-4 w-4 opacity-60" />
+          {t('documents.moveToFolder')}
+        </ContextMenuSubTrigger>
+        <ContextMenuSubContent className="max-h-72 overflow-auto">
+          {targets.map((f) => (
+            <ContextMenuItem key={f.id} onSelect={() => moveToFolder(file as BrowserFile, f.id)}>{f.name}</ContextMenuItem>
+          ))}
+        </ContextMenuSubContent>
+      </ContextMenuSub>
+    )
+  }
 
   // Defined out here so neither branch below narrows `mode` and makes these
   // comparisons look impossible to the compiler.
@@ -694,7 +713,7 @@ export default function DocumentsListPage() {
                 <FolderOpen className="ml-2 h-4 w-4 opacity-60" />
                 فتح في نافذة جديدة
               </ContextMenuItem>
-              {canEdit && (
+              {rowOf(file.id)?.canEdit && (
                 <>
                   <ContextMenuSeparator />
                   <ContextMenuItem onSelect={() => navigate(`/app/documents/${file.id}/edit`)}>
@@ -704,10 +723,13 @@ export default function DocumentsListPage() {
                 </>
               )}
               <ContextMenuSeparator />
-              <ContextMenuItem onSelect={() => setShareFor({ id: file.id, name: file.name, kind: 'document' })}>
-                <Users className="ml-2 h-4 w-4 opacity-60" />
-                مشاركة الوثيقة…
-              </ContextMenuItem>
+              {rowOf(file.id)?.canShare && (
+                <ContextMenuItem onSelect={() => setShareFor({ id: file.id, name: file.name, kind: 'document' })}>
+                  <Users className="ml-2 h-4 w-4 opacity-60" />
+                  مشاركة الوثيقة…
+                </ContextMenuItem>
+              )}
+              {folderMenu(file)}
               <ContextMenuItem onSelect={() => copyNumber(file.caption ?? '')}>
                 <Copy className="ml-2 h-4 w-4 opacity-60" />
                 نسخ رقم الوثيقة
@@ -732,15 +754,15 @@ export default function DocumentsListPage() {
                   إخراج من المجلد
                 </ContextMenuItem>
               )}
-              {(canDelete || canDestroy) && <ContextMenuSeparator />}
-              {canDelete && (
+              {(rowOf(file.id)?.canDelete || rowOf(file.id)?.canRequestDisposal) && <ContextMenuSeparator />}
+              {rowOf(file.id)?.canDelete && (
                 <ContextMenuItem className="text-destructive focus:text-destructive"
                   onSelect={() => deleteDocument(file.id, file.name)}>
                   <Trash2 className="ml-2 h-4 w-4 opacity-60" />
                   حذف الوثيقة
                 </ContextMenuItem>
               )}
-              {canDestroy && (
+              {rowOf(file.id)?.canRequestDisposal && (
                 <ContextMenuItem className="text-destructive focus:text-destructive"
                   onSelect={() => setReqFor({ id: file.id, number: file.caption ?? '', ends: rows.find((x) => x.id === file.id)?.expiryDate })}>
                   <Trash2 className="ml-2 h-4 w-4 opacity-60" />
@@ -822,7 +844,6 @@ export default function DocumentsListPage() {
                           case 'expiryDate': return <td key={col.key} className="mono">{d.expiryDate ?? '—'}</td>
                           case 'version': return <td key={col.key} className="mono">{d.version}</td>
                           case 'box': return <td key={col.key} className="mono">{d.boxNumber ?? '—'}</td>
-                          case 'file': return <td key={col.key} className="mono">{d.fileNumber ?? '—'}</td>
                           case 'createdAt': return <td key={col.key} className="mono">{d.createdAt?.slice(0, 10) ?? '—'}</td>
                           default:
                             if (col.key.startsWith('cf_')) {
@@ -851,7 +872,7 @@ export default function DocumentsListPage() {
                       فتح في نافذة جديدة
                     </ContextMenuItem>
 
-                    {canEdit && (
+                    {d.canEdit && (
                       <>
                         <ContextMenuSeparator />
                         <ContextMenuItem onSelect={() => navigate(`/app/documents/${d.id}/edit`)}>
@@ -863,10 +884,13 @@ export default function DocumentsListPage() {
 
                     <ContextMenuSeparator />
 
-                    <ContextMenuItem onSelect={() => setShareFor({ id: d.id, name: d.title, kind: 'document' })}>
-                      <Users className="ml-2 h-4 w-4 opacity-60" />
-                      مشاركة الوثيقة…
-                    </ContextMenuItem>
+                    {d.canShare && (
+                      <ContextMenuItem onSelect={() => setShareFor({ id: d.id, name: d.title, kind: 'document' })}>
+                        <Users className="ml-2 h-4 w-4 opacity-60" />
+                        مشاركة الوثيقة…
+                      </ContextMenuItem>
+                    )}
+                    {folderMenu({ id: d.id, name: d.title })}
 
                     <ContextMenuItem onSelect={() => copyNumber(d.documentNumber)}>
                       <Copy className="ml-2 h-4 w-4 opacity-60" />
@@ -887,15 +911,15 @@ export default function DocumentsListPage() {
                       خصائص
                     </ContextMenuItem>
 
-                    {(canDelete || canDestroy) && <ContextMenuSeparator />}
-                    {canDelete && (
+                    {(d.canDelete || d.canRequestDisposal) && <ContextMenuSeparator />}
+                    {d.canDelete && (
                       <ContextMenuItem className="text-destructive focus:text-destructive"
                         onSelect={() => deleteDocument(d.id, d.title)}>
                         <Trash2 className="ml-2 h-4 w-4 opacity-60" />
                         حذف الوثيقة
                       </ContextMenuItem>
                     )}
-                    {canDestroy && (
+                    {d.canRequestDisposal && (
                       <ContextMenuItem className="text-destructive focus:text-destructive" onSelect={() => setReqFor({ id: d.id, number: d.documentNumber, ends: d.expiryDate })}>
                         <Trash2 className="ml-2 h-4 w-4 opacity-60" />
                         طلب إتلاف
@@ -913,7 +937,6 @@ export default function DocumentsListPage() {
                     <DetailField label="تاريخ الوثيقة"><span className="mono">{d.documentDate ?? '—'}</span></DetailField>
                     <DetailField label="تاريخ الانتهاء"><span className="mono">{d.expiryDate ?? '—'}</span></DetailField>
                     <DetailField label="الإصدار"><span className="mono">{d.version}</span></DetailField>
-                    <DetailField label="رقم الملف"><span className="mono">{d.fileNumber ?? '—'}</span></DetailField>
                     <DetailField label="المكان">
                       {d.boxCode ? d.boxCode : d.physicalLocationName
                         ? `${d.physicalLocationName}${d.boxNumber ? ` · ${d.boxNumber}` : ''}` : '—'}
@@ -922,9 +945,9 @@ export default function DocumentsListPage() {
                   </DetailFields>
                   <DetailActions>
                     <Link to={`/app/documents/${d.id}`} className="btn btn-ghost btn-sm">فتح الوثيقة</Link>
-                    {canEdit && <Link to={`/app/documents/${d.id}/edit`} className="btn btn-ghost btn-sm">تعديل</Link>}
+                    {d.canEdit && <Link to={`/app/documents/${d.id}/edit`} className="btn btn-ghost btn-sm">تعديل</Link>}
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => copyNumber(d.documentNumber)}>نسخ الرقم</button>
-                    {canDestroy && (
+                    {d.canRequestDisposal && (
                       <button type="button" className="btn btn-ghost btn-sm text-destructive"
                         onClick={() => setReqFor({ id: d.id, number: d.documentNumber, ends: d.expiryDate })}>طلب إتلاف</button>
                     )}

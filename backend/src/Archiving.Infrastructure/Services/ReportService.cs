@@ -71,8 +71,7 @@ public sealed class ReportService(AppDbContext db, ICurrentUser currentUser, IAc
         var (isAdmin, depts, managed) = await scope.ResolveAsync(ct);
 
         // Clearance-gated base queries.
-        var docs = db.Documents.Where(d => d.IsLatestVersion && (int)d.Confidentiality <= clearance);
-        if (!isAdmin) docs = docs.VisibleDocuments(db, me, depts, managed);
+        var docs = (await db.Documents.ReadableAsync(db, scope, currentUser, ct)).Where(d => d.IsLatestVersion);
         var docsByStatus = await docs.GroupBy(d => d.Status)
             .Select(g => new StatusCount(g.Key.ToString(), g.Count())).ToListAsync(ct);
         // Correspondence-mail was removed; these axes are retained as empty for DTO stability.

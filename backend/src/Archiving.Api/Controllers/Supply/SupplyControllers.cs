@@ -114,6 +114,10 @@ public sealed class SupplyStockController(ISupplyStockService stock) : Controlle
     [HasPermission("SupplyStock.View")]
     public async Task<IActionResult> AssetCard(long id, CancellationToken ct) => this.From(await stock.AssetCardAsync(id, ct));
 
+    [HttpPut("assets/{id:long}")]
+    [HasPermission("SupplyItems.Edit")]
+    public async Task<IActionResult> UpdateAsset(long id, [FromBody] SaveAssetRequest r, CancellationToken ct) => this.From(await stock.UpdateAssetAsync(id, r, ct));
+
     [HttpGet("custody")]
     [HasPermission("SupplyStock.View")]
     public async Task<IActionResult> Custody([FromQuery] CustodyQuery q, CancellationToken ct) => this.From(await stock.CustodyAsync(q, ct));
@@ -386,6 +390,18 @@ public sealed class SupplyMaintenanceController(IMaintenanceService maintenance)
     [HttpPost("{id:long}/parts")]
     [HasPermission("SupplyIssue.Edit")]
     public async Task<IActionResult> Parts(long id, [FromBody] WorkOrderPartsRequest r, CancellationToken ct) => this.From(await maintenance.IssuePartsAsync(id, r, ct));
+
+    [HttpPut("{id:long}/needs")]
+    [HasPermission("SupplyMaintenance.Create")]   // the service checks: maintenance, or the technician it was given to
+    public async Task<IActionResult> Needs(long id, [FromBody] RequestPartsRequest r, CancellationToken ct) => this.From(await maintenance.RequestPartsAsync(id, r, ct));
+
+    [HttpPost("{id:long}/shortage")]
+    [HasPermission("SupplyIssue.Edit")]
+    public async Task<IActionResult> Shortage(long id, [FromBody] ShortageRequest r, CancellationToken ct) => this.From(await maintenance.ReportShortageAsync(id, r, ct));
+
+    [HttpGet("technicians")]
+    [HasPermission("SupplyMaintenance.Edit")]
+    public async Task<IActionResult> Technicians(CancellationToken ct) => Ok(await maintenance.TechniciansAsync(ct));
 
     [HttpPost("{id:long}/close")]
     [HasPermission("SupplyMaintenance.Create")]   // the service checks: the technician it was given to

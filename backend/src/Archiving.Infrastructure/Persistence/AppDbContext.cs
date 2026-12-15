@@ -164,6 +164,7 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Supply.CountEntry> CountEntries => Set<Archiving.Domain.Supply.CountEntry>();
     public DbSet<Archiving.Domain.Supply.CountVariance> CountVariances => Set<Archiving.Domain.Supply.CountVariance>();
     public DbSet<Archiving.Domain.Supply.WorkOrder> WorkOrders => Set<Archiving.Domain.Supply.WorkOrder>();
+    public DbSet<Archiving.Domain.Supply.WorkOrderPart> WorkOrderParts => Set<Archiving.Domain.Supply.WorkOrderPart>();
     public DbSet<Archiving.Domain.Supply.OpeningImport> OpeningImports => Set<Archiving.Domain.Supply.OpeningImport>();
 
     // Workflow
@@ -584,6 +585,7 @@ public class AppDbContext : DbContext
         // The verification code is looked up by an anonymous endpoint on every scan, and two
         // documents must never answer to the same one.
         b.Entity<Document>().Property(x => x.VerificationCode).HasMaxLength(16);
+        b.Entity<Document>().Property(x => x.DateReason).HasMaxLength(500);
         b.Entity<Document>().HasIndex(x => x.VerificationCode).IsUnique();
         b.Entity<ExternalOrganization>().Property(x => x.LogoUrl).HasColumnType(LongText);
         b.Entity<User>().Property(x => x.SignatureUrl).HasColumnType(LongText);

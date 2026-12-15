@@ -75,7 +75,8 @@ internal static class MailArchive
                 Confidentiality: letter.Classification,
                 Keywords: letter.Keywords,
                 DocumentDate: DateOnly.FromDateTime(letter.Date),
-                ArchiveMode: ArchiveMode.Manual), ct);
+                ArchiveMode: ArchiveMode.Manual,
+                DateReason: $"تاريخ المراسلة {letter.Number}"), ct);
             docId = created.Succeeded ? created.Value!.Id : null;
             if (docId is { } id) await CompleteAsync(db, documents, storage, id, actorUserId, letter, ct);
         }

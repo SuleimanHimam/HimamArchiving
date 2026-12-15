@@ -77,6 +77,8 @@ public sealed class DispositionService(
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.ExpiryDate).FirstOrDefault(),
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.DocumentDate).FirstOrDefault(),
                 db.Boxes.Where(bx => bx.Id == db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.BoxId).FirstOrDefault()).Select(bx => bx.BoxCode).FirstOrDefault(),
+                db.Documents.Where(d => d.Id == r.DocumentId).Select(d => new Origin(d.CreatedAt,
+                    db.Users.Where(u => u.Id == d.CreatedBy).Select(u => u.FullName).FirstOrDefault(), d.SentToArchiveAtUtc == null && d.BoxId == null, d.DateReason)).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.RequestedByUserId).Select(u => u.FullName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.VerifiedByUserId).Select(u => u.FullName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.FinalApprovedByUserId).Select(u => u.FullName).FirstOrDefault(),
@@ -104,6 +106,9 @@ public sealed class DispositionService(
         var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == r.DocumentId, ct);
         if (doc is null || !await ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, r.DocumentId, ct)) return Fail("الوثيقة غير موجودة");
         if (doc.IsTombstone) return Fail("الوثيقة مُتلَفة مسبقًا");
+        var facts = await DocumentRights.FactsAsync(db, currentUser.UserId, doc.Id, ct);
+        if (doc.Status != DocumentStatus.PendingDisposal && !(await DocumentRights.LoadAsync(scope, currentUser, ct)).CanRequestDisposal(facts))
+            return Fail("الوثيقة لقسمها حتى تُرسل إلى الأرشيف: يطلب إتلافها من سجّلها أو من قسمه فقط");
         if (Blocked((DispositionAction)r.RequestedAction, doc) is { } kept) return Fail(kept);
         if (await HasActiveHoldAsync(doc, ct)) return Fail("الوثيقة تحت حجز قانوني ولا يمكن التصرّف بها");
         if (await db.DispositionRequests.AnyAsync(x => x.DocumentId == r.DocumentId &&
@@ -132,6 +137,7 @@ public sealed class DispositionService(
             : DispositionStatus.PendingVerification;
 
         db.DispositionRequests.Add(req);
+        if (req.RequestedAction == DispositionAction.Destroy) doc.HoldForDisposal();
         await db.SaveChangesAsync(ct);
 
         await SetRetentionStatusAsync(r.DocumentId, DocumentRetentionStatus.PendingReview, ct);
@@ -166,6 +172,7 @@ public sealed class DispositionService(
         {
             req.Status = DispositionStatus.Rejected;
             req.RejectedByUserId = Uid; req.RejectedAtUtc = now; req.RejectionReason = r.Notes.Trim();
+            await GiveBackAsync(req.DocumentId, ct);
             await db.SaveChangesAsync(ct);
             await SetRetentionStatusAsync(req.DocumentId, DocumentRetentionStatus.Active, ct);
             await audit.WriteAsync("DispositionRejected", "DispositionRequest", req.Id, "رُفض عند التحقق", ct: ct);
@@ -222,6 +229,7 @@ public sealed class DispositionService(
         {
             req.Status = DispositionStatus.Rejected;
             req.RejectedByUserId = Uid; req.RejectedAtUtc = now; req.RejectionReason = r.Notes.Trim();
+            await GiveBackAsync(req.DocumentId, ct);
             await db.SaveChangesAsync(ct);
             await SetRetentionStatusAsync(req.DocumentId, DocumentRetentionStatus.Active, ct);
             await audit.WriteAsync("DispositionRejected", "DispositionRequest", req.Id, "رُفض عند الموافقة النهائية", ct: ct);
@@ -319,6 +327,7 @@ public sealed class DispositionService(
 
         req.Status = DispositionStatus.Rejected;
         req.RejectedByUserId = Uid; req.RejectedAtUtc = DateTime.UtcNow; req.RejectionReason = r.Reason.Trim();
+        await GiveBackAsync(req.DocumentId, ct);
         await db.SaveChangesAsync(ct);
         await SetRetentionStatusAsync(req.DocumentId, DocumentRetentionStatus.Active, ct);
         await audit.WriteAsync("DispositionRejected", "DispositionRequest", req.Id, ct: ct);
@@ -373,6 +382,12 @@ public sealed class DispositionService(
         doc.BoxId = null;
     }
 
+    /// <summary>Refused: the document is where it was before anybody asked. The caller saves.</summary>
+    private async Task GiveBackAsync(long documentId, CancellationToken ct)
+    {
+        (await db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct))?.ReleaseFromDisposal();
+    }
+
     private async Task SetRetentionStatusAsync(long documentId, DocumentRetentionStatus status, CancellationToken ct)
     {
         var ret = await db.DocumentRetentions.FirstOrDefaultAsync(x => x.DocumentId == documentId, ct);
@@ -393,7 +408,8 @@ public sealed class DispositionService(
         req.NewExpiryDate = newExpiry;
         req.Status = DispositionStatus.Completed;
         doc.ExpiryDate = newExpiry;
-        doc.Status = DocumentStatus.Active;
+        // An archived document stays archived, for longer.
+        doc.ReleaseFromDisposal();
         await RenewRetentionAsync(req.DocumentId, newExpiry, ct);
     }
 
@@ -477,6 +493,8 @@ public sealed class DispositionService(
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.ExpiryDate).FirstOrDefault(),
                 db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.DocumentDate).FirstOrDefault(),
                 db.Boxes.Where(bx => bx.Id == db.Documents.Where(d => d.Id == r.DocumentId).Select(d => d.BoxId).FirstOrDefault()).Select(bx => bx.BoxCode).FirstOrDefault(),
+                db.Documents.Where(d => d.Id == r.DocumentId).Select(d => new Origin(d.CreatedAt,
+                    db.Users.Where(u => u.Id == d.CreatedBy).Select(u => u.FullName).FirstOrDefault(), d.SentToArchiveAtUtc == null && d.BoxId == null, d.DateReason)).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.RequestedByUserId).Select(u => u.FullName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.VerifiedByUserId).Select(u => u.FullName).FirstOrDefault(),
                 db.Users.Where(u => u.Id == r.FinalApprovedByUserId).Select(u => u.FullName).FirstOrDefault(),
@@ -486,8 +504,10 @@ public sealed class DispositionService(
         return row is null ? null : ToDto(row);
     }
 
+    private sealed record Origin(DateTime At, string? By, bool NeverArchived, string? DateReason);
+
     private sealed record Row(
-        DispositionRequest R, string? DocNumber, string? DocTitle, DateOnly? ExpiryDate, DateOnly? DocumentDate, string? BoxCode,
+        DispositionRequest R, string? DocNumber, string? DocTitle, DateOnly? ExpiryDate, DateOnly? DocumentDate, string? BoxCode, Origin? Origin,
         string? RequestedByName, string? VerifiedByName, string? FinalApprovedByName, string? RejectedByName,
         string? CertificateNumber);
 
@@ -503,7 +523,7 @@ public sealed class DispositionService(
             r.FinalApprovedByUserId, x.FinalApprovedByName, r.FinalApprovedAtUtc, r.FinalApprovalNotes,
             r.RejectedByUserId, x.RejectedByName, r.RejectedAtUtc, r.RejectionReason,
             r.NewExpiryDate, (int)r.Method, r.CustomMethod, r.CertificateId, x.CertificateNumber,
-            x.ExpiryDate, x.BoxCode, x.DocumentDate);
+            x.ExpiryDate, x.BoxCode, x.DocumentDate, x.Origin?.At, x.Origin?.By, x.Origin?.NeverArchived ?? false, x.Origin?.DateReason);
     }
 
     private static string ActionLabel(DispositionAction a) => a switch

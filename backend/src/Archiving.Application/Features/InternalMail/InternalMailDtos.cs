@@ -73,7 +73,9 @@ public sealed record InternalDetailDto(
     long? ReplyToId,
     long? ParentId,
     IReadOnlyList<InternalRecipientDto> Recipients,
-    IReadOnlyList<InternalAttachmentDto> Attachments);
+    IReadOnlyList<InternalAttachmentDto> Attachments,
+    /// <summary>The caller sent it just now, and may still put a file on it.</summary>
+    bool CanAttach = false);
 
 public sealed record RecipientInput(
     CorrespondenceAddressing Addressing,

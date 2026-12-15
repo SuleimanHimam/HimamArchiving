@@ -85,6 +85,9 @@ public sealed class RetentionDispositionBackgroundService(
                 Status = first is null ? DispositionStatus.PendingFinalApproval : DispositionStatus.PendingVerification,
             });
 
+            if (action == DispositionAction.Destroy && await db.Documents.FirstOrDefaultAsync(x => x.Id == d.Id, ct) is { Status: not DocumentStatus.PendingArchive } subject)
+                subject.HoldForDisposal();
+
             // Track retention state (lazily create the row if missing).
             var ret = await db.DocumentRetentions.FirstOrDefaultAsync(x => x.DocumentId == d.Id, ct);
             if (ret is null)

@@ -233,7 +233,8 @@ function FulfilForm({ r, onDone, onCancel }: { r: IssueRequestDto; onDone: () =>
   function scan(a: AssetDto) {
     const line = r.lines.find((l) => l.itemId === a.itemId && isAssetKind(l.itemKind))
     if (!line) { toast.error(t('sup.req.notInRequest')); return }
-    if (a.status !== 'InStock' || a.warehouseId !== r.warehouseId) { toast.error(t('sup.req.notInWarehouse')); return }
+    if (a.warehouseId !== r.warehouseId) { toast.error(t('sup.req.notInWarehouse')); return }
+    if (a.status !== 'InStock') { toast.error(t('sup.req.notIssuable', { number: a.assetNumber, status: t(`sup.assetStatus.${a.status}`) })); return }
     const list = picked[line.id] ?? []
     if (list.some((x) => x.id === a.id)) return
     if (list.length >= line.quantity - line.issuedQuantity) { toast.error(t('sup.req.enoughPieces')); return }
@@ -298,6 +299,7 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
     ? { employeeId: existing.requesterEmployeeId, forDepartment: existing.forDepartment, warehouseId: existing.warehouseId, justification: existing.justification,
         lines: existing.lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity })), rowVersion: existing.rowVersion }
     : { employeeId: null, forDepartment: false, warehouseId: warehouses[0]?.id ?? 0, justification: '', lines: [{ itemId: 0, quantity: 1 }] })
+  const [why, setWhy] = useState('')   // why the server wants a justification
   const set = (p: Partial<SaveIssueRequest>) => setF((x) => ({ ...x, ...p }))
   const warehouseId = f.warehouseId || warehouses[0]?.id || 0
   const available = useQuery({ queryKey: ['supply', 'available', warehouseId], queryFn: () => supply.available(warehouseId), enabled: warehouseId > 0 }).data
@@ -316,7 +318,12 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
       if (andSubmit) await supply.submitRequest(saved.id)
       toast.success(t(andSubmit ? 'sup.req.done.submit' : 'hr.common.saved'))
       await onDone(saved.id)
-    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+    } catch (err) {
+      const said = apiError(err, t('hr.common.saveFailed'))
+      // What is missing is said on the field that lacks it.
+      if (said.includes('المبرر')) setWhy(said)
+      toast.error(said)
+    }
   }
 
   return (
@@ -376,8 +383,8 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
       <button type="button" className="btn btn-ghost" style={{ marginTop: '.5rem' }} onClick={() => set({ lines: [...f.lines, { itemId: 0, quantity: 1 }] })}>
         <Plus size={14} aria-hidden /> {t('sup.doc.addItem')}
       </button>
-      <LabeledTextarea label={t('sup.req.justification')} required={hasAsset} hint={hasAsset ? t('sup.req.justifyAsset') : undefined} placeholder={t('sup.req.justificationHint')} value={f.justification}
-        onChange={(e) => set({ justification: e.target.value })} containerClassName="field--wide" />
+      <LabeledTextarea label={t('sup.req.justification')} required={hasAsset || why !== ''} error={why || undefined} hint={hasAsset ? t('sup.req.justifyAsset') : t('sup.req.justificationHint')} value={f.justification}
+        onChange={(e) => { setWhy(''); set({ justification: e.target.value }) }} containerClassName="field--wide" />
     </form>
   )
 }

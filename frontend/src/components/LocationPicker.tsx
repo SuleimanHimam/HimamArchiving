@@ -195,7 +195,7 @@ export default function LocationPicker({ value, onChange }: { value: number | nu
   const shelfOpts = useMemo<Opt[]>(() => (sel.c ? shelves.filter((s) => String(s.cabinetId) === sel.c) : shelves)
     .map((s) => ({ id: s.id, label: `رف ${s.shelfNumber}` + (!sel.c ? ` · ${s.cabinetName}` : '') })), [shelves, sel.c])
   const boxOpts = useMemo<Opt[]>(() => (sel.s ? boxes.filter((b) => String(b.shelfId) === sel.s) : boxes)
-    .map((b) => ({ id: b.id, label: b.boxCode + (b.isFull ? ' (ممتلئ)' : '') })), [boxes, sel.s])
+    .map((b) => ({ id: b.id, label: b.boxCode + (!b.isActive ? ' (معطّل)' : b.isFull ? ' (ممتلئ)' : '') })), [boxes, sel.s])
 
   return (
     <>
@@ -214,7 +214,7 @@ export default function LocationPicker({ value, onChange }: { value: number | nu
       <Combobox label="الصندوق" value={value != null ? String(value) : ''} options={boxOpts}
         onPick={(id) => {
           const box = id != null ? boxes.find((b) => b.id === id) : null
-          onChange(box && !box.isFull ? box.id : null)   // don't file into a full box
+          onChange(box && box.isActive && !box.isFull ? box.id : null)   // nothing new goes into a full or a disabled box
         }} />
 
       {bc && (

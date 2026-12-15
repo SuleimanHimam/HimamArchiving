@@ -2,6 +2,7 @@ import { ArrowRight, Star, Download, Users, Pencil, Printer, PackageCheck, Archi
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { AxiosError } from 'axios'
+import { useTranslation } from 'react-i18next'
 import { motion } from 'motion/react'
 import { auth } from '../../lib/auth'
 import { documents, type DocumentDetail, type ScanFormat, DOC_STATUS_LABELS, formatBytes } from '../../lib/documents'
@@ -28,6 +29,7 @@ import '../../styles/file-browser.css'
 import './documents.css'
 
 export default function DocumentDetailPage() {
+  const { t } = useTranslation()
   const { id } = useParams()
   const docId = Number(id)
   const navigate = useNavigate()
@@ -122,7 +124,7 @@ export default function DocumentDetailPage() {
 
   async function moveToFolder(folderId: number | null) {
     try { await foldersApi.moveDocument(docId, folderId); await load(); toast.success('تم نقل الوثيقة') }
-    catch { toast.error('تعذّر نقل الوثيقة') }
+    catch (err) { toast.error((err as AxiosError<{ error?: string }>).response?.data?.error ?? 'تعذّر نقل الوثيقة') }
   }
 
   async function openShare() {
@@ -140,7 +142,7 @@ export default function DocumentDetailPage() {
       setShareForm({ userId: '', canEdit: false })
       setShares(await sharingApi.list(docId))
       toast.success('تمت المشاركة')
-    } catch { toast.error('تعذّر المشاركة') }
+    } catch (err) { toast.error((err as AxiosError<{ error?: string }>).response?.data?.error ?? 'تعذّر المشاركة') }
   }
   async function removeShare(userId: number) {
     try { await sharingApi.unshare(docId, userId); setShares(await sharingApi.list(docId)) }
@@ -342,7 +344,7 @@ export default function DocumentDetailPage() {
       await documents.remove(docId)
       toast.success('تم حذف الوثيقة')
       navigate('/app/documents', { replace: true })
-    } catch { toast.error('تعذّر حذف الوثيقة (تحقق من صلاحياتك)'); setBusy(false) }
+    } catch (err) { toast.error((err as AxiosError<{ error?: string }>).response?.data?.error ?? 'تعذّر حذف الوثيقة'); setBusy(false) }
   }
 
   // File this document into a physical box from the normalized location hierarchy.
@@ -406,7 +408,7 @@ export default function DocumentDetailPage() {
           {auth.hasPermission('Export.View') && (
             <button className="btn btn-ghost" title="تنزيل كملف مضغوط" onClick={downloadZip}><Download size={16} aria-hidden /> ZIP</button>
           )}
-          {auth.hasPermission('Organization.View') && (
+          {doc.canShare && auth.hasPermission('Organization.View') && (
             <button className="btn btn-ghost" onClick={openShare}><Users size={16} aria-hidden /> مشاركة</button>
           )}
           {doc.canEdit && (
@@ -415,7 +417,7 @@ export default function DocumentDetailPage() {
           {canPrintDoc && (
             <button className="btn btn-ghost" onClick={() => window.print()}><Printer size={16} aria-hidden /> طباعة</button>
           )}
-          {auth.hasPermission('Disposition.Create') && !doc.isTombstone && (
+          {doc.canRequestDisposal && (
             <button className="btn btn-seal" onClick={() => setReqOpen(true)}>⊗ طلب إتلاف</button>
           )}
           {doc.canSendToArchive && (
@@ -442,6 +444,12 @@ export default function DocumentDetailPage() {
         </div>
       )}
 
+      {doc.status === 'PendingDisposal' && (
+        <div className="login__error" style={{ background: 'rgba(154,99,18,.1)', border: '1px solid var(--brass, #9a6312)', borderRadius: 8, padding: '.7rem 1rem', marginBottom: '1rem' }}>
+          {t('documents.pendingDisposal')}
+        </div>
+      )}
+
       {doc.isTombstone && (
         <div className="login__error" style={{ background: 'rgba(155,34,38,.1)', border: '1px solid var(--seal)', borderRadius: 8, padding: '.7rem 1rem', marginBottom: '1rem' }}>
           ⊗ أُتلِفت هذه الوثيقة{doc.destroyedAtUtc ? ` بتاريخ ${new Date(doc.destroyedAtUtc).toLocaleString('ar-u-nu-latn')}` : ''} — المحتوى غير متوفر، والبيانات الوصفية محفوظة كسجل شاهد بموجب شهادة الإتلاف.
@@ -458,6 +466,7 @@ export default function DocumentDetailPage() {
           <dl className="detail-list">
             <dt>النوع</dt><dd>{doc.documentTypeName}</dd>
             <dt>تاريخ الوثيقة</dt><dd className="mono">{doc.documentDate ?? '—'}</dd>
+            {doc.dateReason && <><dt>{t('documents.dateReason')}</dt><dd>{doc.dateReason}</dd></>}
             <dt>تاريخ الانتهاء</dt><dd className="mono">{doc.expiryDate ?? '—'}</dd>
             <dt>مدة الحفظ (شهر)</dt><dd className="mono">{doc.retentionMonths}</dd>
             <dt>الكلمات المفتاحية</dt><dd>{doc.keywords ?? '—'}</dd>
@@ -485,14 +494,14 @@ export default function DocumentDetailPage() {
             <dt>الوصف</dt><dd>{doc.description ?? '—'}</dd>
           </dl>
 
-          {(auth.hasPermission('Archive.Archive') || auth.hasPermission('Documents.Delete')) && (
+          {(doc.canMoveBox || doc.canDelete) && (
             <div className="action-bar">
-              {auth.hasPermission('Archive.Archive') && (
+              {doc.canMoveBox && (
                 <button className="btn btn-seal" disabled={busy} onClick={openArchive}>
                   <Archive size={16} aria-hidden /> {doc.boxId ? 'تغيير مكان الحفظ' : 'تحديد مكان الحفظ'}
                 </button>
               )}
-              {auth.hasPermission('Documents.Delete') && doc.status !== 'Archived' && doc.status !== 'PendingDisposal' && (
+              {doc.canDelete && (
                 <button className="btn btn-ghost" disabled={busy} onClick={remove}>حذف الوثيقة</button>
               )}
             </div>

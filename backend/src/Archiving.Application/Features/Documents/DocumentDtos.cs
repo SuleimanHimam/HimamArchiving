@@ -88,7 +88,12 @@ public sealed record DocumentListItem(
     DateTime? UpdatedAt = null,
     // Id of that same primary attachment, so a browser showing image documents can
     // fetch the real picture as a thumbnail instead of drawing a generic card.
-    long? PrimaryAttachmentId = null)
+    long? PrimaryAttachmentId = null,
+    /// <summary>What the caller may do with it, as the server decides it: the menus follow these (QA 90).</summary>
+    bool CanEdit = false,
+    bool CanDelete = false,
+    bool CanShare = false,
+    bool CanRequestDisposal = false)
 {
     /// <summary>Admin-defined custom field values for this document, keyed by field id.</summary>
     public Dictionary<long, string> CustomValues { get; init; } = new();
@@ -201,7 +206,13 @@ public sealed record DocumentDetail(
     bool CanAttach = false,
     bool CanRemoveAttachments = false,
     /// <summary>Archived: its date and its files stay as they are.</summary>
-    bool IsLocked = false);
+    bool IsLocked = false,
+    bool CanDelete = false,
+    bool CanShare = false,
+    bool CanRequestDisposal = false,
+    /// <summary>It is in the archive, and the caller may move it to another box.</summary>
+    bool CanMoveBox = false,
+    string? DateReason = null);
 
 public sealed record CreateDocumentRequest(
     string Title,
@@ -219,7 +230,9 @@ public sealed record CreateDocumentRequest(
     string? FileNumber = null,
     long? BoxId = null,    // exact box in the normalized location hierarchy
     // How the document entered the archive: Manual (created directly) or via a mail register.
-    ArchiveMode ArchiveMode = ArchiveMode.Manual);
+    ArchiveMode ArchiveMode = ArchiveMode.Manual,
+    /// <summary>Required when the date puts the end of retention on or before today.</summary>
+    string? DateReason = null);
 
 public sealed record UpdateDocumentRequest(
     string Title,
@@ -230,7 +243,9 @@ public sealed record UpdateDocumentRequest(
     string? Keywords,
     DateOnly? DocumentDate,
     DateOnly? ExpiryDate = null,    // admin override; when null, recomputed from retention
-    long? BoxId = null);
+    long? BoxId = null,
+    /// <summary>Required when the document date changes.</summary>
+    string? DateReason = null);
 
 /// <summary>A document sitting in the Archive department's intake queue, waiting to be given a
 /// shelf. Carries who sent it and when, because the queue is worked oldest-first and the archivist
