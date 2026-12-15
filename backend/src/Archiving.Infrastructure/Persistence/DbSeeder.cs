@@ -31,6 +31,7 @@ public static class DbSeeder
         await SeedArchiveIntakeAsync(db, ct);
         await SeedLetterheadApprovalAsync(db, ct);
         await SeedHrAsync(db, ct);
+        await SeedPunchCorrectionPathAsync(db, ct);
         await ReconcileSeatOccupantsAsync(db, ct);
     }
 
@@ -113,6 +114,39 @@ public static class DbSeeder
                 Category = Archiving.Domain.Core.LookupCategories.ClearanceParty, Code = code, Name = name, SortOrder = order,
             });
 
+        await db.SaveChangesAsync(ct);
+    }
+
+    public const string PunchCorrectionWorkflowName = "تصحيح بصمة: المدير المباشر";
+
+    /// <summary>
+    /// «تصحيح بصمة» goes to the direct manager (management's decision, 2026-12-15, until the authority answers). Put in place
+    /// once; the path is changed in the HR settings, and one chosen there is never replaced.
+    /// </summary>
+    internal static async Task SeedPunchCorrectionPathAsync(AppDbContext db, CancellationToken ct)
+    {
+        const string key = Archiving.Domain.Hr.HrSettingKeys.PunchCorrectionWorkflow;
+        if (await db.HrSettings.AnyAsync(s => s.Key == key, ct)) return;
+        var path = await db.WorkflowDefinitions.FirstOrDefaultAsync(d => d.Name == PunchCorrectionWorkflowName, ct);
+        if (path is null)
+        {
+            path = new WorkflowDefinition
+            {
+                Name = PunchCorrectionWorkflowName, TriggerModule = Archiving.Application.Features.Core.IApprovalOutcomeHandler.EntityType,
+                Description = "طلب الموظف تسجيل بصمة نسيها، يعتمده مديره المباشر.",
+                Stages =
+                {
+                    new WorkflowStage
+                    {
+                        Name = "المدير المباشر", Order = 1, IsFinal = true, AssignmentType = DynamicAssignmentType.DepartmentHead,
+                        AllowedActions = WorkflowActionType.Approve | WorkflowActionType.Reject | WorkflowActionType.Comment,
+                    },
+                },
+            };
+            db.WorkflowDefinitions.Add(path);
+            await db.SaveChangesAsync(ct);
+        }
+        db.HrSettings.Add(new Archiving.Domain.Hr.HrSetting { Key = key, Value = path.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         await db.SaveChangesAsync(ct);
     }
 

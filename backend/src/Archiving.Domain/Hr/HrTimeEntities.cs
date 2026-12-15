@@ -33,10 +33,15 @@ public static class HrSettingKeys
     public const string PunchRadiusMeters = "punch_radius_meters";
     /// <summary>The worst location accuracy accepted, in metres: a rough fix could put somebody far away inside the range.</summary>
     public const string PunchMaxAccuracyMeters = "punch_max_accuracy_meters";
+    /// <summary>How many minutes must pass between two punches of one employee from their own device.</summary>
+    public const string PunchMinMinutes = "punch_min_minutes";
+    /// <summary>The approval path of «تصحيح بصمة» requests.</summary>
+    public const string PunchCorrectionWorkflow = "punch_correction_workflow_id";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         WeekendDays, DefaultShiftTypeId, AbsenceLeaveTypeId, ApproverAbsence, LeaveInMail, LocationPunch, PunchRadiusMeters, PunchMaxAccuracyMeters,
+        PunchMinMinutes, PunchCorrectionWorkflow,
     };
 }
 
@@ -203,7 +208,10 @@ public class CoverageRule : CoreEntity
 
 public enum PunchSource { Device = 0, Mobile = 1, Import = 2, Correction = 3 }
 
-/// <summary>A raw punch. Never edited or deleted: a correction is a new punch with its reason.</summary>
+public enum PunchDecision { Accepted = 0, Rejected = 1 }
+
+/// <summary>A raw punch. Never edited or deleted: a correction is a new punch with its reason, and one HR does not accept
+/// stays, marked, and counts for nothing.</summary>
 public class AttendancePunch : CoreEntity
 {
     public long EmployeeId { get; set; }
@@ -223,6 +231,41 @@ public class AttendancePunch : CoreEntity
     /// <summary>The device as it describes itself, in short: «Android · Chrome».</summary>
     public string? DeviceInfo { get; set; }
     public string? IpAddress { get; set; }
+    /// <summary>HR's word on a punch that deserved a second look. Null = nobody has decided, and it counts.</summary>
+    public PunchDecision? Decision { get; set; }
+    public string? DecisionNote { get; set; }
+    public long? DecidedBy { get; set; }
+    public DateTime? DecidedAt { get; set; }
+}
+
+public enum PunchRefusal { TooFar = 0, PoorAccuracy = 1, NoSiteLocation = 2, TooSoon = 3 }
+
+/// <summary>A punch from the employee's own device that was not taken, and why. How far from the site is kept, and not where:
+/// away from work that is nobody's business here.</summary>
+public class RefusedPunch : CoreEntity
+{
+    public long EmployeeId { get; set; }
+    public DateTime AttemptedAt { get; set; }         // UTC
+    public PunchRefusal Reason { get; set; }
+    public long? SiteId { get; set; }
+    public int? DistanceMeters { get; set; }
+    public int? AccuracyMeters { get; set; }
+    public string? DeviceId { get; set; }
+    public string? DeviceInfo { get; set; }
+    public string? IpAddress { get; set; }
+}
+
+/// <summary>«تصحيح بصمة»: an employee who forgot to punch says when, and why; approved, it becomes a correction punch.</summary>
+public class PunchCorrection : CoreEntity
+{
+    public long EmployeeId { get; set; }
+    public DateTime PunchAt { get; set; }             // UTC
+    public string Reason { get; set; } = string.Empty;
+    public LeaveRequestStatus Status { get; set; } = LeaveRequestStatus.Submitted;
+    public long? ApprovalRequestId { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string? DecisionNote { get; set; }
+    public long? PunchId { get; set; }                // the punch it became
 }
 
 public enum AttendanceExceptionKind { Late = 0, EarlyLeave = 1, MissingPunch = 2, Absent = 3 }

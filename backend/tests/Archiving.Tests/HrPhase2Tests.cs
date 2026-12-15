@@ -22,7 +22,7 @@ using Xunit;
 namespace Archiving.Tests;
 
 /// <summary>HR phases 2–3: calendar, leave, shifts, attendance, payroll. Every figure is illustrative test data.</summary>
-public class HrPhase2Tests
+public partial class HrPhase2Tests
 {
     private const long Unit = 10, Workflow = 7;
     private static readonly HashSet<DayOfWeek> FriSat = [DayOfWeek.Friday, DayOfWeek.Saturday];
@@ -1070,7 +1070,7 @@ public class HrPhase2Tests
     private static readonly Type[] Controllers =
     [
         typeof(HrCalendarController), typeof(HrLeaveTypesController), typeof(HrLeaveController), typeof(HrShiftsController),
-        typeof(HrAttendanceController), typeof(HrPayrollSettingsController), typeof(HrPayrollController),
+        typeof(HrAttendanceController), typeof(HrPunchCorrectionsController), typeof(HrPayrollSettingsController), typeof(HrPayrollController),
     ];
 
     [Fact]
@@ -1231,7 +1231,7 @@ public class HrPhase2Tests
     {
         var (db, _, svc) = PunchRig();
         Assert.True((await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Succeeded);
-        Assert.Equal("سُجّلت بصمتك قبل لحظات", (await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Error);
+        Assert.Contains("الفرق المسموح بين بصمتين 5 د", (await svc.PunchAsync(new LocationPunchRequest(SiteLat, SiteLng, 10))).Error);
         Assert.Single(db.AttendancePunches);
     }
 
@@ -1249,9 +1249,11 @@ public class HrPhase2Tests
     {
         var db = NewDb();
         var s = await HrCommon.SettingsAsync(db, default);
-        Assert.Equal((false, 150, 100), (s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters));
+        Assert.Equal((false, 150, 100, 5), (s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters, s.PunchMinMinutes));
         var svc = new HrCalendarService(db, new Scope(), new NoopAuditWriter());
         Assert.False((await svc.SaveSettingsAsync(new SaveHrSettingsRequest("Friday", null, null, PunchRadiusMeters: 5))).Succeeded);
+        Assert.False((await svc.SaveSettingsAsync(new SaveHrSettingsRequest("Friday", null, null, PunchMinMinutes: 0))).Succeeded);
+        Assert.False((await svc.SaveSettingsAsync(new SaveHrSettingsRequest("Friday", null, null, PunchCorrectionWorkflowId: 999))).Succeeded);
         var saved = await svc.SaveSettingsAsync(new SaveHrSettingsRequest("Friday", null, null, LocationPunch: true, PunchRadiusMeters: 300, PunchMaxAccuracyMeters: 60));
         Assert.True(saved.Succeeded, saved.Error);
         Assert.Equal((true, 300, 60), (saved.Value!.LocationPunch, saved.Value.PunchRadiusMeters, saved.Value.PunchMaxAccuracyMeters));

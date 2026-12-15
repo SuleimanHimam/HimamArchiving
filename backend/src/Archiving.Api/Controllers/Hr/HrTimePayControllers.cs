@@ -243,7 +243,19 @@ public sealed class HrAttendanceController(IAttendanceService attendance) : Cont
     public async Task<IActionResult> Punch([FromBody] LocationPunchRequest request, CancellationToken ct) =>
         this.From(await attendance.PunchAsync(request, ct));
 
-    /// <summary>Location punches that deserve a second look.</summary>
+    /// <summary>Accepts a punch that deserved a second look, or not.</summary>
+    [HttpPost("punches/{id:long}/decision")]
+    [HasPermission("HrAttendance.Edit")]
+    public async Task<IActionResult> Decide(long id, [FromBody] DecidePunchRequest request, CancellationToken ct) =>
+        this.From(await attendance.DecideAsync(id, request, ct));
+
+    /// <summary>Punches that were not taken, and why.</summary>
+    [HttpGet("punches/refused")]
+    [HasPermission("HrAttendance.View")]
+    public async Task<IActionResult> Refused([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
+        this.From(await attendance.RefusedAsync(from, to, ct));
+
+    /// <summary>Punches that deserve a second look.</summary>
     [HttpGet("punches/doubtful")]
     [HasPermission("HrAttendance.View")]
     public async Task<IActionResult> Doubtful([FromQuery] DateOnly from, [FromQuery] DateOnly to, CancellationToken ct) =>
@@ -266,6 +278,31 @@ public sealed class HrAttendanceController(IAttendanceService attendance) : Cont
     [HttpPost("periods/{year:int}/{month:int}/close")]
     [HasPermission("HrAttendance.Edit")]
     public async Task<IActionResult> Close(int year, int month, CancellationToken ct) => this.From(await attendance.CloseAsync(year, month, ct));
+}
+
+/// <summary>«تصحيح بصمة» from self-service: the caller's own requests only.</summary>
+[ApiController]
+[Route("api/hr/attendance/corrections")]
+[Authorize]
+public sealed class HrPunchCorrectionsController(IPunchCorrectionService corrections) : ControllerBase
+{
+    [HttpGet]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> Mine(CancellationToken ct) => Ok(await corrections.MineAsync(ct));
+
+    [HttpPost]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> Create([FromBody] CreatePunchCorrectionRequest request, CancellationToken ct) =>
+        this.From(await corrections.CreateAsync(request, ct));
+
+    [HttpPost("{id:long}/withdraw")]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> Withdraw(long id, [FromBody] CancelActionRequest request, CancellationToken ct) =>
+        this.From(await corrections.WithdrawAsync(id, request.Reason ?? string.Empty, ct));
+
+    [HttpGet("{id:long}/progress")]
+    [HasPermission("SelfService.View")]
+    public async Task<IActionResult> Progress(long id, CancellationToken ct) => this.From(await corrections.ProgressAsync(id, ct));
 }
 
 [ApiController]

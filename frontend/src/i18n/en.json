@@ -794,6 +794,8 @@
       "Granted": "Entitlement granted",
       "Recounted": "Recounted",
       "Processed": "Processed",
+      "Accepted": "Accepted",
+      "Refused": "Refused try",
       "Resolved": "Resolved",
       "Published": "Published",
       "ItemCleared": "Party cleared",
@@ -911,6 +913,7 @@
       "PublicHoliday": "Public holiday",
       "HrSettings": "HR settings",
       "Attendance": "Attendance",
+      "PunchCorrection": "Punch correction",
       "AttendancePunch": "Punch",
       "AttendanceException": "Attendance exception",
       "AttendancePeriod": "Attendance month",
@@ -1722,6 +1725,8 @@
       "statement": "Statement",
       "targetWarehouse": "Receiving warehouse",
       "recipient": "Recipient",
+      "punchAt": "Punch asked for",
+      "dayPunches": "Their punches that day",
       "disposalReason": "Reason for disposal",
       "disposalCommittee": "Disposal committee",
       "supplier": "Supplier",
@@ -1886,6 +1891,30 @@
     "saved": "Route saved. Link it to a request type in the module's settings."
   },
   "hrt": {
+    "refused": {
+      "title": "Tries not taken",
+      "hint": "Punches an employee tried from their own device and the system refused. The distance from the site is kept, not where they were.",
+      "none": "No refused tries in this period",
+      "distance": "Distance from the site",
+      "reason": {
+        "TooFar": "Outside the allowed range",
+        "PoorAccuracy": "Poor location accuracy",
+        "NoSiteLocation": "The work site has no coordinates",
+        "TooSoon": "Too soon after the previous punch"
+      }
+    },
+    "fix": {
+      "title": "Punch correction",
+      "ask": "Ask for a correction",
+      "hint": "When you forgot to punch in or out. It is recorded once your direct manager approves.",
+      "time": "Punch time",
+      "reason": "Reason",
+      "send": "Send for approval",
+      "sent": "Request {{number}} sent",
+      "punch": "Punch asked for",
+      "path": "Approval path for punch corrections",
+      "pathHint": "Interim until the Authority sets the rule: the direct manager."
+    },
     "print": {
       "action": "Print form",
       "failed": "Could not print"
@@ -2282,6 +2311,8 @@
       "correct": "To correct anything, contact Personnel."
     },
     "punch": {
+      "minMinutes": "Minutes between two punches, at least",
+      "rejected": "rejected",
       "settings": "Punching from the site",
       "enable": "Allow punching from the employee's phone or laptop at the work site",
       "enableHint": "A punch is taken only when the device is within range of the site coordinates set under Crossings and work sites. The browser gives the position only over a secure connection (https).",
@@ -2301,7 +2332,7 @@
       "all": "All punches ({{n}})",
       "at": "{{site}}, {{meters}} m away",
       "mark": "Punches: {{n}}",
-      "kept": "Your location, its accuracy and the kind of device are kept with the punch."
+      "kept": "Your location, its accuracy and the kind of device are kept with the punch. A refused try is kept with its distance from the site only."
     },
     "depart": {
       "title": "Departures of {{month}}",
@@ -2311,8 +2342,24 @@
       "over": "Over the monthly limit by {{hours}} hours"
     },
     "doubt": {
+      "undecidedOnly": "Only those not reviewed",
+      "decision": "Decision",
+      "Accepted": "Accept",
+      "Rejected": "Reject",
+      "state": {
+        "Accepted": "Accepted",
+        "Rejected": "Rejected"
+      },
+      "done": {
+        "Accepted": "Punch accepted",
+        "Rejected": "Punch rejected and the employee told"
+      },
+      "reasonLabel": "Reason",
+      "noteLabel": "Note (optional)",
+      "reasonRequired": "A reason is required",
+      "rejectHint": "A rejected punch does not count, and the employee is told why. It stays on record.",
       "tab": "Punches to review",
-      "hint": "Location punches that deserve a second look. A mark proves nothing, and the criteria are interim until the Authority sets its own.",
+      "hint": "Punches that deserve a second look. A mark proves nothing, and the criteria are interim until the Authority sets its own. A punch counts unless it is rejected.",
       "count": "{{found}} to review out of {{checked}} punches",
       "none": "Nothing to review in this period",
       "why": "Why",
@@ -2321,6 +2368,7 @@
       "point": "Coordinates",
       "meters": "{{n}} m",
       "reason": {
+        "OnLeave": "Punched on a day of approved leave",
         "SharedDevice": "The same device punched for someone else that day",
         "SamePoint": "Exactly the same coordinates on three days or more",
         "TooExact": "More exact than phones can be",

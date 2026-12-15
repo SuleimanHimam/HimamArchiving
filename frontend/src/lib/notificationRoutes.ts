@@ -49,6 +49,9 @@ const ROUTES: Record<string, Route> = {
   Custody: () => '/app/me',
   WorkOrder: () => '/app/supply-maintenance',
   [`${APPROVAL_RESULT_PREFIX}hr.leave`]: leave,
+  // One's own punch was not accepted, or a forgotten one was decided.
+  AttendancePunch: () => '/app/me',
+  [`${APPROVAL_RESULT_PREFIX}hr.punch`]: () => '/app/me',
   [`${APPROVAL_RESULT_PREFIX}hr.action`]: () => '/app/hr-actions',
   [`${APPROVAL_RESULT_PREFIX}supply.issue`]: issueRequest,
   [`${APPROVAL_RESULT_PREFIX}supply.document`]: supplyDocument,

@@ -16,10 +16,14 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
     public async Task<HrSettingsDto> GetSettingsAsync(CancellationToken ct = default)
     {
         var s = await HrCommon.SettingsAsync(db, ct);
+        // With the settings, not from the path designer: whoever sets these need not be able to open it.
+        var paths = await db.WorkflowDefinitions.AsNoTracking().IgnoreQueryFilters()
+            .Where(w => w.Id == s.PunchCorrectionWorkflowId || (w.IsActive && !w.IsDeleted && w.TriggerModule == IApprovalOutcomeHandler.EntityType))
+            .OrderBy(w => w.Name).Select(w => new HrApprovalPathDto(w.Id, w.Name, w.IsActive && !w.IsDeleted)).ToListAsync(ct);
         return new HrSettingsDto(string.Join(',', s.Weekend.Order()), s.DefaultShiftTypeId, s.AbsenceLeaveTypeId,
             s.ApproverAbsence.ToString(), s.LeaveInMail,
             Enum.GetValues<EmployeeCategory>().ToDictionary(c => c.ToString(), c => string.Join(',', s.WeekendOf(c).Order())),
-            s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters);
+            s.LocationPunch, s.PunchRadiusMeters, s.PunchMaxAccuracyMeters, s.PunchMinMinutes, s.PunchCorrectionWorkflowId, paths);
     }
 
     public async Task<Result<HrSettingsDto>> SaveSettingsAsync(SaveHrSettingsRequest r, CancellationToken ct = default)
@@ -51,6 +55,9 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
 
         if (r.PunchRadiusMeters is < 10 or > 5000) return Result<HrSettingsDto>.Fail("مدى البصمة بين 10 و5000 متر");
         if (r.PunchMaxAccuracyMeters is < 5 or > 5000) return Result<HrSettingsDto>.Fail("دقة الموقع المقبولة بين 5 و5000 متر");
+        if (r.PunchMinMinutes is < 1 or > 120) return Result<HrSettingsDto>.Fail("الفرق بين بصمتين من 1 إلى 120 دقيقة");
+        if (r.PunchCorrectionWorkflowId is { } wf && !await db.WorkflowDefinitions.AnyAsync(w => w.Id == wf && w.IsActive, ct))
+            return Result<HrSettingsDto>.Fail("مسار الموافقة غير موجود أو غير مفعّل");
         var before = await GetSettingsAsync(ct);
         await SetAsync(HrSettingKeys.WeekendDays, string.Join(',', weekend.Order()), ct);
         foreach (var (category, csv) in weekends)
@@ -63,6 +70,8 @@ public sealed class HrCalendarService(AppDbContext db, IAccessScope scope, IAudi
         if (r.PunchRadiusMeters is { } radius) await SetAsync(HrSettingKeys.PunchRadiusMeters, radius.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         if (r.PunchMaxAccuracyMeters is { } accuracy)
             await SetAsync(HrSettingKeys.PunchMaxAccuracyMeters, accuracy.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+        if (r.PunchMinMinutes is { } minutes) await SetAsync(HrSettingKeys.PunchMinMinutes, minutes.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+        if (r.PunchCorrectionWorkflowId is { } path) await SetAsync(HrSettingKeys.PunchCorrectionWorkflow, path.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
         await db.SaveChangesAsync(ct);
         var after = await GetSettingsAsync(ct);
         await audit.WriteAsync("Updated", "HrSettings", 0, "إعدادات الدوام", CoreGuards.Json(before), CoreGuards.Json(after), ct);

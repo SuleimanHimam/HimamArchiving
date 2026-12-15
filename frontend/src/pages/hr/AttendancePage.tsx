@@ -1,17 +1,17 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2 } from 'lucide-react'
+import { Ban, CheckCircle2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { hrTime, punchTime, RESOLUTIONS, type AttendanceExceptionDto, type ImportResult } from '../../lib/hrTime'
+import { hrTime, punchTime, RESOLUTIONS, type AttendanceExceptionDto, type DoubtfulPunchDto, type ImportResult } from '../../lib/hrTime'
 import { day, useSites } from '../../lib/hrHooks'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from './hrShared'
-import { MonthPicker } from './hrtShared'
+import { Check, MonthPicker } from './hrtShared'
 import { thisMonth, todayHebron } from '../../lib/hrtUtils'
 import './hrTime.css'
 import '../approvals/approvals.css'
@@ -78,13 +78,34 @@ function Daily() {
   )
 }
 
-/** Location punches that deserve a second look: a lead for HR to follow, not a verdict. */
+/** Punches that deserve a second look: a lead for HR to follow, and HR's word on each. */
 function Doubtful() {
   const { t } = useTranslation()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const { prompt } = useConfirmDialog()
+  const [undecided, setUndecided] = useState(true)
   const [from, setFrom] = useState(`${todayHebron().slice(0, 8)}01`)
   const [to, setTo] = useState(todayHebron())
   const q = useQuery({ queryKey: ['hr', 'doubtful', from, to], queryFn: () => hrTime.doubtfulPunches(from, to), retry: false })
+  const refused = useQuery({ queryKey: ['hr', 'refusedPunches', from, to], queryFn: () => hrTime.refusedPunches(from, to), retry: false })
+  const shown = (q.data?.punches ?? []).filter((p) => !undecided || p.decision === null)
+
+  async function decide(p: DoubtfulPunchDto, decision: 'Accepted' | 'Rejected') {
+    // Accepting as it stands needs no words; not accepting, or changing what was decided, does.
+    const must = decision === 'Rejected' || p.decision !== null
+    const note = await prompt({ title: `${t(`hrt.doubt.${decision}`)}: ${p.employeeName}`, label: t(must ? 'hrt.doubt.reasonLabel' : 'hrt.doubt.noteLabel'),
+      message: decision === 'Rejected' ? t('hrt.doubt.rejectHint') : undefined, ...(must ? { required: t('hrt.doubt.reasonRequired') } : { allowEmpty: true }) })
+    if (note === null) return
+    try {
+      await hrTime.decidePunch(p.id, decision, note.trim() || null)
+      toast.success(t(`hrt.doubt.done.${decision}`))
+      await qc.invalidateQueries({ queryKey: ['hr'] })
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+
   return (
+    <>
     <section className="doc-card">
       <p className="muted" style={{ marginTop: 0 }}>{t('hrt.doubt.hint')}</p>
       <div className="form-grid">
@@ -92,29 +113,64 @@ function Doubtful() {
         <LabeledInput label={t('hrt.leave.to')} type="date" dir="ltr" value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
       {q.data && <p>{t('hrt.doubt.count', { found: q.data.punches.length, checked: q.data.checked })}</p>}
+      <Check label={t('hrt.doubt.undecidedOnly')} checked={undecided} onChange={setUndecided} />
       <div className="table-scroll">
         <table className="reg-table">
           <thead><tr><th>{t('hrt.common.employee')}</th><th>{t('hrt.common.at')}</th><th>{t('hrt.common.site')}</th><th>{t('hrt.doubt.why')}</th>
-            <th>{t('hrt.doubt.accuracy')}</th><th>{t('hrt.doubt.device')}</th><th>{t('hrt.doubt.point')}</th></tr></thead>
+            <th>{t('hrt.doubt.accuracy')}</th><th>{t('hrt.doubt.device')}</th><th>{t('hrt.doubt.point')}</th><th>{t('hrt.doubt.decision')}</th></tr></thead>
           <tbody>
-            {q.isLoading && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loading')}</td></tr>}
-            {q.isError && <tr><td colSpan={7} className="reg-empty">{apiError(q.error, t('hr.common.loadFailed'))}</td></tr>}
-            {q.data?.punches.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('hrt.doubt.none')}</td></tr>}
-            {q.data?.punches.map((p) => (
+            {q.isLoading && <tr><td colSpan={8} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+            {q.isError && <tr><td colSpan={8} className="reg-empty">{apiError(q.error, t('hr.common.loadFailed'))}</td></tr>}
+            {q.data && shown.length === 0 && <tr><td colSpan={8} className="reg-empty">{t('hrt.doubt.none')}</td></tr>}
+            {shown.map((p) => (
               <tr key={p.id} className="reg-row">
                 <td>{p.employeeNumber} · {p.employeeName}</td>
                 <td dir="ltr">{day(p.at)} {punchTime(p.at)}</td>
                 <td>{p.siteName ?? '—'}{p.distanceMeters != null && <div className="muted">{t('hrt.doubt.meters', { n: p.distanceMeters })}</div>}</td>
                 <td>{p.doubts.map((x) => <div key={x}>{t(`hrt.doubt.reason.${x}`)}{x === 'SharedDevice' && p.sharedWith.length > 0 && `: ${p.sharedWith.join('، ')}`}</div>)}</td>
                 <td>{p.accuracyMeters == null ? '—' : t('hrt.doubt.meters', { n: p.accuracyMeters })}</td>
-                <td>{p.deviceInfo ?? '—'}</td>
-                <td dir="ltr" className="mono">{p.latitude}, {p.longitude}</td>
+                <td>{p.deviceInfo ?? t(`hrt.source.${p.source}`, { defaultValue: p.source })}</td>
+                <td dir="ltr" className="mono">{p.latitude == null ? '—' : `${p.latitude}, ${p.longitude}`}</td>
+                <td>
+                  {p.decision && (
+                    <div><span className={`status-pill ${p.decision === 'Rejected' ? 's-overdue' : 's-archived'}`}>{t(`hrt.doubt.state.${p.decision}`)}</span>
+                      <div className="muted">{p.decidedByName} · <span dir="ltr">{day(p.decidedAt)}</span>{p.decisionNote && <> · {p.decisionNote}</>}</div></div>
+                  )}
+                  {p.canDecide && (
+                    <div className="row-actions">
+                      {p.decision !== 'Accepted' && <button className="btn btn-ghost btn-sm" onClick={() => void decide(p, 'Accepted')}><CheckCircle2 size={14} aria-hidden /> {t('hrt.doubt.Accepted')}</button>}
+                      {p.decision !== 'Rejected' && <button className="btn btn-ghost btn-sm" onClick={() => void decide(p, 'Rejected')}><Ban size={14} aria-hidden /> {t('hrt.doubt.Rejected')}</button>}
+                    </div>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
     </section>
+    <section className="doc-card">
+      <h3 className="detail-h3" style={{ marginTop: 0 }}>{t('hrt.refused.title')}</h3>
+      <p className="muted">{t('hrt.refused.hint')}</p>
+      <div className="table-scroll">
+        <table className="reg-table">
+          <thead><tr><th>{t('hrt.common.employee')}</th><th>{t('hrt.common.at')}</th><th>{t('hrt.doubt.why')}</th><th>{t('hrt.common.site')}</th>
+            <th>{t('hrt.refused.distance')}</th><th>{t('hrt.doubt.accuracy')}</th><th>{t('hrt.doubt.device')}</th></tr></thead>
+          <tbody>
+            {refused.isError && <tr><td colSpan={7} className="reg-empty">{apiError(refused.error, t('hr.common.loadFailed'))}</td></tr>}
+            {refused.data?.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('hrt.refused.none')}</td></tr>}
+            {refused.data?.map((p) => (
+              <tr key={p.id} className="reg-row">
+                <td>{p.employeeNumber} · {p.employeeName}</td><td dir="ltr">{day(p.at)} {punchTime(p.at)}</td><td>{t(`hrt.refused.reason.${p.reason}`)}</td>
+                <td>{p.siteName ?? '—'}</td><td>{p.distanceMeters == null ? '—' : t('hrt.doubt.meters', { n: p.distanceMeters })}</td>
+                <td>{p.accuracyMeters == null ? '—' : t('hrt.doubt.meters', { n: p.accuracyMeters })}</td><td>{p.deviceInfo ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    </>
   )
 }
 

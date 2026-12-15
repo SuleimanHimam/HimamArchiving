@@ -12,10 +12,14 @@ public sealed record HrSettingsDto(string WeekendDays, long? DefaultShiftTypeId,
     /// <summary>The weekend of each category of employee, by its name.</summary>
     IReadOnlyDictionary<string, string>? Weekends = null,
     /// <summary>Punching from the employee's own device at the site: on or off, how near, and the worst accuracy taken.</summary>
-    bool LocationPunch = false, int PunchRadiusMeters = 150, int PunchMaxAccuracyMeters = 100);
+    bool LocationPunch = false, int PunchRadiusMeters = 150, int PunchMaxAccuracyMeters = 100,
+    int PunchMinMinutes = 5, long? PunchCorrectionWorkflowId = null, IReadOnlyList<HrApprovalPathDto>? Paths = null);
+/// <summary>An approval path a request may take. Not active: still linked, but nothing can be submitted on it.</summary>
+public sealed record HrApprovalPathDto(long Id, string Name, bool IsActive);
 public sealed record SaveHrSettingsRequest(string WeekendDays, long? DefaultShiftTypeId, long? AbsenceLeaveTypeId, string? ApproverAbsence = null,
     bool? LeaveInMail = null, IReadOnlyDictionary<string, string>? Weekends = null,
-    bool? LocationPunch = null, int? PunchRadiusMeters = null, int? PunchMaxAccuracyMeters = null);
+    bool? LocationPunch = null, int? PunchRadiusMeters = null, int? PunchMaxAccuracyMeters = null,
+    int? PunchMinMinutes = null, long? PunchCorrectionWorkflowId = null);
 
 public sealed record HolidayDto(long Id, DateOnly Date, string Name, string RowVersion);
 public sealed record SaveHolidayRequest(DateOnly Date, string Name, string? RowVersion = null);
@@ -182,15 +186,41 @@ public sealed record ProcessAttendanceRequest(DateOnly From, DateOnly To);
 /// <param name="DeviceId">A random id the browser keeps for itself, to tell one device from another.</param>
 public sealed record LocationPunchRequest(decimal Latitude, decimal Longitude, decimal Accuracy, string? DeviceId = null);
 
-/// <summary>A location punch that deserves a second look, and why (<see cref="Archiving.Domain.Hr.PunchDoubt"/> by name).</summary>
+/// <summary>A punch that deserves a second look, and why (<see cref="Archiving.Domain.Hr.PunchDoubt"/> by name).</summary>
 public sealed record DoubtfulPunchDto(long Id, long EmployeeId, string EmployeeNumber, string EmployeeName, DateTime At, string? SiteName,
-    int? DistanceMeters, int? AccuracyMeters, decimal Latitude, decimal Longitude, string? DeviceInfo, IReadOnlyList<string> Doubts,
+    int? DistanceMeters, int? AccuracyMeters, decimal? Latitude, decimal? Longitude, string? DeviceInfo, IReadOnlyList<string> Doubts,
     /// <summary>Who else punched from the same device that day.</summary>
-    IReadOnlyList<string> SharedWith);
+    IReadOnlyList<string> SharedWith, string Source,
+    /// <summary>"Accepted" or "Rejected" with who said so; null while nobody has.</summary>
+    string? Decision, string? DecisionNote, string? DecidedByName, DateTime? DecidedAt,
+    /// <summary>The caller may decide it: not their own, and its month is open.</summary>
+    bool CanDecide);
+/// <param name="Decision">"Accepted" or "Rejected". A rejection takes a reason; so does changing a decision.</param>
+public sealed record DecidePunchRequest(string Decision, string? Note);
+/// <summary>A punch that was not taken, and why (<see cref="Archiving.Domain.Hr.PunchRefusal"/> by name).</summary>
+public sealed record RefusedPunchDto(long Id, long EmployeeId, string EmployeeNumber, string EmployeeName, DateTime At, string Reason,
+    string? SiteName, int? DistanceMeters, int? AccuracyMeters, string? DeviceInfo);
 public sealed record PunchReviewDto(int Checked, IReadOnlyList<DoubtfulPunchDto> Punches);
 /// <summary>A site the employee may punch at today; without a location set it takes no location punch.</summary>
 public sealed record PunchSiteDto(long Id, string Name, bool HasLocation, int RadiusMeters);
-public sealed record MyPunchDto(DateTime At, string Source, string? SiteName, int? DistanceMeters);
+public sealed record MyPunchDto(DateTime At, string Source, string? SiteName, int? DistanceMeters,
+    /// <summary>HR did not accept it: it counts for nothing, and this is why.</summary>
+    bool Rejected = false, string? DecisionNote = null);
+
+/// <summary>Time is HH:mm on the Asia/Hebron clock.</summary>
+public sealed record PunchCorrectionDto(long Id, string? RequestNumber, DateOnly Date, string Time, string Reason, string Status,
+    string? DecisionNote, DateTime? DecidedAt, DateTime CreatedAt, long? ApprovalRequestId, long? RequesterUserId);
+public sealed record CreatePunchCorrectionRequest(DateOnly Date, string Time, string Reason);
+
+public interface IPunchCorrectionService
+{
+    /// <summary>The caller's own, newest first.</summary>
+    Task<IReadOnlyList<PunchCorrectionDto>> MineAsync(CancellationToken ct = default);
+    /// <summary>Written and sent at once: there is nothing to keep as a draft.</summary>
+    Task<Result<PunchCorrectionDto>> CreateAsync(CreatePunchCorrectionRequest request, CancellationToken ct = default);
+    Task<Result<PunchCorrectionDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default);
+    Task<Result<ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
+}
 public sealed record MyPunchStatusDto(bool Enabled, int MaxAccuracyMeters, IReadOnlyList<PunchSiteDto> Sites, IReadOnlyList<MyPunchDto> Today);
 public sealed record ProcessAttendanceResult(int Days, int Exceptions);
 
@@ -224,6 +254,10 @@ public interface IAttendanceService
     Task<Result<MyPunchStatusDto>> MyPunchStatusAsync(CancellationToken ct = default);
     /// <summary>Records the caller's punch when their device is near enough one of today's sites.</summary>
     Task<Result<MyPunchDto>> PunchAsync(LocationPunchRequest request, CancellationToken ct = default);
-    /// <summary>Location punches of the caller's employees that deserve a second look, newest first.</summary>
+    /// <summary>Punches of the caller's employees that deserve a second look, newest first.</summary>
     Task<Result<PunchReviewDto>> DoubtfulAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
+    /// <summary>HR accepts a punch or not. One that is not accepted counts for nothing, and the employee is told why.</summary>
+    Task<Result<bool>> DecideAsync(long punchId, DecidePunchRequest request, CancellationToken ct = default);
+    /// <summary>Punches of the caller's employees that were not taken, newest first.</summary>
+    Task<Result<IReadOnlyList<RefusedPunchDto>>> RefusedAsync(DateOnly from, DateOnly to, CancellationToken ct = default);
 }

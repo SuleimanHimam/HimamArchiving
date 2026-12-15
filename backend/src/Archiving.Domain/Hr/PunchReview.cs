@@ -13,6 +13,8 @@ public enum PunchDoubt
     TooFast = 3,
     /// <summary>The first punch from this device, by someone who has punched from another.</summary>
     NewDevice = 4,
+    /// <summary>Taken on a day of approved leave, whatever it was taken with.</summary>
+    OnLeave = 5,
 }
 
 public sealed record PunchFact(long Id, long EmployeeId, DateTime At, DateOnly Day, decimal Latitude, decimal Longitude, int? AccuracyMeters, string? DeviceId);

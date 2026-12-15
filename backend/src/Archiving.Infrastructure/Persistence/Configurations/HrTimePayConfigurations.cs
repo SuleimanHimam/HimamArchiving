@@ -145,10 +145,39 @@ internal sealed class AttendancePunchConfiguration : IEntityTypeConfiguration<At
         b.Property(x => x.DeviceId).HasMaxLength(64);
         b.Property(x => x.DeviceInfo).HasMaxLength(100);
         b.Property(x => x.IpAddress).HasMaxLength(64);
+        b.Property(x => x.DecisionNote).HasMaxLength(1000);
         b.HasIndex(x => new { x.EmployeeId, x.PunchedAt });
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
         b.MapPlatformTable(HrSchema.Name, "attendance_punches");
+    }
+}
+
+internal sealed class RefusedPunchConfiguration : IEntityTypeConfiguration<RefusedPunch>
+{
+    public void Configure(EntityTypeBuilder<RefusedPunch> b)
+    {
+        b.Property(x => x.DeviceId).HasMaxLength(64);
+        b.Property(x => x.DeviceInfo).HasMaxLength(100);
+        b.Property(x => x.IpAddress).HasMaxLength(64);
+        b.HasIndex(x => new { x.EmployeeId, x.AttemptedAt });
+        b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
+        b.MapPlatformTable(HrSchema.Name, "refused_punches");
+    }
+}
+
+internal sealed class PunchCorrectionConfiguration : IEntityTypeConfiguration<PunchCorrection>
+{
+    public void Configure(EntityTypeBuilder<PunchCorrection> b)
+    {
+        b.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
+        b.Property(x => x.DecisionNote).HasMaxLength(2000);
+        b.HasIndex(x => new { x.EmployeeId, x.PunchAt });
+        b.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ApprovalRequest>().WithMany().HasForeignKey(x => x.ApprovalRequestId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<AttendancePunch>().WithMany().HasForeignKey(x => x.PunchId).OnDelete(DeleteBehavior.Restrict);
+        b.MapPlatformTable(HrSchema.Name, "punch_corrections");
     }
 }
 
