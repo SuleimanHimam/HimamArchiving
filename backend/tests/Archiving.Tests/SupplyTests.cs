@@ -114,7 +114,8 @@ public partial class SupplyTests
 
     private static SaveDocumentRequest Doc(DocumentType type, IReadOnlyList<SaveDocumentLine> lines, long? wh = W1, long? target = null,
         long? employee = null, long? unit = null, string? supplier = null) =>
-        new(type.ToString(), new DateOnly(2026, 11, 18), $"محضر {type}", null, wh, target, employee, unit, supplier, null, type == DocumentType.ISS ? "مستلم تجريبي" : null, lines);
+        new(type.ToString(), new DateOnly(2026, 11, 18), $"محضر {type}", null, wh, target, employee, unit, supplier, null, type == DocumentType.ISS ? "مستلم تجريبي" : null, lines,
+            DisposalReason: type == DocumentType.DSP ? "تالف" : null);
 
     private static SaveDocumentLine L(long item, decimal qty, long? asset = null, string? serial = null, string? condition = null, decimal? value = null) =>
         new(item, qty, asset, serial, null, condition, value, null, null, null, null, null);
@@ -559,9 +560,10 @@ public partial class SupplyTests
         f.Db.MonthlyQuotas.Add(new MonthlyQuota { OrgUnitId = Unit, ItemId = f.Paper.Id, WarehouseId = W1, Quantity = 4 });
         await f.Db.SaveChangesAsync();
         var svc = new IssueRequestService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
-        Assert.Equal(new QuotaRunResult(1, 0), (await svc.RunQuotasAsync(2026, 12)).Value);
-        Assert.Equal(new QuotaRunResult(0, 1), (await svc.RunQuotasAsync(2026, 12)).Value);
+        Assert.Equal(1, (await svc.RunQuotasAsync(2026, 12)).Value!.Created);
         var r = await f.Db.IssueRequests.Include(x => x.Lines).SingleAsync();
+        var again = (await svc.RunQuotasAsync(2026, 12)).Value!;
+        Assert.Equal((0, new QuotaSkipDto("دائرة أ", "Exists", r.Number, "Submitted")), (again.Created, Assert.Single(again.Skipped)));
         Assert.Equal((IssueRequestStatus.Submitted, true, 4m), (r.Status, r.ForDepartment, r.Lines.Single().Quantity));
     }
 
@@ -777,13 +779,13 @@ public partial class SupplyTests
     public async Task Opening_import_reports_errors_then_posts_balances_and_custody_and_locks()
     {
         var f = NewDb();
-        var svc = new OpeningBalanceService(f.Db, new NoopAuditWriter());
-        var bad = await svc.UploadAsync(new UploadOpeningRequest("o.csv", "دائرة أ", OpeningTemplate.Header + "\nI-1,,1,SN-9,,T-404,,,,\nI-X,W1,1,,,,,,,\n"));
+        var svc = Opening(f);
+        var bad = await svc.UploadAsync(new UploadOpeningRequest("o.csv", W1, "دائرة أ", OpeningTemplate.Header + "\nI-1,,1,SN-9,,T-404,,,,\nI-X,W1,1,,,,,,,\n"));
         Assert.Equal("Failed", bad.Value!.Status);
         Assert.Contains(bad.Value.Errors, e => e.Message.Contains("موظف غير موجود"));
         Assert.Contains(bad.Value.Errors, e => e.Message.Contains("صنف غير معرّف"));
 
-        var good = await svc.UploadAsync(new UploadOpeningRequest("o.csv", "دائرة أ", OpeningTemplate.Header +
+        var good = await svc.UploadAsync(new UploadOpeningRequest("o.csv", W1, "دائرة أ", OpeningTemplate.Header +
             "\nI-1,,1,SN-9,LBL-1,T-2,,جيد,2023-05-01,2000\nI-1,W1,1,SN-8,,,,تالف,,\nI-2,W1,12,,,,,,,\n"));
         Assert.Equal("DocumentCreated", good.Value!.Status);
         var docs = Documents(f.Db);
@@ -796,9 +798,13 @@ public partial class SupplyTests
         Assert.Equal(AssetStatus.PendingDisposal, (await f.Db.Assets.SingleAsync(a => a.SerialNumber == "SN-8")).Status);
         Assert.Equal(12, await Balance(f.Db, f.Paper.Id, W1));
 
-        Assert.True((await svc.LockAsync()).Succeeded);
-        Assert.False((await svc.UploadAsync(new UploadOpeningRequest("o.csv", "مرحلة", OpeningTemplate.Header + "\nI-2,W1,1,,,,,,,\n"))).Succeeded);
+        Assert.True((await svc.LockAsync(W1)).Succeeded);
+        Assert.Equal(W1, Assert.Single((await svc.StatusAsync()).Warehouses, w => w.LockedOn is not null).Id);   // the others stay open
+        Assert.False((await svc.UploadAsync(new UploadOpeningRequest("o.csv", W1, null, OpeningTemplate.Header + "\nI-2,W1,1,,,,,,,\n"))).Succeeded);
     }
+
+    private static OpeningBalanceService Opening(Fixture f, long user = 5, IAccessScope? scope = null) =>
+        new(f.Db, scope ?? new Scope(), new MutableCurrentUser { UserId = user }, new NoopAuditWriter());
 
     // ================= endpoints & roles =================
 
@@ -832,6 +838,11 @@ public partial class SupplyTests
             Assert.True(role.Pick(P("SupplyRequests", PermissionAction.Create)), role.Name);
         Assert.False(PermissionCatalog.RoleDefaults.Single(r => r.Name == "Manager").Pick(P("SupplyAdmin", PermissionAction.View)));
         Assert.False(PermissionCatalog.RoleDefaults.Single(r => r.Name == "Warehouse Keeper").Pick(P("SupplyAdmin", PermissionAction.View)));
-        Assert.True(PermissionCatalog.RoleDefaults.Single(r => r.Name == "Supply Manager").Pick(P("SupplyAdmin", PermissionAction.View)));
+        var (manager, keeper) = (PermissionCatalog.RoleDefaults.Single(r => r.Name == "Supply Manager"), PermissionCatalog.RoleDefaults.Single(r => r.Name == "Warehouse Keeper"));
+        Assert.True(manager.Pick(P("SupplyAdmin", PermissionAction.View)));
+        // QA 85: the keeper issues and uploads the opening balance; the supply manager approves, and locks it.
+        Assert.Equal((false, true), (manager.Pick(P("SupplyIssue", PermissionAction.Edit)), keeper.Pick(P("SupplyIssue", PermissionAction.Edit))));
+        Assert.Equal((false, true), (manager.Pick(P("SupplyOpening", PermissionAction.Create)), keeper.Pick(P("SupplyOpening", PermissionAction.Create))));
+        Assert.Equal((true, false), (manager.Pick(P("SupplyOpening", PermissionAction.Edit)), keeper.Pick(P("SupplyOpening", PermissionAction.Edit))));
     }
 }

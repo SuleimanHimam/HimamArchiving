@@ -1,7 +1,8 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Undo2 } from 'lucide-react'
+import { Undo2, Wrench } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day } from '../../lib/hrHooks'
@@ -41,7 +42,12 @@ export default function CustodyTable({ employeeId }: { employeeId: number | 'me'
                   <td>
                     {a.pendingReturn ? <span className="muted">{t('sup.custody.returnPending', { number: a.pendingReturn })}</span>
                       : a.status === 'InCustody' && returning !== a.id && (
-                        <button className="btn btn-ghost btn-sm" onClick={() => setReturning(a.id)}><Undo2 size={14} aria-hidden /> {t('sup.custody.return')}</button>
+                        <span className="row-actions">
+                          <button className="btn btn-ghost btn-sm" onClick={() => setReturning(a.id)}><Undo2 size={14} aria-hidden /> {t('sup.custody.return')}</button>
+                          {auth.hasPermission('SupplyMaintenance.Create') && (
+                            <Link className="btn btn-ghost btn-sm" to={`/app/supply-maintenance?asset=${a.id}`}><Wrench size={14} aria-hidden /> {t('sup.wo.report')}</Link>
+                          )}
+                        </span>
                       )}
                   </td>
                 )}

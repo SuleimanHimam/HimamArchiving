@@ -63,13 +63,17 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         var location = CoreGuards.CleanOrNull(r.Location);
         if (location?.Length > 200) return Result<WorkOrderDto>.Fail("المكان أطول من 200 حرف");
         Asset? asset = null;
-        if (CoreGuards.CleanOrNull(r.Barcode) is { } code)
+        if (r.AssetId is not null || CoreGuards.CleanOrNull(r.Barcode) is not null)
         {
-            var found = await ReportableAsync(code, ct);
+            // Picked from one's own custody, or named by what is written on it.
+            if (r.AssetId is { } mine && !await db.Custodies.AnyAsync(c => c.AssetId == mine && c.EmployeeId == me.Id && c.ToDate == null, ct))
+                return Result<WorkOrderDto>.Fail("الأصل ليس في عهدتك. اكتب رقمه أو باركوده");
+            var found = r.AssetId is { } id ? await ReportableAsync(await db.Assets.FirstAsync(a => a.Id == id, ct), ct)
+                : await ReportableAsync(CoreGuards.Clean(r.Barcode), ct);
             if (!found.Succeeded) return Result<WorkOrderDto>.Fail(found.Error!);
             asset = found.Value;
         }
-        else if (location is null) return Result<WorkOrderDto>.Fail("امسح باركود الأصل أو اكتب المكان");
+        else if (location is null) return Result<WorkOrderDto>.Fail("اختر الأصل أو اكتب المكان");
         if (r.SiteId is { } sid && !await db.Sites.AnyAsync(s => s.Id == sid, ct)) return Result<WorkOrderDto>.Fail("المعبر غير موجود");
 
         var w = new WorkOrder
@@ -101,7 +105,13 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         if (r.AssigneeEmployeeId != w.AssigneeEmployeeId && !await ManagesAsync(ct)) return Result<WorkOrderDto>.Fail("التكليف لمسؤول الصيانة");
         if (!Enum.TryParse<WorkOrderStatus>(r.Status, true, out var status) || !Open.Contains(status))
             return Result<WorkOrderDto>.Fail("الحالة غير صالحة. للإغلاق استخدم «إغلاق الأمر»");
-        if (r.AssigneeEmployeeId is { } a && !await db.Employees.AnyAsync(e => e.Id == a, ct)) return Result<WorkOrderDto>.Fail("الفني غير موجود");
+        if (r.AssigneeEmployeeId is { } a && a != w.AssigneeEmployeeId)
+        {
+            var technician = await db.Employees.Where(e => e.Id == a).Select(e => new { e.UserId }).FirstOrDefaultAsync(ct);
+            if (technician is null) return Result<WorkOrderDto>.Fail("الفني غير موجود");
+            // Only they close the order: given to somebody who cannot sign in, it would never end.
+            if (technician.UserId is null) return Result<WorkOrderDto>.Fail("الفني بلا حساب دخول، والأمر لا يغلقه غيره. اختر فنياً له حساب");
+        }
         var assessment = CoreGuards.CleanOrNull(r.Assessment);
         if (assessment?.Length > 1000) return Result<WorkOrderDto>.Fail("التقييم طويل");
         if (r.AssigneeEmployeeId != w.AssigneeEmployeeId)
@@ -124,8 +134,8 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         var wh = await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == r.WarehouseId && x.IsActive, ct);
         if (wh is null) return Result<WorkOrderDto>.Fail("المستودع غير موجود");
         if (wh.Kind != WarehouseKind.Maintenance) return Result<WorkOrderDto>.Fail("المستلزمات تُصرف من مستودع الصيانة");
-        if (!(await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Contains(wh.Id) && !await scope.HasPermissionAsync("SupplyMaintenance.Edit", ct))
-            return Result<WorkOrderDto>.Fail("المستودع خارج نطاق صلاحيتك");
+        if (!(await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Contains(wh.Id))
+            return Result<WorkOrderDto>.Fail("صرف المستلزمات لأمين مستودع الصيانة");
         if (r.Lines.Count is 0 or > 50) return Result<WorkOrderDto>.Fail("أضف صنفاً واحداً على الأقل");
         var ids = r.Lines.Select(l => l.ItemId).ToList();
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
@@ -168,7 +178,8 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     {
         var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (w is null) return Result<WorkOrderDto>.Fail(NotFound);
-        if (!await WorksOnAsync(w, ct)) return Result<WorkOrderDto>.Fail(NotTheirs);
+        // Decision 71: whoever did the work says it is done. Maintenance gives it to somebody else if they cannot.
+        if (!await AssignedToCallerAsync(w, ct)) return Result<WorkOrderDto>.Fail(w.AssigneeEmployeeId is null ? "كلّف فنياً بالأمر أولاً، وهو من يغلقه" : "يغلق أمر العمل الفني المكلّف به فقط");
         if (!Open.Contains(w.Status)) return Result<WorkOrderDto>.Fail("أمر العمل مغلق");
         if (!CoreGuards.IsCurrent(w.RowVersion, r.RowVersion)) return Result<WorkOrderDto>.Fail(CoreGuards.Stale);
         var outcome = CoreGuards.Clean(r.Outcome);
@@ -244,7 +255,18 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     private async Task<Result<Asset>> ReportableAsync(string code, CancellationToken ct)
     {
         var asset = await db.Assets.FirstOrDefaultAsync(a => a.Barcode == code || a.AssetNumber == code, ct);
-        if (asset is null) return Result<Asset>.Fail("لا يوجد أصل بهذا الباركود");
+        if (asset is null)
+        {
+            // What an employee can read on the piece is usually its serial number. It is unique within an item only.
+            var same = await db.Assets.Where(a => a.SerialNumber == code).Take(2).ToListAsync(ct);
+            if (same.Count > 1) return Result<Asset>.Fail("الرقم التسلسلي مسجّل لأكثر من أصل. اكتب رقم الأصل أو الباركود");
+            asset = same.FirstOrDefault();
+        }
+        return asset is null ? Result<Asset>.Fail("لا يوجد أصل بهذا الباركود أو الرقم") : await ReportableAsync(asset, ct);
+    }
+
+    private async Task<Result<Asset>> ReportableAsync(Asset asset, CancellationToken ct)
+    {
         if (asset.Status is AssetStatus.Disposed or AssetStatus.Missing) return Result<Asset>.Fail("الأصل مشطوب أو مفقود");
         return await db.WorkOrders.AnyAsync(w => w.AssetId == asset.Id && Open.Contains(w.Status), ct)
             ? Result<Asset>.Fail("للأصل أمر عمل مفتوح") : Result<Asset>.Ok(asset);
@@ -253,8 +275,18 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     private Task<bool> ManagesAsync(CancellationToken ct) => scope.HasPermissionAsync("SupplyMaintenance.Edit", ct);
 
     /// <summary>The technician an order was given to works on it: its state and its end, not whose it is.</summary>
-    private async Task<bool> WorksOnAsync(WorkOrder w, CancellationToken ct) => await ManagesAsync(ct)
-        || (w.AssigneeEmployeeId is { } assignee && (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id == assignee);
+    private async Task<bool> WorksOnAsync(WorkOrder w, CancellationToken ct) => await ManagesAsync(ct) || await AssignedToCallerAsync(w, ct);
+
+    private async Task<bool> AssignedToCallerAsync(WorkOrder w, CancellationToken ct) =>
+        w.AssigneeEmployeeId is { } assignee && (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id == assignee;
+
+    /// <summary>Whoever issues from a maintenance store: its keeper, by the issuing permission.</summary>
+    private async Task<bool> IssuesPartsAsync(CancellationToken ct)
+    {
+        if (!await scope.HasPermissionAsync("SupplyIssue.Edit", ct)) return false;
+        var mine = await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct);
+        return await db.Warehouses.AnyAsync(w => mine.Contains(w.Id) && w.Kind == WarehouseKind.Maintenance && w.IsActive, ct);
+    }
 
     private const string NotTheirs = "أمر العمل لمن كُلّف به أو لمسؤول الصيانة";
 
@@ -265,10 +297,13 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     {
         var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id;
         var manages = await ManagesAsync(ct);
+        var issues = await IssuesPartsAsync(ct);
         return (await ToDtosAsync(db, rows, ct)).Zip(rows, (dto, w) => dto with
         {
             CanCancel = CanCancel(w, me, manages) && dto.DocumentIds.Count == 0,
             CanWork = Open.Contains(w.Status) && (manages || (me is not null && w.AssigneeEmployeeId == me)),
+            CanClose = Open.Contains(w.Status) && me is not null && w.AssigneeEmployeeId == me,
+            CanIssueParts = Open.Contains(w.Status) && issues,
         }).ToList();
     }
 
@@ -294,11 +329,13 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     private async Task<long?> UnitOfReporterAsync(WorkOrder w, CancellationToken ct) =>
         w.ReporterEmployeeId is { } r ? await db.Employees.Where(e => e.Id == r).Select(e => (long?)e.OrgUnitId).FirstOrDefaultAsync(ct) : null;
 
-    /// <summary>Maintenance staff (SupplyMaintenance.Edit) see all orders; everyone else their own reports.</summary>
+    /// <summary>Maintenance staff (SupplyMaintenance.Edit) see all orders, and so does the maintenance store's keeper, who issues
+    /// on them; everyone else their own reports.</summary>
     private async Task<IQueryable<WorkOrder>> ScopedAsync(CancellationToken ct)
     {
         var q = db.WorkOrders.AsNoTracking();
-        if (await SupplyCommon.SeesAllAsync(scope, ct) || await scope.HasPermissionAsync("SupplyMaintenance.Edit", ct)) return q;
+        if (await SupplyCommon.SeesAllAsync(scope, ct) || await scope.HasPermissionAsync("SupplyMaintenance.Edit", ct)
+            || await IssuesPartsAsync(ct)) return q;
         var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id ?? 0;
         return q.Where(w => w.ReporterEmployeeId == me || w.AssigneeEmployeeId == me);
     }

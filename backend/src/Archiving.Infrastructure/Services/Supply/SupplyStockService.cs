@@ -27,8 +27,18 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     private async Task<bool> KeepsStockAsync(CancellationToken ct) =>
         await SupplyCommon.SeesAllAsync(scope, ct) || (await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct)).Count > 0;
 
+    public async Task<BlindDto> BlindAsync(CancellationToken ct = default)
+    {
+        var (warehouses, units) = await SupplyCommon.BlindAsync(db, user, ct);
+        if (warehouses.Count + units.Count == 0) return new BlindDto([]);
+        var names = (await SupplyCommon.WarehouseNamesAsync(db, ct)).Where(w => warehouses.Contains(w.Key)).Select(w => w.Value)
+            .Concat((await SupplyCommon.UnitNamesAsync(db, units, ct)).Values).Order().ToList();
+        return new BlindDto(names);
+    }
+
     public async Task<IReadOnlyList<ItemStockDto>> CatalogueStockAsync(CancellationToken ct = default)
     {
+        var hidden = (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses;
         var items = await db.Items.AsNoTracking().Include(i => i.Category).OrderBy(i => i.Code).ToListAsync(ct);
         var stock = await db.StockMovements.AsNoTracking().GroupBy(m => new { m.ItemId, m.WarehouseId })
             .Select(g => new { g.Key.ItemId, g.Key.WarehouseId, Q = g.Sum(m => m.Quantity) }).ToListAsync(ct);
@@ -36,13 +46,16 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
         return items.Select(i =>
         {
             var per = byItem.GetValueOrDefault(i.Id) ?? [];
+            // An item part of which is being counted is not called short on what is left to see.
+            var partly = per.Keys.Any(hidden.Contains);
+            if (partly) per = per.Where(p => !hidden.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var total = per.Values.Sum();
-            return new ItemStockDto(SupplyCatalogService.ToDto(i), per, total, i.ReorderLevel is { } r && total <= r);
+            return new ItemStockDto(SupplyCatalogService.ToDto(i), per, total, !partly && i.ReorderLevel is { } r && total <= r);
         }).ToList();
     }
 
-    public async Task<IReadOnlyDictionary<long, decimal>> AvailableAsync(long warehouseId, CancellationToken ct = default) =>
-        await SupplyCommon.BalancesAsync(db, warehouseId, ct);
+    public async Task<IReadOnlyDictionary<long, decimal>?> AvailableAsync(long warehouseId, CancellationToken ct = default) =>
+        (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses.Contains(warehouseId) ? null : await SupplyCommon.BalancesAsync(db, warehouseId, ct);
 
     public async Task<PagedResult<AssetDto>> AssetsAsync(AssetQuery q, CancellationToken ct = default)
     {
@@ -58,6 +71,11 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
             query = query.Where(a => db.Custodies.Any(c => c.AssetId == a.Id && c.ToDate == null && c.EmployeeId == emp));
         if (q.OrgUnitId is { } unit)
             query = query.Where(a => db.Custodies.Any(c => c.AssetId == a.Id && c.ToDate == null && c.OrgUnitId == unit));
+        var (stores, units) = await SupplyCommon.BlindAsync(db, user, ct);
+        if (stores.Count > 0) query = query.Where(a => a.WarehouseId == null || !stores.Contains(a.WarehouseId.Value));
+        if (units.Count > 0)
+            query = query.Where(a => !db.Custodies.Any(c => c.AssetId == a.Id && c.ToDate == null && ((c.OrgUnitId != null && units.Contains(c.OrgUnitId.Value))
+                || (c.EmployeeId != null && db.Employees.Any(e => e.Id == c.EmployeeId && units.Contains(e.OrgUnitId))))));
         var page = Math.Max(1, q.Page);
         var size = Math.Clamp(q.PageSize, 1, 200);
         var total = await query.CountAsync(ct);
@@ -103,13 +121,15 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     public async Task<Result<CustodySheetDto>> CustodyAsync(CustodyQuery q, CancellationToken ct = default)
     {
         if (q.EmployeeId is null && q.OrgUnitId is null) return Result<CustodySheetDto>.Fail("اختر موظفاً أو دائرة");
+        var of = q.OrgUnitId ?? await db.Employees.Where(e => e.Id == q.EmployeeId).Select(e => (long?)e.OrgUnitId).FirstOrDefaultAsync(ct);
         // A manager sees the custody of the units in their scope; whoever keeps stock sees everything.
         if (!await KeepsStockAsync(ct))
         {
             var units = (await scope.OrgUnitIdsAsync(ct)).Concat(await scope.ManagedOrgUnitIdsAsync(ct)).ToHashSet();
-            var unit = q.OrgUnitId ?? await db.Employees.Where(e => e.Id == q.EmployeeId).Select(e => (long?)e.OrgUnitId).FirstOrDefaultAsync(ct);
-            if (unit is null || !units.Contains(unit.Value)) return Result<CustodySheetDto>.Fail("خارج نطاق صلاحيتك");
+            if (of is null || !units.Contains(of.Value)) return Result<CustodySheetDto>.Fail("خارج نطاق صلاحيتك");
         }
+        if (of is { } counted && (await SupplyCommon.BlindAsync(db, user, ct)).Units.Contains(counted))
+            return Result<CustodySheetDto>.Fail("تُجرد هذه الدائرة الآن وأنت في لجنتها: لا تظهر عهدتها لك حتى ينتهي العدّ");
         var custodies = db.Custodies.AsNoTracking().Where(c => c.ToDate == null);
         if (q.EmployeeId is { } emp) custodies = custodies.Where(c => c.EmployeeId == emp);
         else
@@ -131,6 +151,28 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
         }
         await audit.WriteAsync("Viewed", "Custody", q.EmployeeId ?? q.OrgUnitId ?? 0, q.EmployeeId is not null ? "employee" : "unit", ct: ct);
         return Result<CustodySheetDto>.Ok(new CustodySheetDto(dtos, dtos.Count, assets.Sum(a => a.Value ?? 0), consumption));
+    }
+
+    public async Task<IReadOnlyList<CustodyHolderDto>> CustodyHoldersAsync(CancellationToken ct = default)
+    {
+        var rows = await (from c in db.Custodies.AsNoTracking()
+                          join a in db.Assets.AsNoTracking() on c.AssetId equals a.Id
+                          where c.ToDate == null
+                          group a by new { c.EmployeeId, c.OrgUnitId } into g
+                          select new { g.Key.EmployeeId, g.Key.OrgUnitId, N = g.Count(), V = g.Sum(a => a.Value ?? 0) }).ToListAsync(ct);
+        var people = rows.Where(r => r.EmployeeId != null).Select(r => r.EmployeeId!.Value).ToList();
+        var employees = await db.Employees.AsNoTracking().Where(e => people.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
+        long? UnitOf(long? employee, long? unit) => employee is { } e ? employees.GetValueOrDefault(e)?.OrgUnitId : unit;
+        var names = await SupplyCommon.UnitNamesAsync(db, rows.Select(r => UnitOf(r.EmployeeId, r.OrgUnitId)).OfType<long>(), ct);
+        var mine = await KeepsStockAsync(ct) ? null : (await scope.OrgUnitIdsAsync(ct)).Concat(await scope.ManagedOrgUnitIdsAsync(ct)).ToHashSet();
+        var hidden = (await SupplyCommon.BlindAsync(db, user, ct)).Units;
+        return rows.Where(r => UnitOf(r.EmployeeId, r.OrgUnitId) is { } u && mine?.Contains(u) != false && !hidden.Contains(u))
+            .Select(r =>
+            {
+                var unit = UnitOf(r.EmployeeId, r.OrgUnitId)!.Value;
+                var e = r.EmployeeId is { } id ? employees[id] : null;
+                return new CustodyHolderDto(r.EmployeeId, e?.EmployeeNumber, e?.FullName, unit, names.GetValueOrDefault(unit) ?? string.Empty, r.N, r.V);
+            }).OrderBy(h => h.OrgUnitName).ThenBy(h => h.EmployeeName).ToList();
     }
 
     public async Task<IReadOnlyList<AssetDto>> MyCustodyAsync(CancellationToken ct = default)
@@ -176,7 +218,7 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
             .OrderBy(c => c.Year).ThenBy(c => c.Month).ToList();
 
         return new SupplyDashboardDto(low.Count, pendingCount, openOrders, inCustody, low.Take(10).ToList(), consumption,
-            await IssueRequestService.ToDtosAsync(db, waiting, ct), await MaintenanceService.ToDtosAsync(db, orders, ct),
+            await IssueRequestService.ToDtosAsync(db, waiting, ct, (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses), await MaintenanceService.ToDtosAsync(db, orders, ct),
             await AlertsAsync(settings, today, ct));
     }
 
@@ -226,6 +268,8 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     {
         var q = db.StockMovements.AsNoTracking().AsQueryable();
         if (warehouseId is { } w) q = q.Where(m => m.WarehouseId == w);
+        var hidden = (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses;
+        if (hidden.Count > 0) q = q.Where(m => !hidden.Contains(m.WarehouseId));
         var rows = await q.GroupBy(m => new { m.ItemId, m.WarehouseId }).Select(g => new { g.Key.ItemId, g.Key.WarehouseId, Q = g.Sum(m => m.Quantity) })
             .Where(x => x.Q != 0).ToListAsync(ct);
         var items = await db.Items.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
@@ -242,6 +286,8 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
         if (item is null) return Result<ItemCardDto>.Fail("الصنف غير موجود");
         var q = db.StockMovements.AsNoTracking().Where(m => m.ItemId == itemId);
         if (warehouseId is { } w) q = q.Where(m => m.WarehouseId == w);
+        var hidden = (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses;
+        if (hidden.Count > 0) q = q.Where(m => !hidden.Contains(m.WarehouseId));
         var opening = await q.Where(m => m.MovementDate < from).SumAsync(m => m.Quantity, ct);
         var period = q.Where(m => m.MovementDate >= from && m.MovementDate <= to);
         var moves = await (from m in period
@@ -296,7 +342,8 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     {
         var still = Math.Clamp(days ?? SupplyCommon.Int(await SupplyCommon.SettingsAsync(db, ct), SupplySettingKeys.StagnantDays) ?? 180, 1, 3650);
         var cutoff = SupplyCommon.Today().AddDays(-still);
-        var rows = await db.StockMovements.AsNoTracking().GroupBy(m => m.ItemId)
+        var hidden = (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses;
+        var rows = await db.StockMovements.AsNoTracking().Where(m => !hidden.Contains(m.WarehouseId)).GroupBy(m => m.ItemId)
             .Select(g => new { g.Key, Q = g.Sum(m => m.Quantity), Last = g.Max(m => m.MovementDate) }).ToListAsync(ct);
         var items = await db.Items.AsNoTracking().ToDictionaryAsync(i => i.Id, ct);
         return new StagnantReportDto(still, rows.Where(r => r.Q > 0 && r.Last < cutoff)

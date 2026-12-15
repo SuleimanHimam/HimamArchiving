@@ -24,6 +24,7 @@ internal static class SupplyDocumentPdf
             ("الرقم", d.Number is { } n ? OfficialPdf.Ltr(n) : null), ("التاريخ", OfficialPdf.Day(d.DocDate)), ("البيان", d.Title),
             (type is DocumentType.RCV or DocumentType.RET ? "إلى المستودع" : "المستودع", d.WarehouseName), ("المستودع المستلم", d.TargetWarehouseName),
             ("المستلم", d.RecipientName), ("المورد", d.Supplier), ("رقم الفاتورة", d.InvoiceNumber), ("المنظّم", d.CreatedByName),
+            ("سبب الإتلاف", d.DisposalReason), ("لجنة الإتلاف", d.DisposalCommittee),
             ("تاريخ التنفيذ", d.ExecutedAt is { } at ? OfficialPdf.Day(DateOnly.FromDateTime(HrCommon.ToLocal(at))) : null),
         };
         // The number keeps its line even on a draft that has none yet.

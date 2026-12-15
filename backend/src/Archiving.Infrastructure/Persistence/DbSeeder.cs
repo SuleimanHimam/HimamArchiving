@@ -338,6 +338,7 @@ public static class DbSeeder
         {
             db.Permissions.AddRange(toAdd);
             await db.SaveChangesAsync(ct);
+            if (toAdd.FirstOrDefault(p => p.Code == "SupplyIssue.Edit") is { } issue) await CarryIssuingAsync(db, issue.Id, ct);
         }
 
         // Filtered in memory: the table holds a few dozen rows, and a negated Contains over a local
@@ -353,6 +354,22 @@ public static class DbSeeder
             db.Permissions.RemoveRange(obsolete);
             await db.SaveChangesAsync(ct);
         }
+    }
+
+    /// <summary>Issuing used to come with SupplyRequests.Edit. The once it becomes a permission of its own, whoever had it so
+    /// keeps it, the supply manager excepted: they approve, and issue only if given it (QA 85).</summary>
+    internal static async Task CarryIssuingAsync(AppDbContext db, long issuePermissionId, CancellationToken ct)
+    {
+        var roles = await db.Roles.Where(r => r.RolePermissions.Any(p => p.Permission.Code == "SupplyRequests.Edit")
+            && !r.RolePermissions.Any(p => p.Permission.Code == "SupplyAdmin.View")).Select(r => r.Id).ToListAsync(ct);
+        db.RolePermissions.AddRange(roles.Select(r => new RolePermission { RoleId = r, PermissionId = issuePermissionId }));
+        var people = await db.UserPermissionGrants.Where(g => g.Permission.Code == "SupplyRequests.Edit"
+                && !db.UserPermissionGrants.Any(x => x.UserId == g.UserId && x.Permission.Code == "SupplyAdmin.View")
+                && !db.UserRoles.Any(u => u.UserId == g.UserId && u.Role.RolePermissions.Any(p => p.Permission.Code == "SupplyAdmin.View")))
+            .Select(g => new { g.UserId, g.GrantedByUserId }).ToListAsync(ct);
+        db.UserPermissionGrants.AddRange(people.DistinctBy(g => g.UserId)
+            .Select(g => new UserPermissionGrant { UserId = g.UserId, PermissionId = issuePermissionId, GrantedByUserId = g.GrantedByUserId }));
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task SeedRolesAsync(AppDbContext db, CancellationToken ct)

@@ -22,6 +22,7 @@ public sealed class SupplyDocumentService(
 {
     public const string RequestType = "supply.document";
     private const string NotFound = "المحضر غير موجود";
+    internal const string DisposalReasonRequired = "سبب الإتلاف مطلوب";
     internal const string ReceiverRequired = "اسم المستلم الموقّع مطلوب عند الصرف";
 
     public async Task<PagedResult<SupplyDocumentDto>> ListAsync(DocumentQuery q, CancellationToken ct = default)
@@ -54,6 +55,7 @@ public sealed class SupplyDocumentService(
     {
         if (!Enum.TryParse<DocumentType>(r.Type, true, out var type) || !DocumentRules.IsManual(type))
             return Result<SupplyDocumentDto>.Fail("نوع المحضر غير صالح");
+        if (await MayWriteAsync(type, ct) is { } notTheirs) return Result<SupplyDocumentDto>.Fail(notTheirs);
         var d = new SupplyDocument { Type = type };
         var error = await ApplyAsync(d, r, ct);
         if (error is not null) return Result<SupplyDocumentDto>.Fail(error);
@@ -69,6 +71,7 @@ public sealed class SupplyDocumentService(
         if (d is null) return Result<SupplyDocumentDto>.Fail(NotFound);
         if (d.Status is not (DocumentStatus.Draft or DocumentStatus.Returned)) return Result<SupplyDocumentDto>.Fail("لا يُعدَّل المحضر بعد تقديمه");
         if (!DocumentRules.IsManual(d.Type)) return Result<SupplyDocumentDto>.Fail("هذا المحضر يُولَّد آلياً ولا يُعدَّل يدوياً");
+        if (await MayWriteAsync(d.Type, ct) is { } notTheirs) return Result<SupplyDocumentDto>.Fail(notTheirs);
         if (!CoreGuards.IsCurrent(d.RowVersion, r.RowVersion)) return Result<SupplyDocumentDto>.Fail(CoreGuards.Stale);
         var error = await ApplyAsync(d, r with { Type = d.Type.ToString() }, ct);
         if (error is not null) return Result<SupplyDocumentDto>.Fail(error);
@@ -84,9 +87,16 @@ public sealed class SupplyDocumentService(
         if (d is null) return Result<SupplyDocumentDto>.Fail(NotFound);
         // The count submits its own adjustment. A second one by hand would book the difference twice.
         if (d.CountCycleId is not null) return Result<SupplyDocumentDto>.Fail("محضر تسوية الجرد يُقدَّم من دورة الجرد نفسها");
+        if (await MayWriteAsync(d.Type, ct) is { } notTheirs) return Result<SupplyDocumentDto>.Fail(notTheirs);
+        // The keeper uploads it and the supply manager approves it: sent by the manager, it would go past them.
+        if (d.Type == DocumentType.OPN && d.CreatedBy != user.UserId) return Result<SupplyDocumentDto>.Fail("يقدّم الرصيد الافتتاحي من رفعه، ويعتمده مدير اللوازم");
         var result = await SubmitCoreAsync(db, approvals, numbering, audit, d, ct);
         return result is null ? await GetAsync(d.Id, ct) : Result<SupplyDocumentDto>.Fail(result);
     }
+
+    /// <summary>Taking stock out is the keeper's, by its own permission (QA 85). Null when the caller may write this kind.</summary>
+    private async Task<string?> MayWriteAsync(DocumentType type, CancellationToken ct) =>
+        type != DocumentType.ISS || await scope.HasPermissionAsync("SupplyIssue.Edit", ct) ? null : "الصرف لأمين المستودع، أو لمن أُعطي صلاحية «الصرف من المستودع»";
 
     /// <summary>Why a document of this type cannot be submitted yet: no approval path is set. Null when one is.</summary>
     internal static async Task<string?> PathErrorAsync(AppDbContext db, DocumentType type, CancellationToken ct) =>
@@ -104,9 +114,14 @@ public sealed class SupplyDocumentService(
         if (await ObstacleAsync(db, d.Type, d.WarehouseId, d.Lines, ct) is { } obstacle) return obstacle;
         var settings = await SupplyCommon.SettingsAsync(db, ct);
         var workflowId = SupplyCommon.Long(settings, SupplySettingKeys.Workflow(d.Type.ToString()))!.Value;
-        if (d.Type == DocumentType.OPN && settings.ContainsKey(SupplySettingKeys.OpeningLockedOn)
-            && settings[SupplySettingKeys.OpeningLockedOn].Length > 0)
-            return "تاريخ الافتتاح مقفل: ما يُكتشف لاحقاً يدخل بمحضر تسوية جرد";
+        if (d.Type == DocumentType.OPN)
+        {
+            // One written before openings were kept per warehouse names its warehouses on its lines only.
+            var into = d.WarehouseId is { } own ? [own] : d.Lines.Select(l => l.WarehouseId).OfType<long>().Distinct().ToList();
+            if (await db.Warehouses.Where(w => into.Contains(w.Id) && w.OpeningLockedOn != null).Select(w => w.Name).FirstOrDefaultAsync(ct) is { } locked)
+                return OpeningBalanceService.LockedMessage(locked);
+        }
+        if (d.Type == DocumentType.DSP && string.IsNullOrWhiteSpace(d.DisposalReason)) return DisposalReasonRequired;
 
         return await db.InTransactionAsync<string?>(async () =>
         {
@@ -361,6 +376,10 @@ public sealed class SupplyDocumentService(
         if (DocumentRules.Validate(header) is { } headerError) return headerError;
         if (r.DocDate == default) return "تاريخ المحضر مطلوب";
         if (d.Type == DocumentType.ISS && CoreGuards.CleanOrNull(r.ReceivedByName) is null) return ReceiverRequired;
+        var why = d.Type == DocumentType.DSP ? CoreGuards.CleanOrNull(r.DisposalReason) : null;
+        if (d.Type == DocumentType.DSP && why is null) return DisposalReasonRequired;
+        var committee = d.Type == DocumentType.DSP ? CoreGuards.CleanOrNull(r.DisposalCommittee) : null;
+        if (why?.Length > 500 || committee?.Length > 500) return "سبب الإتلاف واللجنة 500 حرف كحد أقصى لكل منهما";
         if (r.Lines.Count is 0 or > 500) return "أضف صنفاً واحداً على الأقل (500 سطر كحد أقصى)";
 
         var mine = await SupplyCommon.WarehouseScopeAsync(db, scope, user, ct);
@@ -442,7 +461,11 @@ public sealed class SupplyDocumentService(
                 return $"الباركود {used} مستخدم مسبقاً";
         }
         if (await ObstacleAsync(db, d.Type, r.WarehouseId, lines, ct) is { } obstacle) return obstacle;
+        if (d.Type is DocumentType.ISS or DocumentType.TRF && r.RecipientEmployeeId is { } to && CoreGuards.CleanOrNull(r.Notes) is null
+            && await SecondPieceAsync(to, lines, ct) is { } second) return second;
 
+        d.DisposalReason = why;
+        d.DisposalCommittee = committee;
         d.DocDate = r.DocDate;
         d.Title = title;
         d.Notes = CoreGuards.CleanOrNull(r.Notes);
@@ -457,6 +480,18 @@ public sealed class SupplyDocumentService(
         foreach (var old in d.Lines.ToList()) db.SupplyDocumentLines.Remove(old);
         d.Lines.Clear();
         foreach (var l in lines) d.Lines.Add(l);
+        return null;
+    }
+
+    /// <summary>A second piece of an item for the same employee is not refused, but it takes a reason (management's decision on
+    /// QA 47). Null when none of these is one.</summary>
+    private async Task<string?> SecondPieceAsync(long employeeId, List<SupplyDocumentLine> lines, CancellationToken ct)
+    {
+        var given = lines.Where(l => l.AssetId is not null).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Count());
+        var held = (await SupplyCommon.HeldByAsync(db, [employeeId], ct)).GetValueOrDefault(employeeId) ?? [];
+        foreach (var (item, count) in given)
+            if (held.GetValueOrDefault(item) + count > 1)
+                return $"{await db.Items.Where(i => i.Id == item).Select(i => i.Name).FirstAsync(ct)}: أصل ثانٍ من الصنف نفسه للموظف. اكتب المبرر في الملاحظات";
         return null;
     }
 
@@ -522,7 +557,8 @@ public sealed class SupplyDocumentService(
                     l.Condition?.ToString(), l.UnitValue ?? piece?.Value, l.PurchaseDate, l.WarehouseId, l.HolderEmployeeId, l.HolderOrgUnitId, l.Note,
                     from?.EmployeeId is { } fe ? employees.GetValueOrDefault(fe) : from?.OrgUnitId is { } fu ? units.GetValueOrDefault(fu) : null);
             }).ToList(),
-            HrCommon.B64(d.RowVersion), d.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null)).ToList();
+            HrCommon.B64(d.RowVersion), d.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null,
+            d.DisposalReason, d.DisposalCommittee)).ToList();
     }
 }
 
@@ -565,7 +601,7 @@ public sealed class SupplyDocumentEffectHandler(AppDbContext db, INumberingServi
         return new ApprovalDescription(
             ApprovalDescription.Facts(("docType", d.Type), ("number", d.Number), ("date", $"{d.DocDate:yyyy-MM-dd}"), ("statement", d.Title),
                 ("warehouse", d.WarehouseName), ("targetWarehouse", d.TargetWarehouseName), ("recipient", d.RecipientName), ("supplier", d.Supplier),
-                ("notes", d.Notes)),
+                ("disposalReason", d.DisposalReason), ("disposalCommittee", d.DisposalCommittee), ("notes", d.Notes)),
             ["item", "quantity", "asset", "serial", "value", "heldBy"],
             d.Lines.Select(l => (IReadOnlyList<string>)[l.ItemName, $"{l.Quantity:0.###} {l.Unit}", l.AssetNumber ?? "—", l.SerialNumber ?? "—",
                 l.UnitValue is { } v ? $"{v:0.##} ₪" : "—", l.FromName ?? "—"]).ToList());

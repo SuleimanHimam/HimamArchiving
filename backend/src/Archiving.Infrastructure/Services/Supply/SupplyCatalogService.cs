@@ -31,8 +31,7 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
         return new SupplySettingsDto(linked,
             SupplyCommon.Dec(s, SupplySettingKeys.ReplacementCostPercent), SupplyCommon.Int(s, SupplySettingKeys.WarrantyAlertDays),
             SupplyCommon.Int(s, SupplySettingKeys.SuspendedRequestDays), SupplyCommon.Int(s, SupplySettingKeys.StagnantDays),
-            SupplyCommon.Int(s, SupplySettingKeys.CountOverdueDays),
-            DateOnly.TryParse(s.GetValueOrDefault(SupplySettingKeys.OpeningLockedOn), CultureInfo.InvariantCulture, out var d) ? d : null, paths);
+            SupplyCommon.Int(s, SupplySettingKeys.CountOverdueDays), paths);
     }
 
     public async Task<Result<SupplySettingsDto>> SaveSettingsAsync(SaveSupplySettingsRequest r, CancellationToken ct = default)

@@ -35,13 +35,13 @@ public sealed class IssueRequestService(
         var size = Math.Clamp(q.PageSize, 1, 200);
         var total = await query.CountAsync(ct);
         var rows = await query.Include(r => r.Lines).OrderByDescending(r => r.Id).Skip((page - 1) * size).Take(size).ToListAsync(ct);
-        return new PagedResult<IssueRequestDto> { Items = await ToDtosAsync(db, rows, ct), Page = page, PageSize = size, TotalCount = total };
+        return new PagedResult<IssueRequestDto> { Items = await ToDtosAsync(db, rows, ct, (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses), Page = page, PageSize = size, TotalCount = total };
     }
 
     public async Task<Result<IssueRequestDto>> GetAsync(long id, CancellationToken ct = default)
     {
         var r = await (await ScopedAsync(false, ct)).Include(x => x.Lines).FirstOrDefaultAsync(x => x.Id == id, ct);
-        return r is null ? Result<IssueRequestDto>.Fail(NotFound) : Result<IssueRequestDto>.Ok((await ToDtosAsync(db, [r], ct))[0]);
+        return r is null ? Result<IssueRequestDto>.Fail(NotFound) : Result<IssueRequestDto>.Ok((await ToDtosAsync(db, [r], ct, (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses))[0]);
     }
 
     public async Task<Result<IssueRequestDto>> CreateAsync(SaveIssueRequest r, CancellationToken ct = default)
@@ -88,6 +88,7 @@ public sealed class IssueRequestService(
         {
             var ids = req.Lines.Select(l => l.ItemId).ToList();
             if (await db.Items.AnyAsync(i => ids.Contains(i.Id) && i.Kind == ItemKind.FixedAsset, ct)) return "المبرر مطلوب لطلب أصل ثابت";
+            if (await OverQuotaAsync(req, ct) is { } over) return over;
         }
         var settings = await SupplyCommon.SettingsAsync(db, ct);
         // A department's monthly quota may have a shorter path of its own.
@@ -267,16 +268,20 @@ public sealed class IssueRequestService(
         if (year is < 2000 or > 2100 || month is < 1 or > 12) return Result<QuotaRunResult>.Fail("الشهر غير صالح");
         var run = year * 100L + month;
         var quotas = await db.MonthlyQuotas.AsNoTracking().Where(q => q.IsActive).ToListAsync(ct);
-        int created = 0, skipped = 0;
+        var created = 0;
+        var skips = new List<QuotaSkipDto>();
+        var units = await SupplyCommon.UnitNamesAsync(db, quotas.Select(q => q.OrgUnitId), ct);
         foreach (var g in quotas.GroupBy(q => (q.OrgUnitId, q.WarehouseId)))
         {
-            if (await db.IssueRequests.AnyAsync(r => r.OrgUnitId == g.Key.OrgUnitId && r.WarehouseId == g.Key.WarehouseId && r.MonthlyQuotaRunId == run, ct))
-            { skipped++; continue; }
+            // One that was cancelled does not stand for the month: pressing again raises it anew (Sara's note 5).
+            if (await db.IssueRequests.AsNoTracking().Where(r => r.OrgUnitId == g.Key.OrgUnitId && r.WarehouseId == g.Key.WarehouseId
+                    && r.MonthlyQuotaRunId == run && r.Status != IssueRequestStatus.Cancelled).OrderByDescending(r => r.Id).FirstOrDefaultAsync(ct) is { } existing)
+            { skips.Add(new QuotaSkipDto(units.GetValueOrDefault(g.Key.OrgUnitId) ?? string.Empty, "Exists", existing.Number, existing.Status.ToString())); continue; }
             // The request is the department's: raised in its head's name, so the path starts from there and whoever
             // pressed the button may still approve it (QA 70). Without a head it is the caller's.
             var head = await ManagerOfAsync(g.Key.OrgUnitId, ct);
             var requester = head ?? await HrCommon.CurrentEmployeeAsync(db, user, ct);
-            if (requester is null) { skipped++; continue; }
+            if (requester is null) { skips.Add(new QuotaSkipDto(units.GetValueOrDefault(g.Key.OrgUnitId) ?? string.Empty, "NoHead", null, null)); continue; }
             // Together or not at all: a request saved but not submitted would count as this month's and block the next run.
             var error = await db.InTransactionAsync(async () =>
             {
@@ -293,8 +298,8 @@ public sealed class IssueRequestService(
             if (error is not null) return Result<QuotaRunResult>.Fail(error);
             created++;
         }
-        await audit.WriteAsync("QuotaRun", "IssueRequest", run, $"{month:00}/{year}", newValues: $"created={created}, skipped={skipped}", ct: ct);
-        return Result<QuotaRunResult>.Ok(new QuotaRunResult(created, skipped));
+        await audit.WriteAsync("QuotaRun", "IssueRequest", run, $"{month:00}/{year}", newValues: $"created={created}, skipped={skips.Count}", ct: ct);
+        return Result<QuotaRunResult>.Ok(new QuotaRunResult(created, skips));
     }
 
     // ---- helpers ----
@@ -320,6 +325,30 @@ public sealed class IssueRequestService(
         foreach (var old in req.Lines.ToList()) db.IssueRequestLines.Remove(old);
         req.Lines.Clear();
         foreach (var l in r.Lines) req.Lines.Add(new IssueRequestLine { ItemId = l.ItemId, Quantity = l.Quantity });
+        return null;
+    }
+
+    /// <summary>More than the department's monthly quota takes a reason, and it is the month's total that counts, not this
+    /// request alone (management's decision on QA 44). Null when no item passes its quota or none has one.</summary>
+    private async Task<string?> OverQuotaAsync(IssueRequest req, CancellationToken ct)
+    {
+        var ids = req.Lines.Select(l => l.ItemId).ToList();
+        var quotas = await db.MonthlyQuotas.AsNoTracking().Where(q => q.IsActive && q.OrgUnitId == req.OrgUnitId && ids.Contains(q.ItemId))
+            .GroupBy(q => q.ItemId).Select(g => new { g.Key, Q = g.Sum(q => q.Quantity) }).ToDictionaryAsync(x => x.Key, x => x.Q, ct);
+        if (quotas.Count == 0) return null;
+        var today = SupplyCommon.Today();
+        var start = HrCommon.ToUtc(new DateTime(today.Year, today.Month, 1));
+        var run = today.Year * 100L + today.Month;
+        IssueRequestStatus[] gone = [IssueRequestStatus.Draft, IssueRequestStatus.Returned, IssueRequestStatus.Rejected, IssueRequestStatus.Cancelled];
+        var asked = (await (from r in db.IssueRequests.AsNoTracking()
+                            join l in db.IssueRequestLines.AsNoTracking() on r.Id equals l.IssueRequestId
+                            where r.OrgUnitId == req.OrgUnitId && r.Id != req.Id && !gone.Contains(r.Status) && ids.Contains(l.ItemId)
+                                && (r.MonthlyQuotaRunId == null ? r.CreatedAt >= start : r.MonthlyQuotaRunId == run)   // a quota belongs to its own month
+                            select new { l.ItemId, Q = r.Status == IssueRequestStatus.Issued ? l.IssuedQuantity : l.Quantity }).ToListAsync(ct))
+            .GroupBy(x => x.ItemId).ToDictionary(g => g.Key, g => g.Sum(x => x.Q));
+        foreach (var l in req.Lines)
+            if (quotas.TryGetValue(l.ItemId, out var quota) && asked.GetValueOrDefault(l.ItemId) + l.Quantity is var total && total > quota)
+                return $"{await db.Items.Where(i => i.Id == l.ItemId).Select(i => i.Name).FirstAsync(ct)}: مجموع الدائرة هذا الشهر {total:0.###} وحصتها {quota:0.###}. اكتب المبرر";
         return null;
     }
 
@@ -364,7 +393,8 @@ public sealed class IssueRequestService(
         return await db.IssueRequests.Include(r => r.Lines).FirstOrDefaultAsync(r => r.Id == id, ct);
     }
 
-    internal static async Task<IReadOnlyList<IssueRequestDto>> ToDtosAsync(AppDbContext db, IReadOnlyList<IssueRequest> rows, CancellationToken ct)
+    internal static async Task<IReadOnlyList<IssueRequestDto>> ToDtosAsync(AppDbContext db, IReadOnlyList<IssueRequest> rows, CancellationToken ct,
+        IReadOnlySet<long>? hidden = null)
     {
         var names = await HrCommon.NamesAsync(db, rows.Select(r => r.RequesterEmployeeId), ct);
         var units = await SupplyCommon.UnitNamesAsync(db, rows.Select(r => r.OrgUnitId), ct);
@@ -378,6 +408,8 @@ public sealed class IssueRequestService(
         var suspenders = rows.Where(r => r.Status == IssueRequestStatus.Suspended && r.UpdatedBy != null).Select(r => r.UpdatedBy!.Value).Distinct().ToList();
         var suspenderNames = suspenders.Count == 0 ? [] : await db.Users.AsNoTracking().Where(u => suspenders.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         var requesters = await SupplyCommon.RequestersAsync(db, rows.Select(r => r.ApprovalRequestId), ct);
+        // What the employee already holds of the same item, for whoever decides on a second one.
+        var held = await SupplyCommon.HeldByAsync(db, rows.Where(r => !r.ForDepartment).Select(r => r.RequesterEmployeeId).Distinct().ToList(), ct);
         var balances = new Dictionary<long, Dictionary<long, decimal>>();
         foreach (var wh in rows.Select(r => r.WarehouseId).Distinct()) balances[wh] = await SupplyCommon.BalancesAsync(db, wh, ct);
         return rows.Select(r => new IssueRequestDto(r.Id, r.Number, r.RequesterEmployeeId, names.GetValueOrDefault(r.RequesterEmployeeId),
@@ -387,7 +419,9 @@ public sealed class IssueRequestService(
             {
                 var item = items.GetValueOrDefault(l.ItemId);
                 return new IssueRequestLineDto(l.Id, l.ItemId, item?.Name ?? string.Empty, item?.Kind.ToString() ?? string.Empty,
-                    item?.Unit ?? string.Empty, l.Quantity, l.IssuedQuantity, balances[r.WarehouseId].GetValueOrDefault(l.ItemId));
+                    item?.Unit ?? string.Empty, l.Quantity, l.IssuedQuantity,
+                    hidden?.Contains(r.WarehouseId) == true ? null : balances[r.WarehouseId].GetValueOrDefault(l.ItemId),
+                    r.ForDepartment ? 0 : held.GetValueOrDefault(r.RequesterEmployeeId)?.GetValueOrDefault(l.ItemId) ?? 0);
             }).ToList(),
             docs.Where(d => d.R == r.Id).Select(d => d.Id).ToList(), HrCommon.B64(r.RowVersion),
             r.ApprovalRequestId is { } ar ? requesters.GetValueOrDefault(ar) : null,
@@ -419,8 +453,9 @@ public sealed class IssueRequestEffectHandler(AppDbContext db, IAuditWriter audi
         var d = (await IssueRequestService.ToDtosAsync(db, [r], ct))[0];
         return new ApprovalDescription(
             ApprovalDescription.Facts(("number", d.Number), ("employee", d.RequesterName), ("orgUnit", d.OrgUnitName), ("warehouse", d.WarehouseName), ("justification", d.Justification)),
-            ["item", "requested", "available"],
-            d.Lines.Select(l => (IReadOnlyList<string>)[l.ItemName, $"{l.Quantity:0.###} {l.Unit}", $"{l.Available:0.###} {l.Unit}"]).ToList());
+            ["item", "requested", "available", "alreadyHeld"],
+            d.Lines.Select(l => (IReadOnlyList<string>)[l.ItemName, $"{l.Quantity:0.###} {l.Unit}", $"{l.Available:0.###} {l.Unit}",
+                l.AlreadyHeld > 0 ? $"{l.AlreadyHeld}" : "—"]).ToList());
     }
 
     public Task OnRejectedAsync(ApprovalRequest request, string reason, CancellationToken ct) =>

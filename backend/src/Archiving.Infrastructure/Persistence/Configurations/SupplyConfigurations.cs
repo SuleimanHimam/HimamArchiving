@@ -112,6 +112,8 @@ internal sealed class SupplyDocumentConfiguration : IEntityTypeConfiguration<Sup
         b.Property(x => x.Supplier).HasMaxLength(200);
         b.Property(x => x.InvoiceNumber).HasMaxLength(64);
         b.Property(x => x.ReceivedByName).HasMaxLength(200);
+        b.Property(x => x.DisposalReason).HasMaxLength(500);
+        b.Property(x => x.DisposalCommittee).HasMaxLength(500);
         b.Property(x => x.DecisionNote).HasMaxLength(2000);
         b.HasIndex(x => x.Number).IsUnique().HasFilter("[number] IS NOT NULL");
         b.HasIndex(x => new { x.Type, x.Status });
@@ -299,6 +301,7 @@ internal sealed class OpeningImportConfiguration : IEntityTypeConfiguration<Open
         b.Property(x => x.FileName).HasMaxLength(255).IsRequired();
         b.Property(x => x.Stage).HasMaxLength(200).IsRequired();
         b.Property(x => x.ErrorsJson).IsRequired();
+        b.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         b.MapPlatformTable(SupplySchema.Name, "opening_balance_imports");
     }
 }

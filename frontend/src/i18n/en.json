@@ -1722,6 +1722,8 @@
       "statement": "Statement",
       "targetWarehouse": "Receiving warehouse",
       "recipient": "Recipient",
+      "disposalReason": "Reason for disposal",
+      "disposalCommittee": "Disposal committee",
       "supplier": "Supplier",
       "notes": "Notes",
       "site": "Workplace",
@@ -1729,6 +1731,7 @@
       "overMonthLimit": "Over the monthly limit (hours)"
     },
     "columns": {
+      "alreadyHeld": "Already holds",
       "item": "Item",
       "requested": "Requested",
       "available": "In stock",
@@ -2328,6 +2331,7 @@
   },
   "sup": {
     "common": {
+      "blind": "Quantities of {{names}} are hidden from you until counting ends: you are on its count committee",
       "add": "Add",
       "back": "Back",
       "barcode": "Barcode",
@@ -2524,6 +2528,9 @@
       "noValue": "Not set"
     },
     "doc": {
+      "disposalReason": "Reason for disposal",
+      "disposalCommittee": "Disposal committee (optional)",
+      "disposalCommitteeHint": "Names of the members, and the minutes number if any",
       "title": "Documents",
       "subtitle": "Every stock or custody change is a numbered document. No balance is ever edited directly.",
       "new": "New document",
@@ -2580,6 +2587,11 @@
       "refused": "Return refused; the pieces stay in their holder's custody"
     },
     "req": {
+      "quotasSkipped": "Departments without a new request",
+      "skipExists": "This month's request exists:",
+      "skipNoHead": "The department has no head to raise it for. Set one under departments and seats",
+      "alreadyHeld": "The employee already holds {{count}} of this item",
+      "iHold": "You already hold {{count}} of this item. Say in the justification why you need another",
       "title": "Issue requests",
       "new": "Issue request",
       "formTitle": "Supply issue request",
@@ -2616,7 +2628,7 @@
       "runQuotas": "Create this month's quota requests",
       "quotasConfirm": "Create the monthly quota requests for {{month}} and submit them for approval?",
       "quotasNone": "No monthly quotas are defined. Add them in supply settings",
-      "quotasNoneNew": "Nothing new: this month's requests already exist, or the unit has no head to submit them",
+      "quotasNoneNew": "Nothing new this month",
       "close": "Close with what was issued",
       "cancelWhole": "Cancel request",
       "closeHint": "What was issued stays, the rest is cancelled, and the requester is told.",
@@ -2644,6 +2656,9 @@
       "overStock": "More than in stock. It can be requested; only what is in stock is issued"
     },
     "custody": {
+      "backToList": "Everybody with custody",
+      "numberAndUnit": "Employee no. and department",
+      "assets": "Assets",
       "title": "Custody",
       "subtitle": "An employee's or department's custody: its assets, its staff's assets, and consumption",
       "employee": "Employee custody",
@@ -2709,6 +2724,11 @@
       }
     },
     "wo": {
+      "on": "The fault is on",
+      "onOther": "Another asset (barcode or number)",
+      "onPlace": "A place, not an asset",
+      "place": "Place",
+      "whoCloses": "The technician it was given to closes the order",
       "title": "Maintenance",
       "subtitle": "From fault report to closing, with supplies issued on the work order",
       "report": "Report a fault",
@@ -2719,7 +2739,7 @@
       "fault": "Fault",
       "assetOrPlace": "Asset / place",
       "reporter": "Reported by",
-      "scanAsset": "Asset barcode",
+      "scanAsset": "Barcode, asset number or serial number",
       "orPlace": "or place",
       "send": "Send report",
       "reported": "Report {{number}} recorded",
@@ -2744,8 +2764,11 @@
       "cancelled": "Report cancelled"
     },
     "open": {
+      "part": "Warehouse and department",
+      "noWarehouse": "No active warehouse of yours. The supply manager sets a warehouse's keeper in the supply settings.",
+      "stillOpen": "Open",
       "title": "Opening balance import",
-      "subtitle": "Once at go-live, then locked",
+      "subtitle": "Once per warehouse at go-live: its keeper uploads, the supply manager approves, then it is locked",
       "step": {
         "template": "Download template",
         "upload": "Upload file",
@@ -2755,7 +2778,7 @@
       },
       "help": "Download the template and fill it from the founding count: item, warehouse, quantity — and for assets: serial, label barcode, holder and condition. Save from Excel as CSV UTF-8 and upload.",
       "download": "Download template (opening_balances.csv)",
-      "stage": "Stage (department or warehouse)",
+      "stage": "Department, when the file is a part (optional)",
       "upload": "Upload file",
       "line": "Line",
       "error": "Error",
@@ -2764,9 +2787,9 @@
       "docCreated": "The opening document was created. Submit it for approval from Documents.",
       "openDoc": "Open document",
       "lock": "Lock opening date",
-      "confirmLock": "Lock opening balances for good? No new opening balance afterwards; later findings go by a count adjustment.",
+      "confirmLock": "Lock the opening balances of «{{name}}» for good? No new opening balance for this warehouse afterwards; later findings go by a count adjustment.",
       "locked": "Opening date locked",
-      "lockedOn": "Opening balances locked on {{date}}",
+      "lockedOn": "Locked on {{date}}",
       "history": "Imports",
       "file": "File",
       "rows": "Rows",

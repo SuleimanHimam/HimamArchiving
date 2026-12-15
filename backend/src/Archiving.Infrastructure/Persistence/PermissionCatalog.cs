@@ -1,4 +1,4 @@
-﻿using Archiving.Domain.Entities;
+using Archiving.Domain.Entities;
 using Archiving.Domain.Enums;
 
 namespace Archiving.Infrastructure.Persistence;
@@ -73,10 +73,11 @@ public static class PermissionCatalog
         ("SupplyItems",       [V, E]),                   // catalogue, categories, warehouses, monthly quotas; E also supply settings
         ("SupplyStock",       [V]),                      // balances, assets, custody sheets, dashboard, reports
         ("SupplyDocuments",   [V, C, E]),                // المحاضر: C = draft, submit, cancel; E = confirm receipt of a transfer
-        ("SupplyRequests",    [V, C, E]),                // طلبات الصرف: C = my own; V = others in scope; E = fulfil, suspend, quotas, on behalf
+        ("SupplyRequests",    [V, C, E]),                // طلبات الصرف: C = my own; V = others in scope; E = suspend, close, quotas, on behalf
+        ("SupplyIssue",       [E]),                      // الصرف من المستودع: takes stock out (requests, issue documents, parts). The keeper's; whoever approves has it only if given it
         ("SupplyCount",       [V, C, E]),                // الجرد: C = plan, start, cancel. Counting to settling is the committee's, by membership; E opens nothing more
-        ("SupplyMaintenance", [V, C, E]),                // الصيانة: C = report a fault; E = manage work orders, issue parts
-        ("SupplyOpening",     [V, E]),                   // الأرصدة الافتتاحية: import, lock
+        ("SupplyMaintenance", [V, C, E]),                // الصيانة: C = report a fault; E = manage work orders; closing one is its technician's
+        ("SupplyOpening",     [V, C, E]),                // الأرصدة الافتتاحية: C = upload for one's own warehouse (the keeper); E = lock a warehouse's
         // Print designs (الترويسات) for documents — the block designer. Correspondence no longer
         // uses this: it moved to the slot-based Letterhead resource below.
         ("PrintDesign",    [V, C, E, D]),
@@ -174,14 +175,16 @@ public static class PermissionCatalog
 
         // مدير اللوازم: the whole supply module across every warehouse, plus what its screens need to pick people.
         ("Supply Manager", "إدارة اللوازم والمخازن في كل المستودعات",
-            p => p.Resource.StartsWith("Supply", StringComparison.Ordinal) || p.Resource == "SelfService"
+            p => (p.Resource.StartsWith("Supply", StringComparison.Ordinal) && p.Resource != "SupplyIssue"
+                    && !(p.Resource == "SupplyOpening" && p.Action == PermissionAction.Create)) || p.Resource == "SelfService"
                 || (p.Resource is "Employees" or "Organization" or "Sites" or "Approvals" && p.Action == PermissionAction.View)),
 
-        // أمين المستودع: his own warehouse only (§5.2) — documents, fulfilment, counting; no settings, no opening import.
+        // أمين المستودع: his own warehouse only (§5.2) — documents, fulfilment, counting, opening balances; no settings.
         ("Warehouse Keeper", "أمين مستودع: الاستلام والصرف والنقل والجرد في مستودعه",
             p => p.Resource == "SelfService" || IsEveryoneSupply(p)
                 || (p.Resource is "SupplyItems" or "SupplyStock" && p.Action == PermissionAction.View)
-                || p.Resource is "SupplyDocuments" or "SupplyRequests"
+                || p.Resource is "SupplyDocuments" or "SupplyRequests" or "SupplyIssue"
+                || (p.Resource == "SupplyOpening" && p.Action is PermissionAction.View or PermissionAction.Create)
                 || (p.Resource == "SupplyCount" && p.Action is PermissionAction.View or PermissionAction.Edit)
                 || (p.Resource == "SupplyMaintenance" && p.Action == PermissionAction.View)
                 || (p.Resource is "Employees" or "Organization" or "Approvals" && p.Action == PermissionAction.View)),

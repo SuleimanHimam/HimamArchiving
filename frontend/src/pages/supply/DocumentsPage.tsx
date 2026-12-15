@@ -41,6 +41,8 @@ export default function DocumentsPage() {
   const newType = params.get('new') as DocType | null
   const [form, setForm] = useState<DocumentDto | DocType | null>(newType && MANUAL_DOC_TYPES.includes(newType) ? newType : null)
   const canCreate = auth.hasPermission('SupplyDocuments.Create')
+  // An issue document takes stock out: the keeper's right (QA 85).
+  const writable = MANUAL_DOC_TYPES.filter((d) => d !== 'ISS' || auth.hasPermission('SupplyIssue.Edit'))
   const counts = useQuery({ queryKey: ['supply', 'docCounts'], queryFn: supply.documentCounts }).data
   const { data, isLoading, isError } = useQuery({
     queryKey: ['supply', 'documents', folder, search, page],
@@ -64,7 +66,7 @@ export default function DocumentsPage() {
               <button type="button" className="btn btn-primary"><Plus size={15} aria-hidden /> {t('sup.doc.new')} <ChevronDown size={14} aria-hidden /></button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              {MANUAL_DOC_TYPES.map((d) => <DropdownMenuItem key={d} onSelect={() => setForm(d)}>{t(`sup.docType.${d}`)}</DropdownMenuItem>)}
+              {writable.map((d) => <DropdownMenuItem key={d} onSelect={() => setForm(d)}>{t(`sup.docType.${d}`)}</DropdownMenuItem>)}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -99,7 +101,7 @@ export default function DocumentsPage() {
               {isError && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loadFailed')}</td></tr>}
               {data?.items.length === 0 && <tr><td colSpan={7} className="reg-empty">
                 <p style={{ margin: 0 }}>{t('hr.common.empty')}</p>
-                {canCreate && !form && !search && folder !== 'all' && MANUAL_DOC_TYPES.includes(folder) && (
+                {canCreate && !form && !search && folder !== 'all' && writable.includes(folder) && (
                   <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: '.6rem' }} onClick={() => setForm(folder)}>
                     <Plus size={14} aria-hidden /> {t('sup.doc.newOf', { type: t(`sup.docType.${folder}`) })}
                   </button>
@@ -144,6 +146,7 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
   const [conditions, setConditions] = useState<Record<number, string>>({})
   if (!d) return <p className="muted">{t('hr.common.loading')}</p>
   const editable = (d.status === 'Draft' || d.status === 'Returned') && auth.hasPermission('SupplyDocuments.Create')
+    && (d.type !== 'ISS' || auth.hasPermission('SupplyIssue.Edit'))
   const takes = d.type === 'RET' || d.type === 'TRF' || d.type === 'DSP'   // takes a piece from whoever holds it
   const canReceive = d.status === 'AwaitingReceipt' && auth.hasPermission('SupplyDocuments.Edit')
     && warehouses.some((w) => w.id === (d.type === 'RET' ? d.warehouseId : d.targetWarehouseId) && w.isMine)
@@ -209,6 +212,8 @@ export function DocumentDetail({ id, onEdit, onChanged }: { id: number; onEdit?:
         {d.receivedByName && <><dt>{t('sup.doc.receivedBy')}</dt><dd>{d.receivedByName}</dd></>}
         <dt>{t('sup.doc.by')}</dt><dd>{d.createdByName ?? '—'}</dd>
         {d.executedAt && <><dt>{t('sup.doc.executedAt')}</dt><dd dir="ltr">{day(d.executedAt)}</dd></>}
+        {d.disposalReason && <><dt>{t('sup.doc.disposalReason')}</dt><dd>{d.disposalReason}</dd></>}
+        {d.disposalCommittee && <><dt>{t('sup.doc.disposalCommittee')}</dt><dd>{d.disposalCommittee}</dd></>}
         {d.notes && <><dt>{t('hr.common.notes')}</dt><dd>{d.notes}</dd></>}
         {d.decisionNote && <><dt>{t('sup.doc.decision')}</dt><dd>{d.decisionNote}</dd></>}
       </dl>
@@ -292,7 +297,8 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
   const [f, setF] = useState<Omit<SaveDocument, 'lines'>>(existing
     ? { type, docDate: existing.docDate, title: existing.title, notes: existing.notes, warehouseId: existing.warehouseId, targetWarehouseId: existing.targetWarehouseId,
         recipientEmployeeId: existing.recipientEmployeeId, recipientOrgUnitId: existing.recipientOrgUnitId, supplier: existing.supplier,
-        invoiceNumber: existing.invoiceNumber, receivedByName: existing.receivedByName, rowVersion: existing.rowVersion }
+        invoiceNumber: existing.invoiceNumber, receivedByName: existing.receivedByName, rowVersion: existing.rowVersion,
+        disposalReason: existing.disposalReason, disposalCommittee: existing.disposalCommittee }
     : { type, docDate: todayHebron(), title: '', notes: null, warehouseId: warehouses.find((w) => w.isMine)?.id ?? null, targetWarehouseId: null,
         recipientEmployeeId: null, recipientOrgUnitId: null, supplier: null, invoiceNumber: null, receivedByName: null })
   const [lines, setLines] = useState<LineDraft[]>(existing
@@ -391,6 +397,12 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
         )}
         {(type === 'ISS' || type === 'RET') && (
           <LabeledInput label={t('sup.doc.receivedBy')} required={type === 'ISS'} value={f.receivedByName ?? ''} onChange={(e) => set({ receivedByName: e.target.value })} />
+        )}
+        {type === 'DSP' && (
+          <>
+            <LabeledInput label={t('sup.doc.disposalReason')} required maxLength={500} value={f.disposalReason ?? ''} onChange={(e) => set({ disposalReason: e.target.value })} containerClassName="field--wide" />
+            <LabeledInput label={t('sup.doc.disposalCommittee')} hint={t('sup.doc.disposalCommitteeHint')} maxLength={500} value={f.disposalCommittee ?? ''} onChange={(e) => set({ disposalCommittee: e.target.value })} containerClassName="field--wide" />
+          </>
         )}
         <LabeledTextarea label={t('hr.common.notes')} value={f.notes ?? ''} onChange={(e) => set({ notes: e.target.value })} containerClassName="field--wide" />
       </div>

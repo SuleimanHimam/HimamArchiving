@@ -8,7 +8,7 @@ import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { PageHead } from '../hr/hrShared'
 import ReportActions from './ReportActions'
-import { KindPill } from './supplyShared'
+import { BlindNote, KindPill } from './supplyShared'
 import { useItems, useWarehouses } from '../../lib/supplyHooks'
 
 const monthStart = () => `${todayHebron().slice(0, 8)}01`
@@ -19,6 +19,7 @@ export default function SupplyReportsPage() {
   return (
     <div>
       <PageHead title={t('sup.rep.title')} />
+      <BlindNote />
       <Tabs defaultValue="balances" dir={i18n.language === 'ar' ? 'rtl' : 'ltr'}>
         <TabsList>
           {['balances', 'card', 'consumption', 'maintenance', 'stagnant'].map((k) => <TabsTrigger key={k} value={k}>{t(`sup.rep.${k}`)}</TabsTrigger>)}

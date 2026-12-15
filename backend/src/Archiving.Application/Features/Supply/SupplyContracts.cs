@@ -7,7 +7,7 @@ namespace Archiving.Application.Features.Supply;
 // ---- Settings, catalogue, warehouses, quotas ----
 
 public sealed record SupplySettingsDto(IReadOnlyDictionary<string, long?> Workflows, decimal? ReplacementCostPercent,
-    int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays, DateOnly? OpeningLockedOn,
+    int? WarrantyAlertDays, int? SuspendedRequestDays, int? StagnantDays, int? CountOverdueDays,
     IReadOnlyList<ApprovalPathDto> Paths);
 /// <summary>An approval path a supply document may take. Not active: still linked, but nothing can be submitted on it.</summary>
 public sealed record ApprovalPathDto(long Id, string Name, bool IsActive);
@@ -75,6 +75,12 @@ public sealed record CustodyQuery(long? EmployeeId, long? OrgUnitId, bool Includ
 /// <summary>كشف العهدة: open custody of an employee, or of a unit (its own + its staff's), plus the unit's consumption this month.</summary>
 public sealed record CustodySheetDto(IReadOnlyList<AssetDto> Assets, int AssetCount, decimal TotalValue, decimal ConsumptionThisMonth);
 
+/// <summary>Somebody who answers for pieces now: an employee, or a unit itself when the employee is null.</summary>
+public sealed record CustodyHolderDto(long? EmployeeId, string? EmployeeNumber, string? EmployeeName, long OrgUnitId, string OrgUnitName,
+    int AssetCount, decimal TotalValue);
+/// <summary>The warehouses and units whose quantities are left out of what the caller is shown: they are counting them.</summary>
+public sealed record BlindDto(IReadOnlyList<string> Names);
+
 public sealed record SupplyAlertDto(string Kind, string Title, string? Detail, string? Link);
 public sealed record ConsumptionPointDto(int Year, int Month, long OrgUnitId, string OrgUnitName, decimal Quantity);
 public sealed record LowStockDto(long ItemId, string ItemName, string Unit, decimal Balance, decimal? ReorderLevel, decimal? MinLevel);
@@ -110,11 +116,15 @@ public interface ISupplyStockService
     /// <summary>Active employees custody may be given to: all of them for whoever keeps a warehouse, else the caller's units.</summary>
     Task<IReadOnlyList<SupplyEmployeeDto>> EmployeesAsync(CancellationToken ct = default);
     Task<IReadOnlyList<ItemStockDto>> CatalogueStockAsync(CancellationToken ct = default);
-    Task<IReadOnlyDictionary<long, decimal>> AvailableAsync(long warehouseId, CancellationToken ct = default);
+    /// <summary>Null while the caller is counting that warehouse.</summary>
+    Task<IReadOnlyDictionary<long, decimal>?> AvailableAsync(long warehouseId, CancellationToken ct = default);
     Task<PagedResult<AssetDto>> AssetsAsync(AssetQuery query, CancellationToken ct = default);
     Task<Result<AssetDto>> FindByBarcodeAsync(string barcode, CancellationToken ct = default);
     Task<Result<AssetCardDto>> AssetCardAsync(long id, CancellationToken ct = default);
     Task<Result<CustodySheetDto>> CustodyAsync(CustodyQuery query, CancellationToken ct = default);
+    /// <summary>Everybody with something in their custody, in the caller's scope.</summary>
+    Task<IReadOnlyList<CustodyHolderDto>> CustodyHoldersAsync(CancellationToken ct = default);
+    Task<BlindDto> BlindAsync(CancellationToken ct = default);
     /// <summary>The signed-in employee's own custody (self-service / employee file).</summary>
     Task<IReadOnlyList<AssetDto>> MyCustodyAsync(CancellationToken ct = default);
     Task<IReadOnlyList<AssetDto>> EmployeeCustodyAsync(long employeeId, CancellationToken ct = default);
@@ -144,7 +154,7 @@ public sealed record SupplyDocumentDto(long Id, string? Number, string Type, str
     long? RecipientEmployeeId, long? RecipientOrgUnitId, string? RecipientName, string? Supplier, string? InvoiceNumber,
     string? ReceivedByName, long? IssueRequestId, long? CountCycleId, long? WorkOrderId, long? ApprovalRequestId,
     DateTime? ExecutedAt, string? DecisionNote, string? CreatedByName, DateTime CreatedAt, IReadOnlyList<DocumentLineDto> Lines,
-    string RowVersion, long? RequesterUserId = null);
+    string RowVersion, long? RequesterUserId = null, string? DisposalReason = null, string? DisposalCommittee = null);
 
 public sealed record SaveDocumentLine(long ItemId, decimal Quantity, long? AssetId, string? SerialNumber, string? Barcode,
     string? Condition, decimal? UnitValue, DateOnly? PurchaseDate, long? WarehouseId, long? HolderEmployeeId, long? HolderOrgUnitId,
@@ -157,7 +167,8 @@ public sealed record RefuseReturnRequest(string? Reason);
 
 public sealed record SaveDocumentRequest(string Type, DateOnly DocDate, string Title, string? Notes, long? WarehouseId,
     long? TargetWarehouseId, long? RecipientEmployeeId, long? RecipientOrgUnitId, string? Supplier, string? InvoiceNumber,
-    string? ReceivedByName, IReadOnlyList<SaveDocumentLine> Lines, string? RowVersion = null);
+    string? ReceivedByName, IReadOnlyList<SaveDocumentLine> Lines, string? RowVersion = null,
+    string? DisposalReason = null, string? DisposalCommittee = null);
 
 public sealed record DocumentCountsDto(IReadOnlyDictionary<string, int> ByType, int Total);
 
@@ -191,7 +202,11 @@ public interface ISupplyDocumentService
 
 public sealed record IssueRequestQuery(string? Status, bool Mine, int Page = 1, int PageSize = 25);
 public sealed record IssueRequestLineDto(long Id, long ItemId, string ItemName, string ItemKind, string Unit, decimal Quantity,
-    decimal IssuedQuantity, decimal Available);
+    decimal IssuedQuantity,
+    /// <summary>Null when the caller is counting that warehouse.</summary>
+    decimal? Available,
+    /// <summary>Pieces of the same item the employee holds already (not for a department's request).</summary>
+    int AlreadyHeld = 0);
 public sealed record IssueRequestDto(long Id, string? Number, long RequesterEmployeeId, string? RequesterName, long OrgUnitId,
     string? OrgUnitName, bool ForDepartment, long WarehouseId, string? WarehouseName, string Justification, string Status,
     long? ApprovalRequestId, DateTime? DecidedAt, DateTime? SuspendedAt, string? DecisionNote, DateTime CreatedAt,
@@ -205,7 +220,9 @@ public sealed record SaveIssueRequest(long? EmployeeId, bool ForDepartment, long
 /// <summary>The keeper's fulfilment: quantities per line, and the asset pieces picked by barcode for asset items.</summary>
 public sealed record FulfilLine(long LineId, decimal Quantity, IReadOnlyList<long>? AssetIds);
 public sealed record FulfilIssueRequest(IReadOnlyList<FulfilLine> Lines, string? ReceivedByName, string? RowVersion);
-public sealed record QuotaRunResult(int Created, int Skipped);
+/// <param name="Reason">"Exists": this month's request is there already, with its number and state. "NoHead": the department has no head to raise it for.</param>
+public sealed record QuotaSkipDto(string OrgUnitName, string Reason, string? RequestNumber, string? RequestStatus);
+public sealed record QuotaRunResult(int Created, IReadOnlyList<QuotaSkipDto> Skipped);
 
 public interface IIssueRequestService
 {
@@ -278,12 +295,16 @@ public sealed record WorkOrderDto(long Id, string Number, long? AssetId, string?
     long? SiteId, string Description, long ReporterEmployeeId, string? ReporterName, long? AssigneeEmployeeId, string? AssigneeName,
     string Status, string? Assessment, decimal? LaborHours, decimal LaborCost, decimal PartsCost, DateTime CreatedAt,
     DateTime? ClosedAt, string? Outcome, bool SuggestReplacement, IReadOnlyList<long> DocumentIds, string RowVersion, bool CanCancel = false,
-    /// <summary>The caller may move it on and close it: maintenance, or the technician it was given to.</summary>
-    bool CanWork = false);
+    /// <summary>The caller may move it on: maintenance, or the technician it was given to.</summary>
+    bool CanWork = false,
+    /// <summary>Only the technician it was given to says it is done.</summary>
+    bool CanClose = false, bool CanIssueParts = false);
 /// <summary>The piece a fault is about to be reported on.</summary>
 public sealed record FaultAssetDto(string AssetNumber, string ItemName, string? HolderName);
 public sealed record CancelWorkOrderRequest(string? Reason, string? RowVersion);
-public sealed record ReportFaultRequest(string? Barcode, string? Location, long? SiteId, string Description);
+/// <param name="Barcode">What is written on the piece: its barcode, its asset number or its serial number.</param>
+/// <param name="AssetId">A piece of the caller's own custody, picked from the list.</param>
+public sealed record ReportFaultRequest(string? Barcode, string? Location, long? SiteId, string Description, long? AssetId = null);
 public sealed record UpdateWorkOrderRequest(long? AssigneeEmployeeId, string Status, string? Assessment, string? RowVersion);
 public sealed record WorkOrderPartsRequest(long WarehouseId, IReadOnlyList<SaveIssueRequestLine> Lines, string? RowVersion);
 public sealed record CloseWorkOrderRequest(bool Repaired, decimal? LaborHours, decimal LaborCost, string Outcome, string? RowVersion);
@@ -310,8 +331,11 @@ public interface IMaintenanceService
 public sealed record OpeningErrorDto(int Line, string Message);
 public sealed record OpeningImportDto(long Id, string FileName, string Stage, int RowCount, string Status,
     IReadOnlyList<OpeningErrorDto> Errors, long? DocumentId, string? DocumentNumber, string? DocumentStatus, DateTime CreatedAt);
-public sealed record UploadOpeningRequest(string FileName, string Stage, string Content);
-public sealed record OpeningStatusDto(bool Locked, DateOnly? LockedOn, IReadOnlyList<OpeningImportDto> Imports);
+/// <param name="Stage">The department this file covers, when the warehouse's opening comes in parts.</param>
+public sealed record UploadOpeningRequest(string FileName, long WarehouseId, string? Stage, string Content);
+public sealed record OpeningWarehouseDto(long Id, string Name, DateOnly? LockedOn);
+/// <summary>The warehouses the caller answers for, and what was uploaded for them.</summary>
+public sealed record OpeningStatusDto(IReadOnlyList<OpeningWarehouseDto> Warehouses, IReadOnlyList<OpeningImportDto> Imports);
 
 public interface IOpeningBalanceService
 {
@@ -319,5 +343,5 @@ public interface IOpeningBalanceService
     Task<OpeningStatusDto> StatusAsync(CancellationToken ct = default);
     /// <summary>Checks the file; when clean, creates the draft SUP-OPN document. Errors come back as a report.</summary>
     Task<Result<OpeningImportDto>> UploadAsync(UploadOpeningRequest request, CancellationToken ct = default);
-    Task<Result<OpeningStatusDto>> LockAsync(CancellationToken ct = default);
+    Task<Result<OpeningStatusDto>> LockAsync(long warehouseId, CancellationToken ct = default);
 }

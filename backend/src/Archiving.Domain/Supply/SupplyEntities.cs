@@ -31,8 +31,6 @@ public static class SupplySettingKeys
     public const string StagnantDays = "stagnant_days";
     /// <summary>Days since last count after which an asset is flagged (the sequence says one year).</summary>
     public const string CountOverdueDays = "count_overdue_days";
-    /// <summary>Set once by the opening wizard's last step. After it no opening document is accepted.</summary>
-    public const string OpeningLockedOn = "opening_locked_on";
 
     public static readonly IReadOnlySet<string> Editable = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -86,6 +84,8 @@ public class Warehouse : CoreEntity
     public long? SiteId { get; set; }                 // core.sites
     public long? KeeperEmployeeId { get; set; }       // أمين المستودع: their scope is this warehouse only
     public bool IsActive { get; set; } = true;
+    /// <summary>When its opening balances were closed for good (قفل تاريخ الافتتاح). After it no opening document is accepted for it.</summary>
+    public DateOnly? OpeningLockedOn { get; set; }
 }
 
 public enum AssetStatus
@@ -181,6 +181,8 @@ public class SupplyDocument : CoreEntity
     public string? Supplier { get; set; }              // RCV
     public string? InvoiceNumber { get; set; }         // RCV
     public string? ReceivedByName { get; set; }        // توقيع المستلم (name as signed)
+    public string? DisposalReason { get; set; }        // DSP: required
+    public string? DisposalCommittee { get; set; }     // DSP: who decided it, when there was a committee
     public long? IssueRequestId { get; set; }
     public long? CountCycleId { get; set; }
     public long? WorkOrderId { get; set; }
@@ -385,7 +387,8 @@ public enum OpeningImportStatus { Failed = 0, Valid = 1, DocumentCreated = 2 }
 public class OpeningImport : CoreEntity
 {
     public string FileName { get; set; } = string.Empty;
-    public string Stage { get; set; } = string.Empty;   // e.g. the department counted in this phase
+    public string Stage { get; set; } = string.Empty;   // the warehouse, and the department counted when it comes in parts
+    public long? WarehouseId { get; set; }              // null on those uploaded before openings were kept per warehouse
     public int RowCount { get; set; }
     public OpeningImportStatus Status { get; set; }
     public string ErrorsJson { get; set; } = "[]";
