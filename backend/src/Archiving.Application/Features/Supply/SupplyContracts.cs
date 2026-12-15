@@ -56,6 +56,22 @@ public interface ISupplyCatalogService
     Task<Result<bool>> DeleteQuotaAsync(long id, CancellationToken ct = default);
 }
 
+/// <summary>Update: items already in the catalogue take what the file says, instead of staying as they are. Kind: what the rows
+/// that do not say it are, for a list of one type.</summary>
+public sealed record ItemImportOptions(bool Update, string? Kind, bool DryRun);
+/// <summary>Row = the line in the sheet. An error leaves the row out, a warning does not.</summary>
+public sealed record ItemImportIssue(string Sheet, int Row, string Code, bool IsError, string Message);
+public sealed record ItemImportCategory(string Name, string Kind, int Items);
+public sealed record ItemImportResult(bool DryRun, int Rows, int Added, int Updated, int Unchanged, int Failed,
+    IReadOnlyList<ItemImportIssue> Issues, IReadOnlyList<ItemImportCategory> NewCategories, IReadOnlyList<string> NotStored);
+
+/// <summary>The item catalogue from a workbook. It brings in items and their categories, and no quantities: stock enters by an approved document.</summary>
+public interface IItemImportService
+{
+    byte[] Template();
+    Task<Result<ItemImportResult>> ImportAsync(Stream file, ItemImportOptions options, CancellationToken ct = default);
+}
+
 // ---- Stock, assets, custody, dashboard, reports ----
 
 public sealed record AssetQuery(string? Search, string? Status, long? ItemId, long? WarehouseId, long? EmployeeId, long? OrgUnitId,

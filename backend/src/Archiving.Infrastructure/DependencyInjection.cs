@@ -101,6 +101,7 @@ public static class DependencyInjection
         services.AddScoped<Archiving.Application.Features.Hr.IPayrollService, Services.Hr.PayrollService>();
         // Supply (اللوازم والمخازن)
         services.AddScoped<Archiving.Application.Features.Supply.ISupplyCatalogService, Services.Supply.SupplyCatalogService>();
+        services.AddScoped<Archiving.Application.Features.Supply.IItemImportService, Services.Supply.ItemImportService>();
         services.AddScoped<Archiving.Application.Features.Supply.ISupplyStockService, Services.Supply.SupplyStockService>();
         services.AddScoped<Archiving.Application.Features.Supply.ISupplyDocumentService, Services.Supply.SupplyDocumentService>();
         services.AddScoped<Archiving.Application.Features.Core.IApprovalEffect, Services.Supply.SupplyDocumentEffectHandler>();
