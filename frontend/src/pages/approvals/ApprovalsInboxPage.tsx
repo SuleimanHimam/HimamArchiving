@@ -26,7 +26,7 @@ export default function ApprovalsInboxPage() {
   const qc = useQueryClient()
   const [busy, setBusy] = useState<number | null>(null)
   const { toggle, isExpanded } = useExpandedRow<number>()
-  const { data, isLoading, isError } = useQuery({ queryKey: ['approvals', 'inbox'], queryFn: approvalsApi.inbox })
+  const { data, isLoading, isError } = useQuery({ queryKey: ['approvals', 'inbox'], queryFn: approvalsApi.inbox, staleTime: 0 })
   // The request a notification pointed at (`?request=`): picked out and scrolled into view once.
   const focusId = focusParam(useSearchParams()[0], 'request')
   const scrollTo = useCallback((el: HTMLTableRowElement | null) => el?.scrollIntoView({ block: 'center' }), [])

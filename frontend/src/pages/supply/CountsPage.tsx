@@ -322,7 +322,7 @@ function Variances({ cycle, onSettle }: { cycle: CountCycleDto; onSettle?: () =>
             {data?.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('sup.count.noVariances')}</td></tr>}
             {data?.map((v) => (
               <tr key={v.id}>
-                <td><span className={`status-pill ${v.kind === 'Missing' || v.kind === 'Shortage' ? 's-overdue' : 's-onhold'}`}>{t(`sup.variance.${v.kind}`)}</span></td>
+                <td><span className={`status-pill ${v.kind === 'Missing' || v.kind === 'Shortage' ? 's-overdue' : 's-onhold'}`}>{v.kind === 'Misplaced' && v.description ? v.description : t(`sup.variance.${v.kind}`)}</span></td>
                 <td dir="ltr" className="mono">{v.assetNumber ?? v.barcode ?? '—'}</td>
                 <td>{v.itemName ?? v.description}{v.warehouseName && <span className="muted"> · {v.warehouseName}</span>}
                   {v.countedCondition && <span className="muted"> → {t(`sup.condition.${v.countedCondition}`)}</span>}</td>

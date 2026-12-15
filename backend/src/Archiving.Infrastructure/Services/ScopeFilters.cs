@@ -70,6 +70,10 @@ public static class ScopeFilters
         AppDbContext db, IAccessScope scope, ICurrentUser user, long documentId, CancellationToken ct) =>
         await (await db.Documents.IgnoreQueryFilters().ReadableAsync(db, scope, user, ct)).AnyAsync(d => d.Id == documentId, ct);
 
+    /// <summary>Whether this person may share this document, or take a share of it back.</summary>
+    public static async Task<bool> CanShareDocumentAsync(AppDbContext db, IAccessScope scope, ICurrentUser user, long documentId, CancellationToken ct) =>
+        (await DocumentRights.LoadAsync(scope, user, ct)).CanShare(await DocumentRights.FactsAsync(db, user.UserId, documentId, ct));
+
     /// <summary>
     /// Disposal requests the caller may see. مدير قسم الأرشيف ratifies every destruction in the
     /// institution and the archive custodians carry them out, so both see all of them; a

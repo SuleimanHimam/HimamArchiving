@@ -178,7 +178,7 @@ public sealed class DocumentsController(
     }
 
     [HttpPut("{id:long}")]
-    [HasPermission("Documents.Edit")]
+    [HasPermission("Documents.View")]   // the service checks: whoever may edit it, or filed it and had it sent back
     public async Task<IActionResult> Update(long id, [FromBody] UpdateDocumentRequest req, CancellationToken ct)
     {
         var r = await service.UpdateAsync(id, req, ct);
@@ -232,7 +232,7 @@ public sealed class DocumentsController(
 
     // ---- Attachments ----
     [HttpPost("{id:long}/attachments")]
-    [HasPermission("Documents.Edit")]
+    [HasPermission("Documents.View")]   // the service checks: whoever may edit it, or filed it and had it sent back
     [RequestSizeLimit(104_857_600)] // 100 MB
     public async Task<IActionResult> Upload(long id, IFormFile file, CancellationToken ct)
     {
@@ -245,7 +245,7 @@ public sealed class DocumentsController(
     /// <summary>Ingests an image/PDF captured from the user's scanner (via their local scan agent).
     /// The resulting attachment is flagged as scanned and validated against the type's allowed sources.</summary>
     [HttpPost("{id:long}/scan")]
-    [HasPermission("Documents.Edit")]
+    [HasPermission("Documents.View")]   // the service checks: whoever may edit it, or filed it and had it sent back
     [RequestSizeLimit(104_857_600)]
     public async Task<IActionResult> Scan(long id, IFormFile file, [FromQuery] string format = "pdf", CancellationToken ct = default)
     {

@@ -150,15 +150,15 @@ export default function InternalDetailPage() {
           </dl>
         </motion.section>
 
-        {/* Attachments sit beside the metadata, as on the document page. Files can still be
-            added here after the message was sent — compose can only stage them in memory. */}
+        {/* Attachments sit beside the metadata, as on the document page. Its sender may still add one
+            that did not go up with it, for a while; to everyone else it is as it was sent. */}
         <MailAttachmentsPanel
           attachments={item.attachments}
           onUpload={(f) => internalMail.addAttachment(id, f)}
           // A sensitive letter is guarded on screen: its files leave it only for someone who may print.
           onOpen={isSensitive(item.classification) && !canPrintMail() ? undefined : (a) => internalMail.attachment(id, a)}
           onChanged={refetch}
-          canEdit={!item.isArchived}
+          canEdit={item.canAttach}
         />
       </div>
 

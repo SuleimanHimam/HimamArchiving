@@ -113,7 +113,30 @@ public class Document : SoftDeleteEntity
     /// renewal puts it back in use (QA 86).</summary>
     public DateTime? LockedAtUtc { get; set; }
 
+    /// <summary>Why its date puts the end of retention in the past the day it was registered, or why the date was changed
+    /// afterwards. Whoever approves its destruction reads it (QA 90).</summary>
+    public string? DateReason { get; set; }
+
     public bool IsLocked => LockedAtUtc is not null || IsWithArchive;
+
+    /// <summary>What it was before a destruction was asked for, and is again when that is refused.</summary>
+    public DocumentStatus? StatusBeforeDisposal { get; set; }
+
+    /// <summary>A destruction was asked for: nothing about it changes until that is decided.</summary>
+    public void HoldForDisposal()
+    {
+        if (Status == DocumentStatus.PendingDisposal) return;
+        StatusBeforeDisposal = Status;
+        Status = DocumentStatus.PendingDisposal;
+    }
+
+    /// <summary>The destruction was refused, or the retention renewed instead.</summary>
+    public void ReleaseFromDisposal()
+    {
+        if (Status != DocumentStatus.PendingDisposal) return;
+        Status = StatusBeforeDisposal ?? (BoxId is not null ? DocumentStatus.Archived : DocumentStatus.Active);
+        StatusBeforeDisposal = null;
+    }
 
     /// <summary>Why it may not be destroyed yet, or null when its retention is over. Nothing is destroyed before that
     /// (interim, until the Authority rules on exceptions). Without an end date it is kept.</summary>

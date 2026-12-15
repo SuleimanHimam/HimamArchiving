@@ -27,7 +27,7 @@ export interface ArchiveTreeDocumentDto {
   documentDate: string | null
   createdAt: string
   externalOrgName: string | null
-  direction: 'Incoming' | 'Outgoing' | null
+  direction: 'Incoming' | 'Outgoing' | 'Internal' | null
   /** Which register the document was filed from — both registers write into the same table. */
   origin: 'External' | 'Internal' | 'Direct'
 }

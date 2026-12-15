@@ -377,8 +377,10 @@ public sealed class IssueRequestService(
     /// <summary>Own requests; with SupplyRequests.View also the units in scope and the caller's warehouses.</summary>
     private async Task<IQueryable<IssueRequest>> ScopedAsync(bool mineOnly, CancellationToken ct)
     {
-        var q = db.IssueRequests.AsNoTracking();
         var me = (await HrCommon.CurrentEmployeeAsync(db, user, ct))?.Id ?? 0;
+        var uid = user.UserId;
+        // A draft is its writer's until it is sent (QA 91).
+        var q = db.IssueRequests.AsNoTracking().Where(r => r.Status != IssueRequestStatus.Draft || r.RequesterEmployeeId == me || r.CreatedBy == uid);
         if (mineOnly) return q.Where(r => r.RequesterEmployeeId == me);
         if (await SupplyCommon.SeesAllAsync(scope, ct)) return q;
         if (!await scope.HasPermissionAsync("SupplyRequests.View", ct)) return q.Where(r => r.RequesterEmployeeId == me);
@@ -411,7 +413,7 @@ public sealed class IssueRequestService(
         // What the employee already holds of the same item, for whoever decides on a second one.
         var held = await SupplyCommon.HeldByAsync(db, rows.Where(r => !r.ForDepartment).Select(r => r.RequesterEmployeeId).Distinct().ToList(), ct);
         var balances = new Dictionary<long, Dictionary<long, decimal>>();
-        foreach (var wh in rows.Select(r => r.WarehouseId).Distinct()) balances[wh] = await SupplyCommon.BalancesAsync(db, wh, ct);
+        foreach (var wh in rows.Select(r => r.WarehouseId).Distinct()) balances[wh] = await SupplyCommon.IssuableAsync(db, wh, ct);
         return rows.Select(r => new IssueRequestDto(r.Id, r.Number, r.RequesterEmployeeId, names.GetValueOrDefault(r.RequesterEmployeeId),
             r.OrgUnitId, units.GetValueOrDefault(r.OrgUnitId), r.ForDepartment, r.WarehouseId, whs.GetValueOrDefault(r.WarehouseId),
             r.Justification, r.Status.ToString(), r.ApprovalRequestId, r.DecidedAt, r.SuspendedAt, r.DecisionNote, r.CreatedAt,

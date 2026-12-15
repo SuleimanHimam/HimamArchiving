@@ -5,7 +5,6 @@ import { motion } from 'motion/react'
 import { AxiosError } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { documents } from '../../lib/documents'
-import { auth } from '../../lib/auth'
 import { type Confidentiality } from '../../lib/shared'
 import LocationPicker from '../../components/LocationPicker'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
@@ -26,6 +25,9 @@ export default function DocumentEditPage() {
   })
   const [boxId, setBoxId] = useState<number | null>(null)
   const [locked, setLocked] = useState(false)
+  const [canMoveBox, setCanMoveBox] = useState(false)
+  const [dateBefore, setDateBefore] = useState('')
+  const [dateReason, setDateReason] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -37,6 +39,8 @@ export default function DocumentEditPage() {
         setOwnerPositionId(d.ownerPositionId)
         setBoxId(d.boxId ?? null)
         setLocked(!!d.isLocked)
+        setCanMoveBox(!!d.canMoveBox)
+        setDateBefore(d.documentDate ?? '')
         setForm({
           title: d.title,
           description: d.description ?? '',
@@ -53,6 +57,8 @@ export default function DocumentEditPage() {
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }))
 
+  const dateChanged = form.documentDate !== dateBefore && dateBefore !== ''
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError('')
@@ -68,6 +74,7 @@ export default function DocumentEditPage() {
         expiryDate: form.expiryDate || null,
         ownerPositionId,
         boxId,
+        dateReason: dateChanged ? dateReason.trim() || null : null,
       })
       navigate(`/app/documents/${docId}`, { replace: true })
     } catch (err) {
@@ -98,13 +105,17 @@ export default function DocumentEditPage() {
           </LabeledSelect>
           <LabeledInput label="تاريخ الوثيقة" type="date" dir="ltr" value={form.documentDate} onChange={set('documentDate')}
             disabled={locked} hint={locked ? t('documents.lockedDate') : undefined} />
+          {dateChanged && (
+            <LabeledInput label={t('documents.dateChangeReason')} required containerClassName="field--wide" maxLength={500}
+              value={dateReason} onChange={(e) => setDateReason(e.target.value)} />
+          )}
           <LabeledInput label="تاريخ انتهاء الحفظ" type="date" dir="ltr" value={form.expiryDate} onChange={set('expiryDate')}
             hint={locked ? t('documents.lockedRetention') : 'اتركه فارغًا ليُحتسب تلقائيًا من مدة الحفظ'} />
           <LabeledInput label="الكلمات المفتاحية" containerClassName="field--wide" value={form.keywords} onChange={set('keywords')} />
           <LabeledTextarea label="الوصف" containerClassName="field--wide" rows={4} value={form.description} onChange={set('description')} />
           {/* Only the archive may move a paper original between places; everyone else edits the
               metadata and leaves the location as it stands (the API refuses a change either way). */}
-          {auth.hasPermission('Archive.Archive') && <LocationPicker value={boxId} onChange={setBoxId} />}
+          {canMoveBox && <LocationPicker value={boxId} onChange={setBoxId} />}
         </div>
 
         {error && <p className="login__error">{error}</p>}

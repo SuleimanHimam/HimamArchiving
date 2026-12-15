@@ -64,6 +64,7 @@ public sealed class AuditController(
         [FromQuery] long?    userId,
         [FromQuery] DateTime? from,
         [FromQuery] DateTime? to,
+        [FromQuery] string? search = null,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50,
         CancellationToken ct = default)
@@ -73,8 +74,12 @@ public sealed class AuditController(
 
         var q = await ScopedAsync(db.AuditLogs.AsNoTracking().Where(a => !a.IsHidden), ct);
 
+        // Comma-separated like the actions: one kind of record is written under two codes ("Document" and "Documents").
         if (!string.IsNullOrWhiteSpace(entityType))
-            q = q.Where(a => a.EntityType == entityType);
+        {
+            var kinds = entityType.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            q = kinds.Length == 1 ? q.Where(a => a.EntityType == kinds[0]) : q.Where(AnyOf(nameof(AuditLog.EntityType), kinds));
+        }
 
         // Comma-separated, because one action can be written under several codes: the filter
         // derives Create/Edit/Delete/View from the HTTP verb while services write Created/
@@ -83,7 +88,7 @@ public sealed class AuditController(
         if (!string.IsNullOrWhiteSpace(action))
         {
             var codes = action.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            q = codes.Length == 1 ? q.Where(a => a.Action == codes[0]) : q.Where(ActionIn(codes));
+            q = codes.Length == 1 ? q.Where(a => a.Action == codes[0]) : q.Where(AnyOf(nameof(AuditLog.Action), codes));
         }
 
         if (userId.HasValue)
@@ -95,11 +100,19 @@ public sealed class AuditController(
         if (to.HasValue)
             q = q.Where(a => a.CreatedAt <= to.Value.ToUniversalTime());
 
+        // Over the whole log, not the page on screen (QA 92).
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var s = search.Trim();
+            q = q.Where(a => (a.EntityTitle != null && a.EntityTitle.Contains(s)) || (a.IpAddress != null && a.IpAddress.Contains(s))
+                || (a.UserId != null && db.Users.IgnoreQueryFilters().Any(u => u.Id == a.UserId && (u.FullName.Contains(s) || u.Email.Contains(s)))));
+        }
+
         var total = await q.CountAsync(ct);
 
         // Load the page, then join user info in memory (AuditLog has no FK nav property).
         var rows = await q
-            .OrderByDescending(a => a.CreatedAt)
+            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
@@ -125,17 +138,20 @@ public sealed class AuditController(
                 r.CreatedAt);
         }).ToList();
 
-        return Ok(new { total, page, pageSize, items = dtos });
+        // Whose activity this is: a log narrowed to one department reads as a log with entries missing (QA 92).
+        var isAdmin = await scope.IsSystemAdminAsync(ct);
+        var coverage = isAdmin ? "All" : (await scope.ManagedOrgUnitIdsAsync(ct)).Count > 0 ? "Department" : "Own";
+        return Ok(new { total, page, pageSize, items = dtos, coverage, canHide = isAdmin && await scope.HasPermissionAsync("Audit.Delete", ct) });
     }
 
-    /// <summary>`Action` equals any of <paramref name="codes"/>, as an OR chain.
+    /// <summary>The column equals any of <paramref name="codes"/>, as an OR chain.
     /// Built by hand because the MySQL provider cannot type-map a parameterised collection:
     /// a plain <c>codes.Contains(a.Action)</c> throws "Expression '@codes' … does not have a
     /// type mapping assigned" at translation time.</summary>
-    private static Expression<Func<AuditLog, bool>> ActionIn(string[] codes)
+    private static Expression<Func<AuditLog, bool>> AnyOf(string column, string[] codes)
     {
         var row  = Expression.Parameter(typeof(AuditLog), "a");
-        var prop = Expression.Property(row, nameof(AuditLog.Action));
+        var prop = Expression.Property(row, column);
         var body = codes
             .Select(c => (Expression)Expression.Equal(prop, Expression.Constant(c)))
             .Aggregate(Expression.OrElse);
@@ -222,6 +238,7 @@ public sealed class AuditController(
     [HasPermission("Audit.Delete")]
     public async Task<IActionResult> HideLog(long id, CancellationToken ct)
     {
+        if (!await scope.IsSystemAdminAsync(ct)) return Forbid();   // nobody clears their own tracks from a manager's seat (QA 92)
         // Hiding follows reading: whatever the caller cannot see, they cannot hide either.
         var row = await (await ScopedAsync(db.AuditLogs, ct)).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (row is null) return NotFound();
@@ -238,6 +255,7 @@ public sealed class AuditController(
     [HasPermission("Audit.Delete")]
     public async Task<IActionResult> HideAllLogs(CancellationToken ct)
     {
+        if (!await scope.IsSystemAdminAsync(ct)) return Forbid();
         var hidden = await (await ScopedAsync(db.AuditLogs, ct))
             .Where(a => !a.IsHidden)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.IsHidden, true), ct);

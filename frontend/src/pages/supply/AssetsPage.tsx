@@ -1,12 +1,14 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Archive, ArrowRight, History, Printer, Trash2, Wrench } from 'lucide-react'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Archive, ArrowRight, History, Pencil, Printer, Trash2, Wrench } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { auth } from '../../lib/auth'
 import { day } from '../../lib/hrHooks'
-import { supply, money, ASSET_STATUSES } from '../../lib/supply'
+import { apiError } from '../../lib/hr'
+import { supply, money, ASSET_STATUSES, type AssetDto } from '../../lib/supply'
+import { useToast } from '../../components/toast'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { PageHead } from '../hr/hrShared'
 import { BlindNote, AssetValue, AssetStatusPill, KindPill, Pager, WorkOrderStatusPill } from './supplyShared'
@@ -81,14 +83,18 @@ export function AssetCardPage() {
   const navigate = useNavigate()
   const id = Number(useParams().id)
   const { data, isLoading, isError } = useQuery({ queryKey: ['supply', 'assetCard', id], queryFn: () => supply.assetCard(id), enabled: id > 0 })
+  const [fixing, setFixing] = useState(false)
   if (isLoading) return <p className="muted">{t('hr.common.loading')}</p>
   if (isError || !data) return <p className="muted">{t('hr.common.loadFailed')}</p>
   const a = data.asset
-  const canDispose = auth.hasPermission('SupplyDocuments.Create') && a.status !== 'Disposed'
+  // While somebody answers for it, it is returned to the store first: the form would only refuse it (QA 91).
+  const canDispose = auth.hasPermission('SupplyDocuments.Create') && a.status !== 'Disposed' && a.holderName === null
+  const canFix = auth.hasPermission('SupplyItems.Edit') && a.status !== 'Disposed'
 
   return (
     <div>
       <PageHead title={a.itemName}>
+        {canFix && !fixing && <button className="btn btn-ghost" onClick={() => setFixing(true)}><Pencil size={15} aria-hidden /> {t('sup.asset.fix')}</button>}
         {canDispose && (
           <button className="btn btn-seal" onClick={() => navigate(`/app/supply-documents?new=DSP&asset=${a.id}`)}><Trash2 size={15} aria-hidden /> {t('sup.asset.dispose')}</button>
         )}
@@ -96,6 +102,7 @@ export function AssetCardPage() {
         <button className="btn btn-ghost" onClick={() => navigate('/app/supply-assets')}><ArrowRight size={15} aria-hidden /> {t('sup.common.back')}</button>
       </PageHead>
       <p className="muted mono" dir="ltr" style={{ marginTop: '-.5rem', textAlign: 'end' }}>{a.assetNumber} — {a.barcode}</p>
+      {fixing && <AssetFacts a={a} onClose={() => setFixing(false)} />}
 
       <div className="sup-grid2">
         <section className="sup-card">
@@ -161,5 +168,39 @@ export function AssetCardPage() {
         </section>
       </div>
     </div>
+  )
+}
+
+/** What was bought and for how much, put right with a reason. Without a value, maintenance can never suggest replacing it. */
+function AssetFacts({ a, onClose }: { a: AssetDto; onClose: () => void }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [f, setF] = useState({ serialNumber: a.serialNumber ?? '', value: a.value === null ? '' : String(a.value), purchaseDate: a.purchaseDate ?? '', warrantyEndDate: a.warrantyEndDate ?? '', reason: '' })
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    try {
+      await supply.saveAsset(a.id, {
+        serialNumber: f.serialNumber.trim() || null, value: f.value === '' ? null : Number(f.value), purchaseDate: f.purchaseDate || null,
+        warrantyEndDate: f.warrantyEndDate || null, reason: f.reason, rowVersion: a.rowVersion,
+      })
+      toast.success(t('hr.common.saved'))
+      await qc.invalidateQueries({ queryKey: ['supply'] })
+      onClose()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+  }
+  return (
+    <form className="doc-card form-grid" onSubmit={save} style={{ marginBottom: '1rem' }}>
+      <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{t('sup.asset.fix')}</h4>
+      <LabeledInput label={t('sup.asset.serial')} dir="ltr" maxLength={100} value={f.serialNumber} onChange={(e) => setF({ ...f, serialNumber: e.target.value })} />
+      <LabeledInput label={`${t('sup.asset.value')} ₪`} type="number" min={0} step="0.01" dir="ltr" value={f.value} onChange={(e) => setF({ ...f, value: e.target.value })} />
+      <LabeledInput label={t('sup.asset.purchaseDate')} type="date" dir="ltr" value={f.purchaseDate} onChange={(e) => setF({ ...f, purchaseDate: e.target.value })} />
+      <LabeledInput label={t('sup.asset.warrantyEnd')} type="date" dir="ltr" value={f.warrantyEndDate} onChange={(e) => setF({ ...f, warrantyEndDate: e.target.value })} />
+      <LabeledInput label={t('sup.asset.fixReason')} required containerClassName="field--wide" maxLength={500} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} />
+      <div className="form-actions">
+        <button className="btn btn-primary">{t('hr.common.save')}</button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>{t('hr.common.cancel')}</button>
+      </div>
+    </form>
   )
 }

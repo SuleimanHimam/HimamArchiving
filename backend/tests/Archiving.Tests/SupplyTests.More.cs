@@ -123,7 +123,7 @@ public partial class SupplyTests
         var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
         await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 19, null, null, null));
-        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
+        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير تجريبي");
         var settling = (await counts.SettleAsync(c.Id)).Value!;
 
         await DocEffect(f.Db).OnRejectedAsync(new ApprovalRequest { SourceId = settling.AdjustmentDocumentId!.Value, RequestType = SupplyDocumentService.RequestType }, "أعيدوا العدّ", default);
@@ -275,12 +275,12 @@ public partial class SupplyTests
         await IssueAsync(f, laptops[0].Id, employee: f.Staff.Id);
         var svc = new MaintenanceService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), Numbering(f.Db));
 
-        // In custody, not repairable: stays with the holder, damaged, until a disposal document.
+        // In custody, not repairable: out of the holder's hands, to wait in the maintenance store for a disposal document.
         var held = (await svc.ReportAsync(new ReportFaultRequest(laptops[0].Barcode, null, null, "شاشة مكسورة"))).Value!;
         held = (await svc.UpdateAsync(held.Id, new UpdateWorkOrderRequest(f.Keeper.Id, "InProgress", null, held.RowVersion))).Value!;
         await svc.CloseAsync(held.Id, new CloseWorkOrderRequest(false, 2, 100, "لا قطع بديلة", held.RowVersion));
         var a0 = await f.Db.Assets.AsNoTracking().FirstAsync(a => a.Id == laptops[0].Id);
-        Assert.Equal((AssetStatus.InCustody, AssetCondition.Damaged), (a0.Status, a0.Condition));
+        Assert.Equal((AssetStatus.PendingDisposal, AssetCondition.Damaged, (long?)WM), (a0.Status, a0.Condition, a0.WarehouseId));
         Assert.Equal("RecommendedDisposal", (await svc.GetAsync(held.Id)).Value!.Status);
 
         // In the store: 2,000 labour on a 3,000 piece passes 50 % → replacement suggested; unrepaired → for disposal.

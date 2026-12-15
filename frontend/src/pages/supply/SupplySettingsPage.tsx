@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { useUnitOptions, useSites } from '../../lib/hrHooks'
@@ -105,6 +105,7 @@ function Paths() {
   const canEdit = auth.hasPermission('SupplyItems.Edit')
   const settings = useQuery({ queryKey: ['supply', 'settings'], queryFn: supply.settings })
   const paths = settings.data?.paths ?? []
+  const employees = useSupplyEmployees()
   const [f, setF] = useState<SaveSupplySettings | null>(null)
   const v: SaveSupplySettings | null = f ?? (settings.data ? { ...settings.data } : null)
   if (!v) return <p className="muted">{t('hr.common.loading')}</p>
@@ -135,8 +136,21 @@ function Paths() {
       <LabeledInput label={t('sup.set.replacementPct')} type="number" min={0} dir="ltr" disabled={!canEdit} value={v.replacementCostPercent ?? ''} onChange={(e) => set({ replacementCostPercent: optInt(e.target.value) })} />
       <LabeledInput label={t('sup.set.warrantyDays')} type="number" min={0} dir="ltr" disabled={!canEdit} value={v.warrantyAlertDays ?? ''} onChange={(e) => set({ warrantyAlertDays: optInt(e.target.value) })} />
       <LabeledInput label={t('sup.set.suspendedDays')} type="number" min={0} dir="ltr" disabled={!canEdit} value={v.suspendedRequestDays ?? ''} onChange={(e) => set({ suspendedRequestDays: optInt(e.target.value) })} />
-      <LabeledInput label={t('sup.set.stagnantDays')} type="number" min={0} dir="ltr" disabled={!canEdit} value={v.stagnantDays ?? ''} onChange={(e) => set({ stagnantDays: optInt(e.target.value) })} />
+      <LabeledInput label={t('sup.set.stagnantDays')} type="number" min={0} dir="ltr" disabled={!canEdit} value={v.stagnantDays ?? ''} hint={v.stagnantDays === null ? t('sup.set.stagnantDefault') : undefined} onChange={(e) => set({ stagnantDays: optInt(e.target.value) })} />
       <LabeledInput label={t('sup.set.countOverdueDays')} type="number" min={0} dir="ltr" disabled={!canEdit} value={v.countOverdueDays ?? ''} onChange={(e) => set({ countOverdueDays: optInt(e.target.value) })} />
+      <h4 className="detail-h3" style={{ gridColumn: '1 / -1', marginBottom: 0 }}>{t('sup.set.technicians')}</h4>
+      <p className="muted field--wide" style={{ margin: 0 }}>{t('sup.set.techniciansHelp')}</p>
+      <div className="field--wide row-actions" style={{ flexWrap: 'wrap' }}>
+        {v.technicianIds.length === 0 && <span className="muted">{t('sup.set.anyTechnician')}</span>}
+        {v.technicianIds.map((id) => (
+          <span key={id} className="status-pill s-new" style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem' }}>
+            {employees.find((e) => e.id === id)?.fullName ?? `#${id}`}
+            {canEdit && <button type="button" className="btn btn-ghost btn-sm" aria-label={t('hr.common.delete')} onClick={() => set({ technicianIds: v.technicianIds.filter((x) => x !== id) })}><X size={12} aria-hidden /></button>}
+          </span>
+        ))}
+      </div>
+      {canEdit && <EmployeeSelect options={employees.filter((e) => !v.technicianIds.includes(e.id))} label={t('sup.set.addTechnician')} value={null}
+        onChange={(id) => { if (id) set({ technicianIds: [...v.technicianIds, id] }) }} />}
       {canEdit && <div className="form-actions"><button className="btn btn-primary">{t('hr.common.save')}</button></div>}
     </form>
   )

@@ -55,7 +55,7 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     }
 
     public async Task<IReadOnlyDictionary<long, decimal>?> AvailableAsync(long warehouseId, CancellationToken ct = default) =>
-        (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses.Contains(warehouseId) ? null : await SupplyCommon.BalancesAsync(db, warehouseId, ct);
+        (await SupplyCommon.BlindAsync(db, user, ct)).Warehouses.Contains(warehouseId) ? null : await SupplyCommon.IssuableAsync(db, warehouseId, ct);
 
     public async Task<PagedResult<AssetDto>> AssetsAsync(AssetQuery q, CancellationToken ct = default)
     {
@@ -110,12 +110,45 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
             .ToList();
         var orders = await db.WorkOrders.AsNoTracking().Where(w => w.AssetId == id).OrderByDescending(w => w.Id).ToListAsync(ct);
         history.AddRange(orders.Select(w => new AssetEventDto(w.CreatedAt, "WO", w.Number, null, w.Description)));
+        // Counted: by which count, and as what it was found (QA 91).
+        var counted = await (from e in db.CountEntries.AsNoTracking() join c in db.CountCycles.AsNoTracking() on e.CountCycleId equals c.Id
+                             where e.AssetId == id && c.Status != CountStatus.Counting && c.Status != CountStatus.Cancelled
+                             select new { c.Id, c.Number, c.Name, e.CreatedAt, e.Condition }).ToListAsync(ct);
+        history.AddRange(counted.GroupBy(c => c.Id).Select(g => g.OrderBy(c => c.CreatedAt).Last())
+            .Select(c => new AssetEventDto(c.CreatedAt, "CNT", c.Number, null, c.Condition is { } k ? $"{c.Name} — {SupplyCommon.ConditionName(k.ToString())}" : c.Name)));
         history = history.OrderBy(h => h.At).ToList();
         var cost = orders.Sum(w => w.LaborCost + w.PartsCost);
         var pct = SupplyCommon.Dec(await SupplyCommon.SettingsAsync(db, ct), SupplySettingKeys.ReplacementCostPercent);
         return Result<AssetCardDto>.Ok(new AssetCardDto(dto, history,
             orders.Select(w => new AssetWorkOrderDto(w.Id, w.Number, w.Description, w.Status.ToString(), w.LaborCost + w.PartsCost, w.CreatedAt)).ToList(),
             orders.Count, cost, ReplacementAdvisor.Suggest(cost, a.Value, pct)));
+    }
+
+    public async Task<Result<AssetDto>> UpdateAssetAsync(long id, SaveAssetRequest r, CancellationToken ct = default)
+    {
+        var a = await db.Assets.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (a is null) return Result<AssetDto>.Fail("الأصل غير موجود");
+        if (!CoreGuards.IsCurrent(a.RowVersion, r.RowVersion)) return Result<AssetDto>.Fail(CoreGuards.Stale);
+        if (a.Status == AssetStatus.Disposed) return Result<AssetDto>.Fail("الأصل مشطوب: يبقى سجله كما هو");
+        var serial = CoreGuards.CleanOrNull(r.SerialNumber);
+        if (serial?.Length > 100) return Result<AssetDto>.Fail("الرقم التسلسلي طويل");
+        if (r.Value is < 0 or > 100_000_000) return Result<AssetDto>.Fail("القيمة غير صالحة");
+        if (r.PurchaseDate > SupplyCommon.Today()) return Result<AssetDto>.Fail("تاريخ الشراء بعد اليوم");
+        if (r.WarrantyEndDate is { } end && r.PurchaseDate is { } bought && end < bought) return Result<AssetDto>.Fail("نهاية الضمان قبل تاريخ الشراء");
+        var reason = CoreGuards.Clean(r.Reason);
+        if (reason.Length is 0 or > 500) return Result<AssetDto>.Fail("سبب التعديل مطلوب ولا يتجاوز 500 حرف");
+        if (serial is not null && await db.Assets.AnyAsync(x => x.Id != id && x.ItemId == a.ItemId && x.SerialNumber == serial, ct))
+            return Result<AssetDto>.Fail($"الرقم التسلسلي {serial} مسجّل لأصل آخر من الصنف نفسه");
+        object Facts() => new { a.SerialNumber, a.Value, a.PurchaseDate, a.WarrantyEndDate };
+        var before = CoreGuards.Json(Facts());
+        a.SerialNumber = serial;
+        a.Value = r.Value is { } v ? decimal.Round(v, 2, MidpointRounding.AwayFromZero) : null;
+        a.PurchaseDate = r.PurchaseDate;
+        a.WarrantyEndDate = r.WarrantyEndDate;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<AssetDto>.Fail(CoreGuards.Stale); }
+        await audit.WriteAsync("Updated", "Asset", a.Id, a.AssetNumber, before, CoreGuards.Json(new { changed = Facts(), reason }), ct);
+        return Result<AssetDto>.Ok((await SupplyCommon.AssetDtosAsync(db, [a], ct))[0]);
     }
 
     public async Task<Result<CustodySheetDto>> CustodyAsync(CustodyQuery q, CancellationToken ct = default)

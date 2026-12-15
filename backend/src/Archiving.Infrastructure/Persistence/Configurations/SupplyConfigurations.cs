@@ -281,6 +281,7 @@ internal sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrde
         b.Property(x => x.Description).HasMaxLength(1000).IsRequired();
         b.Property(x => x.Assessment).HasMaxLength(1000);
         b.Property(x => x.Outcome).HasMaxLength(1000);
+        b.Property(x => x.ShortageNote).HasMaxLength(500);
         b.Property(x => x.LaborHours).HasPrecision(9, 2);
         b.Property(x => x.LaborCost).HasPrecision(18, 2);
         b.Property(x => x.PartsCost).HasPrecision(18, 2);
@@ -291,6 +292,18 @@ internal sealed class WorkOrderConfiguration : IEntityTypeConfiguration<WorkOrde
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.ReporterEmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Employee>().WithMany().HasForeignKey(x => x.AssigneeEmployeeId).OnDelete(DeleteBehavior.Restrict);
         b.MapPlatformTable(SupplySchema.Name, "work_orders");
+    }
+}
+
+internal sealed class WorkOrderPartConfiguration : IEntityTypeConfiguration<WorkOrderPart>
+{
+    public void Configure(EntityTypeBuilder<WorkOrderPart> b)
+    {
+        b.Property(x => x.Quantity).SupplyQty();
+        b.HasIndex(x => x.WorkOrderId);
+        b.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<Item>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Restrict);
+        b.MapPlatformTable(SupplySchema.Name, "work_order_parts");
     }
 }
 

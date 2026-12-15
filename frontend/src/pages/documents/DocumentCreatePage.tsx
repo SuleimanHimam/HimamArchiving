@@ -6,9 +6,9 @@ import { AxiosError } from 'axios'
 import { useTranslation } from 'react-i18next'
 import { CloudUpload, FolderOpen, Plus, ScanLine, X } from 'lucide-react'
 import { todayHebron } from '../../lib/hrtUtils'
+import { withUnitPaths } from '../../lib/unitPath'
 import { documents, formatBytes, type DocumentTypeDto, type OrgUnitDto } from '../../lib/documents'
 import { auth } from '../../lib/auth'
-import LocationPicker from '../../components/LocationPicker'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { scanAgent } from '../../lib/scanAgent'
 import { scannerSettings } from '../../lib/scannerSettings'
@@ -40,11 +40,9 @@ export default function DocumentCreatePage() {
     title: '', description: '', documentTypeId: '', owningOrgUnitId: '',
     confidentiality: 1 as Confidentiality, keywords: '', documentDate: todayHebron(),
   })
-  const [boxId, setBoxId] = useState<number | null>(null)
-  /* Filing a paper original on a shelf is the archive department's job. Everyone else registers the
-     document and hands it to the archive, which assigns the place as part of intake — so for them the
-     location picker is replaced by that handover. The API enforces the same rule. */
-  const canFilePhysically = auth.hasPermission('Archive.Archive')
+  const [dateReason, setDateReason] = useState('')
+  /* A document is registered here and handed to the archive, which puts it in a box when it receives it. No box is chosen
+     here, by the archive's own staff either (QA 90). The API enforces the same rule. */
   const [sendToArchive, setSendToArchive] = useState(true)
   /* Maintaining the type catalogue is a classification privilege, so the inline "new type" row is
      offered only to those who already have it — everyone else is pointed at an administrator rather
@@ -134,9 +132,19 @@ export default function DocumentCreatePage() {
       }
       missing.push(t('documents.create.type'))
     }
+    if (retentionOver && !dateReason.trim()) missing.push(t('documents.dateReason'))
     if (missing.length === 0) return null
     return t('documents.create.errors.missing', { fields: missing.join('، ') })
   }
+
+  // The date of an old paper may mean that its retention is over the day it is registered: said here, and why.
+  const months = types.find((x) => String(x.id) === form.documentTypeId)?.retentionMonths ?? 0
+  const retentionOver = (() => {
+    if (!form.documentDate || months <= 0) return false
+    const end = new Date(`${form.documentDate}T00:00:00Z`)
+    end.setUTCMonth(end.getUTCMonth() + months)
+    return end.toISOString().slice(0, 10) <= todayHebron()
+  })()
 
   function buildCreateBody() {
     return {
@@ -147,7 +155,7 @@ export default function DocumentCreatePage() {
       confidentiality: Number(form.confidentiality) as Confidentiality,
       keywords: form.keywords || null,
       documentDate: form.documentDate || null,
-      boxId: canFilePhysically ? boxId : null,
+      dateReason: retentionOver ? dateReason.trim() : null,
     }
   }
 
@@ -155,7 +163,7 @@ export default function DocumentCreatePage() {
    *  already saved, and a type that needs no physical archiving refuses this — which is not a
    *  failure of the registration, so it is reported as a note rather than an error. */
   async function handOverToArchive(id: number) {
-    if (canFilePhysically || !sendToArchive) return
+    if (!sendToArchive) return
     try {
       await documents.sendToArchive(id)
       toast.success('أُرسلت الوثيقة إلى قسم الأرشيف لتحديد مكان الحفظ')
@@ -313,7 +321,7 @@ export default function DocumentCreatePage() {
           <LabeledSelect label="الوحدة المالكة" required value={form.owningOrgUnitId} onChange={set('owningOrgUnitId')}
             hint={units.length === 0 ? 'لا توجد وحدات تنظيمية متاحة لك — راجع مدير النظام.' : undefined}>
             {units.length === 0 && <option value="">—</option>}
-            {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            {withUnitPaths(units).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
           </LabeledSelect>
           <div className="doc-type-field">
             <LabeledSelect label={t('documents.create.type')} required value={form.documentTypeId} onChange={set('documentTypeId')}
@@ -364,15 +372,16 @@ export default function DocumentCreatePage() {
           </LabeledSelect>
           <LabeledInput label={t('documents.columns.date')} type="date" dir="ltr"
             value={form.documentDate} onChange={set('documentDate')} />
+          {retentionOver && (
+            <LabeledInput label={t('documents.dateReason')} required containerClassName="field--wide" maxLength={500}
+              hint={t('documents.dateReasonHint')} value={dateReason} onChange={(e) => setDateReason(e.target.value)} />
+          )}
           <LabeledInput label={t('incoming.create.keywords')} containerClassName="field--wide"
             value={form.keywords} onChange={set('keywords')} />
           <LabeledTextarea label={t('documents.create.body')} containerClassName="field--wide" rows={2}
             value={form.description} onChange={set('description')} />
 
-          {canFilePhysically ? (
-            <LocationPicker value={boxId} onChange={setBoxId} />
-          ) : (
-            <div className="field--wide archive-handover">
+          <div className="field--wide archive-handover">
               <label className="archive-handover__opt">
                 <input type="checkbox" checked={sendToArchive}
                   onChange={(e) => setSendToArchive(e.target.checked)} />
@@ -382,7 +391,6 @@ export default function DocumentCreatePage() {
                 تحديد مكان الحفظ الفعلي (المبنى والغرفة والصندوق) من اختصاص قسم الأرشيف — يتولاه عند استلام الوثيقة.
               </p>
             </div>
-          )}
 
         </div>
 

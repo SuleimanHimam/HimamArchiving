@@ -27,6 +27,8 @@ export interface SupplySettingsDto {
   suspendedRequestDays: number | null; stagnantDays: number | null; countOverdueDays: number | null
   /** The approval paths to choose from, and any linked one even when it was switched off. */
   paths: { id: number; name: string; isActive: boolean }[]
+  /** Who a work order may be given to; empty = anybody who can sign in. */
+  technicianIds: number[]
 }
 export type SaveSupplySettings = SupplySettingsDto
 export interface CategoryDto { id: number; parentId: number | null; code: string; name: string; kind: ItemKind; isActive: boolean; itemCount: number; rowVersion: string }
@@ -171,6 +173,11 @@ export interface WorkOrderDto {
   documentIds: number[]; rowVersion: string; canCancel: boolean
   /** The caller may move it on. Closing it is its technician's, and its supplies the maintenance store's keeper's. */
   canWork: boolean; canClose: boolean; canIssueParts: boolean
+  /** What the technician asked for; `stores` (where there is some) only for whoever issues or manages. */
+  requestedParts: { itemId: number; itemName: string; unit: string; quantity: number; issued: number
+    stores: { warehouseName: string; quantity: number; isMaintenance: boolean }[] | null }[]
+  issuedParts: { itemName: string; unit: string; quantity: number; documentId: number; documentNumber: string | null; date: string }[]
+  shortageNote: string | null; shortageAt: string | null
 }
 
 // ---- opening ----
@@ -220,6 +227,8 @@ export const supply = {
     d(api.get<Paged<AssetDto>>(`${base}/stock/assets`, { params: p })),
   byBarcode: (code: string) => d(api.get<AssetDto>(`${base}/stock/assets/by-barcode/${encodeURIComponent(code)}`)),
   assetCard: (id: number) => d(api.get<AssetCardDto>(`${base}/stock/assets/${id}`)),
+  saveAsset: (id: number, b: { serialNumber: string | null; value: number | null; purchaseDate: string | null; warrantyEndDate: string | null; reason: string; rowVersion: string }) =>
+    d(api.put<AssetDto>(`${base}/stock/assets/${id}`, b)),
   custody: (p: { employeeId?: number; orgUnitId?: number; includeStaff?: boolean }) => d(api.get<CustodySheetDto>(`${base}/stock/custody`, { params: p })),
   custodyHolders: () => d(api.get<CustodyHolderDto[]>(`${base}/stock/custody/holders`)),
   /** What I am counting: its quantities are left out of the other screens. */
@@ -292,6 +301,11 @@ export const supply = {
   // maintenance
   workOrders: (p: { folder: string; search?: string; page: number; pageSize: number }) =>
     d(api.get<Paged<WorkOrderDto>>(`${base}/maintenance`, { params: p })),
+  workOrder: (id: number) => d(api.get<WorkOrderDto>(`${base}/maintenance/${id}`)),
+  technicians: () => d(api.get<{ id: number; employeeNumber: string; fullName: string }[]>(`${base}/maintenance/technicians`)),
+  requestParts: (id: number, b: { lines: { itemId: number; quantity: number }[]; rowVersion: string }) =>
+    d(api.put<WorkOrderDto>(`${base}/maintenance/${id}/needs`, b)),
+  reportShortage: (id: number, b: { note: string; rowVersion: string }) => d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/shortage`, b)),
   workOrderCounts: () => d(api.get<{ open: number; mine: number; closed: number }>(`${base}/maintenance/counts`)),
   reportFault: (b: { assetId: number | null; barcode: string | null; location: string | null; siteId: number | null; description: string }) =>
     d(api.post<WorkOrderDto>(`${base}/maintenance`, b)),
@@ -299,7 +313,7 @@ export const supply = {
     d(api.put<WorkOrderDto>(`${base}/maintenance/${id}`, b)),
   issueParts: (id: number, b: { warehouseId: number; lines: { itemId: number; quantity: number }[]; rowVersion: string }) =>
     d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/parts`, b)),
-  closeWorkOrder: (id: number, b: { repaired: boolean; laborHours: number | null; laborCost: number; outcome: string; rowVersion: string }) =>
+  closeWorkOrder: (id: number, b: { repaired: boolean | null; laborHours: number | null; laborCost: number; outcome: string; rowVersion: string }) =>
     d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/close`, b)),
   cancelWorkOrder: (id: number, b: { reason: string; rowVersion: string }) => d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/cancel`, b)),
   faultAsset: (code: string) => d(api.get<{ assetNumber: string; itemName: string; holderName: string | null }>(`${base}/maintenance/asset`, { params: { code } })),

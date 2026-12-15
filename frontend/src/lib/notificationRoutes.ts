@@ -47,7 +47,7 @@ const ROUTES: Record<string, Route> = {
   CountCycle: (id) => `/app/supply-counts/${id}`,
   // A piece that entered or left the reader's custody.
   Custody: () => '/app/me',
-  WorkOrder: () => '/app/supply-maintenance',
+  WorkOrder: (id) => `/app/supply-maintenance?open=${id}`,
   [`${APPROVAL_RESULT_PREFIX}hr.leave`]: leave,
   // One's own punch was not accepted, or a forgotten one was decided.
   AttendancePunch: () => '/app/me',

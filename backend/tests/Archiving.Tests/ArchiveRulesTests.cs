@@ -52,7 +52,8 @@ public sealed class ArchiveRulesTests
             new Position { Id = 2, Title = "مدير الأرشيف", OrgUnitId = Archive, CurrentOccupantUserId = ArchiveHead });
         (string Role, string[] Codes)[] roles =
         [
-            ("Employee", ["Documents.View", "Documents.Archive"]), ("Archive Officer", ["Archive.Archive", "Documents.Edit", "Documents.Archive"]),
+            ("Employee", ["Documents.View", "Documents.Archive", "Documents.Edit", "Documents.Delete", "Disposition.Create"]),
+            ("Archive Officer", ["Archive.Archive", "Documents.Edit", "Documents.Delete", "Documents.Archive", "Disposition.Create"]),
             ("Archive Manager", ["Archive.Archive", "Documents.Edit", "Documents.Archive"]), ("System Administrator", []),
         ];
         long permission = 1;
@@ -208,14 +209,14 @@ public sealed class ArchiveRulesTests
         db.SaveChanges();
         Assert.False((await docs.UpdateAsync(undated.Id, Edit(null, Today.AddDays(-1)))).Succeeded);
 
-        // A renewal puts it back in use, and it stays locked; the end a renewal gave is not taken back by an edit.
+        // A renewal leaves it in the archive, and locked; the end a renewal gave is not taken back by an edit.
         d.LockedAtUtc = DateTime.UtcNow;
         db.SaveChanges();
         var renewal = (await Disposition(db, Keeper).CreateAsync(new(d.Id, (int)DispositionAction.Renew, "سبب"))).Value!;
         var ends = d.ExpiryDate!.Value;
         Assert.False((await Disposition(db, ArchiveHead).FinalApproveAsync(renewal.Id, new("Approve", "موافق", ends.AddYears(-1)))).Succeeded);
         Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(renewal.Id, new("Approve", "موافق", ends.AddYears(3)))).Succeeded);
-        Assert.Equal((DocumentStatus.Active, true), (d.Status, d.IsLocked));
+        Assert.Equal((DocumentStatus.Archived, true), (d.Status, d.IsLocked));
         Assert.False((await docs.UpdateAsync(d.Id, Edit(d.DocumentDate, ends))).Succeeded);
         Assert.False((await docs.DeleteAsync(d.Id)).Succeeded);
     }
@@ -240,6 +241,150 @@ public sealed class ArchiveRulesTests
         var c = (await Disposition(db, ArchiveHead).GetCertificateAsync(request.Id)).Value!;
         Assert.Equal(("انتهت الحاجة", $"مستخدم {Keeper}", $"مستخدم {ArchiveHead}"), (c.Reason, c.RequestedByName, c.FinalApprovedByName));
         Assert.Equal(("Kept", "خزنة القسم", "BX-1"), (c.PaperOutcome, c.PaperNote, c.PaperBoxCode));
+    }
+
+    // ---- QA 90 ----
+
+    private static CreateDocumentRequest New(DateOnly? date, string? reason = null, long? box = null) =>
+        new("وثيقة", null, 1, null, Dept, null, ConfidentialityLevel.Internal, null, date, BoxId: box, DateReason: reason);
+
+    private static UpdateDocumentRequest Same(Document d, DateOnly? date = null, string? reason = null, long? box = null) =>
+        new("عنوان جديد", null, null, null, ConfidentialityLevel.Internal, null, date ?? d.DocumentDate, null, box ?? d.BoxId, reason);
+
+    [Fact]
+    public async Task A_date_that_ends_the_retention_at_once_is_explained_and_the_approver_sees_it()
+    {
+        var me = User(Clerk);
+        var db = NewDb(me);
+        Assert.Contains("مدة الحفظ قد انتهت", (await Docs(db, me).CreateAsync(New(Today.AddYears(-11)))).Error);
+        Assert.True((await Docs(db, me).CreateAsync(New(Today.AddYears(-9)))).Succeeded);   // an old paper still to be kept needs no word
+        var old = await Docs(db, me).CreateAsync(New(Today.AddYears(-11), "عقد قديم وُجد في خزنة القسم"));
+        Assert.True(old.Succeeded, old.Error);
+
+        var d = await db.Documents.FindAsync(old.Value!.Id);
+        Assert.Contains("سبب تغيير تاريخ", (await Docs(db, me).UpdateAsync(d!.Id, Same(d, Today.AddYears(-12)))).Error);
+        Assert.True((await Docs(db, me).UpdateAsync(d.Id, Same(d, Today.AddYears(-12), "خطأ في الإدخال"))).Succeeded);
+
+        var request = (await Disposition(db, Clerk).CreateAsync(new(d.Id, (int)DispositionAction.Destroy, "سبب"))).Value!;
+        Assert.Equal((true, "خطأ في الإدخال", $"مستخدم {Clerk}"), (request.NeverArchived, request.DateReason, request.RegisteredByName));
+        Assert.Equal(Today, DateOnly.FromDateTime(request.RegisteredAt!.Value));
+    }
+
+    [Fact]
+    public async Task The_archive_only_reads_a_document_that_was_not_sent_to_it()
+    {
+        var db = NewDb();
+        var d = Seed(db, DocumentStatus.Active, ends: Today.AddDays(-1));
+        foreach (var who in new[] { Keeper, ArchiveHead })
+        {
+            var seen = (await Docs(db, User(who)).GetAsync(d.Id)).Value!;
+            Assert.Equal((false, false, false, false, false, false, false),
+                (seen.CanEdit, seen.CanAttach, seen.CanDelete, seen.CanShare, seen.CanSendToArchive, seen.CanMoveBox, seen.CanRequestDisposal));
+            Assert.False((await Docs(db, User(who)).UpdateAsync(d.Id, Same(d))).Succeeded);
+            Assert.False((await Docs(db, User(who)).DeleteAsync(d.Id)).Succeeded);
+            Assert.False((await Docs(db, User(who)).SendToArchiveAsync(d.Id)).Succeeded);
+            Assert.False((await Docs(db, User(who)).AddAttachmentAsync(d.Id, "a.pdf", "application/pdf", new MemoryStream([1]))).Succeeded);
+        }
+        Assert.Contains("لقسمها", (await Disposition(db, Keeper).CreateAsync(new(d.Id, (int)DispositionAction.Destroy, "سبب"))).Error);
+        var item = Assert.Single((await Docs(db, User(Keeper)).ListAsync(new DocumentQuery(null, null, null, null, null, null))).Items);
+        Assert.Equal((false, false, false, false), (item.CanEdit, item.CanDelete, item.CanShare, item.CanRequestDisposal));
+
+        var mine = (await Docs(db, User(Clerk)).GetAsync(d.Id)).Value!;
+        Assert.Equal((true, true, true, true), (mine.CanEdit, mine.CanDelete, mine.CanShare, mine.CanRequestDisposal));
+    }
+
+    [Fact]
+    public async Task Only_filing_puts_a_document_in_a_box_and_what_is_returned_leaves_it()
+    {
+        var me = User(Keeper);
+        var db = NewDb(me);
+        Assert.Contains("وارد الأرشفة", (await Docs(db, me).CreateAsync(New(Today, box: 1))).Error);
+        var waiting = Seed(db, DocumentStatus.PendingArchive);
+        Assert.Contains("وارد الأرشفة", (await Docs(db, me).UpdateAsync(waiting.Id, Same(waiting, box: 1))).Error);
+
+        // One put in a box before the rule.
+        waiting.BoxId = 1;
+        waiting.LockedAtUtc = DateTime.UtcNow;      // a letter's copy: locked from the start
+        db.Boxes.Find(1L)!.CurrentCount = 1;
+        waiting.CreatedBy = Clerk;
+        db.SaveChanges();
+        Assert.True((await Docs(db, me).ReturnFromArchiveAsync(waiting.Id, new ReturnFromArchiveRequest("ينقصها توقيع"))).Succeeded);
+        Assert.Equal(((long?)null, 0), (waiting.BoxId, db.Boxes.Find(1L)!.CurrentCount));
+
+        // Its owner puts it right and sends it again; the files it came with stay.
+        var back = (await Docs(db, User(Clerk)).GetAsync(waiting.Id)).Value!;
+        Assert.Equal((true, true, false, false, true), (back.CanEdit, back.CanAttach, back.CanRemoveAttachments, back.CanDelete, back.CanSendToArchive));
+        Assert.True((await Docs(db, User(Clerk)).AddAttachmentAsync(waiting.Id, "موقّع.pdf", "application/pdf", new MemoryStream([1]))).Succeeded);
+        Assert.False((await Docs(db, User(Keeper)).GetAsync(waiting.Id)).Value!.CanEdit);
+
+        // Filed, it moves between boxes and is not taken out of them.
+        var filed = Seed(db);
+        Assert.True((await Docs(db, me).UpdateAsync(filed.Id, Same(filed, box: 1))).Succeeded);
+        Assert.Contains("تبقى في صندوق", (await Docs(db, me).UpdateAsync(filed.Id, new("x", null, null, null, ConfidentialityLevel.Internal, null, filed.DocumentDate))).Error);
+    }
+
+    [Fact]
+    public async Task A_document_waits_in_its_own_status_while_its_destruction_is_decided()
+    {
+        var db = NewDb();
+        var d = Seed(db, ends: Today.AddDays(-1));
+        async Task<long> Ask() => (await Disposition(db, Keeper).CreateAsync(new(d.Id, (int)DispositionAction.Destroy, "سبب"))).Value!.Id;
+        var first = await Ask();
+        Assert.Equal((DocumentStatus.PendingDisposal, false), (d.Status, (await Docs(db, User(Keeper)).GetAsync(d.Id)).Value!.CanEdit));
+        Assert.Contains("طلب إتلاف قائم", (await Docs(db, User(Keeper)).UpdateAsync(d.Id, Same(d))).Error);
+        Assert.Contains("قائم", (await Disposition(db, Keeper).CreateAsync(new(d.Id, (int)DispositionAction.Destroy, "سبب"))).Error);
+        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(first, new("Reject", "مطلوبة"))).Succeeded);
+        Assert.Equal((DocumentStatus.Archived, (DocumentStatus?)null), (d.Status, d.StatusBeforeDisposal));
+
+        var second = await Ask();
+        Assert.True((await Disposition(db, ArchiveHead).FinalApproveAsync(second, new("Approve", "موافق", PaperOutcome: "Destroyed"))).Succeeded);
+        var gone = (await Docs(db, User(Admin)).GetAsync(d.Id)).Value!;
+        Assert.Equal((false, false, false, false), (gone.CanEdit, gone.CanDelete, gone.CanShare, gone.CanRequestDisposal));
+    }
+
+    // It vanished from everybody's list but the owner of the folder it was filed in, and from «مشاركة معي» too.
+    [Fact]
+    public async Task A_document_in_a_private_folder_stays_in_the_list_of_those_who_cannot_see_the_folder()
+    {
+        var db = NewDb();
+        var d = Seed(db, DocumentStatus.Active);
+        db.Folders.Add(new Folder { Id = 5, UserId = Head, Name = "خاص" });
+        db.DocumentShares.Add(new DocumentShare { DocumentId = d.Id, SharedWithUserId = Keeper, SharedByUserId = Head });
+        d.FolderId = 5;
+        db.SaveChanges();
+        async Task<int> Root(long who, bool shared = false) =>
+            (await Docs(db, User(who)).ListAsync(new DocumentQuery(null, null, null, null, null, null, SharedWithMe: shared, UnfiledOnly: true))).TotalCount;
+        Assert.Equal((0, 1, 1, 1), (await Root(Head), await Root(Colleague), await Root(Keeper), await Root(Keeper, shared: true)));
+    }
+
+    [Fact]
+    public async Task A_message_is_announced_to_whoever_receives_it_and_only_its_sender_puts_files_on_it()
+    {
+        var me = User(Clerk);
+        var db = NewDb(me);
+        InternalMailService Mail(long who) => new(db, User(who), new Files(), new NoopAuditWriter(), Docs(db, User(who)), new AccessScope(db, User(who)), new NoopWorkflowService());
+        var sent = (await Mail(Clerk).ComposeAsync(new("موضوع", null, ConfidentialityLevel.Internal, Priority.Normal, null, null, null, false, null, null, null, "نص",
+            null, null, [new RecipientInput(CorrespondenceAddressing.To, RecipientKind.Employee, Head, null)]))).Value!;
+        var notice = await db.Notifications.SingleAsync();
+        Assert.Equal((Head, "InternalMail", sent.Id), (notice.RecipientUserId, notice.EntityType, notice.EntityId!.Value));
+
+        Assert.True(sent.CanAttach);
+        Assert.False((await Mail(Head).GetByIdAsync(sent.Id)).Value!.CanAttach);
+        Assert.Contains("مرسلها وحده", (await Mail(Head).AddAttachmentAsync(sent.Id, "a.csv", null, [1])).Error);
+        (await db.InternalMails.SingleAsync()).RegistrationDate = DateTime.UtcNow.AddHours(-1);
+        db.SaveChanges();
+        Assert.False((await Mail(Clerk).AddAttachmentAsync(sent.Id, "a.csv", null, [1])).Succeeded);
+    }
+
+    [Fact]
+    public async Task Text_files_are_searched_whatever_they_were_saved_in()
+    {
+        var extract = new TextExtractionService(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TextExtractionService>.Instance);
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        Assert.True(extract.CanExtract(".csv"));
+        foreach (var bytes in new[] { Encoding.UTF8.GetBytes("LT-012,لابتوب"), [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("LT-012,لابتوب")], Encoding.GetEncoding(1256).GetBytes("LT-012,لابتوب") })
+            Assert.Equal("LT-012,لابتوب", (await extract.ExtractAsync(bytes, "csv")).Text);
     }
 
     // ---- QA 87 ----

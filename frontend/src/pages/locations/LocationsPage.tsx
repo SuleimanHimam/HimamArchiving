@@ -179,6 +179,11 @@ export default function LocationsPage() {
 
   /* ── Editor ── */
   function openAdd(type: NodeType, parentType?: NodeType, parentId?: number) {
+    // From the toolbar: under the place standing selected, when it can hold one (QA 90).
+    if (parentId == null && selectedIds[0]) {
+      const on = parseNid(selectedIds[0]);
+      if (type !== "Building" && on.type === parentTypeOf(type)) { parentType = on.type; parentId = on.id; }
+    }
     // Expand the parent so the new child is visible once created.
     if (parentType && parentId != null) setExpandedIds((s) => s.includes(nid(parentType, parentId)) ? s : [...s, nid(parentType, parentId)]);
     const preset = parentId != null

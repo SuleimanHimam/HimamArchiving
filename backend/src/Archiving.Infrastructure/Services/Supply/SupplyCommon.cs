@@ -91,6 +91,39 @@ internal static class SupplyCommon
     public static long? Long(Dictionary<string, string> s, string key) =>
         long.TryParse(s.GetValueOrDefault(key), out var v) ? v : null;
 
+    public static IReadOnlyList<long> Technicians(Dictionary<string, string> s) =>
+        (s.GetValueOrDefault(SupplySettingKeys.Technicians) ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => long.TryParse(x, out var id) ? id : 0).Where(id => id > 0).ToList();
+
+    /// <summary>What a warehouse can give out: the balance, and of fixed assets only the pieces fit for use. One that waits for
+    /// the disposal committee is in the store and in its balance, and nobody can be given it (QA 89).</summary>
+    public static async Task<Dictionary<long, decimal>> IssuableAsync(AppDbContext db, long warehouseId, CancellationToken ct)
+    {
+        var balances = await BalancesAsync(db, warehouseId, ct);
+        var ids = balances.Keys.ToList();
+        var pieces = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id) && i.Kind == ItemKind.FixedAsset).Select(i => i.Id).ToListAsync(ct);
+        if (pieces.Count == 0) return balances;
+        var ready = await db.Assets.AsNoTracking().Where(a => a.WarehouseId == warehouseId && a.Status == AssetStatus.InStock && pieces.Contains(a.ItemId))
+            .GroupBy(a => a.ItemId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => (decimal)x.N, ct);
+        foreach (var id in pieces) balances[id] = ready.GetValueOrDefault(id);
+        return balances;
+    }
+
+    /// <summary>Why this piece cannot be given out from the warehouse, or null.</summary>
+    public static string? WhyNotIssuable(Asset a, long? warehouseId) =>
+        a.Status == AssetStatus.InStock && a.WarehouseId == warehouseId ? null
+        : a.WarehouseId != warehouseId ? "ليس في هذا المستودع"
+        : a.Status == AssetStatus.PendingDisposal ? "محال للإتلاف ولا يُصرف"
+        : a.Status == AssetStatus.Maintenance ? "في الصيانة ولا يُصرف حتى تنتهي" : "غير متاح للصرف";
+
+    /// <summary>Tells the keepers of the maintenance stores.</summary>
+    public static async Task NotifyMaintenanceKeepersAsync(AppDbContext db, string title, string body, long workOrderId, CancellationToken ct)
+    {
+        var keepers = await (from w in db.Warehouses join e in db.Employees on w.KeeperEmployeeId equals e.Id
+                             where w.Kind == WarehouseKind.Maintenance && w.IsActive && e.UserId != null select e.UserId!.Value).Distinct().ToListAsync(ct);
+        foreach (var u in keepers) HrCommon.Notify(db, u, title, body, "WorkOrder", workOrderId);
+    }
+
     /// <summary>Stock on hand per item in one warehouse = sum of movements.</summary>
     public static async Task<Dictionary<long, decimal>> BalancesAsync(AppDbContext db, long warehouseId, CancellationToken ct) =>
         await db.StockMovements.AsNoTracking().Where(m => m.WarehouseId == warehouseId)
@@ -301,8 +334,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                     if (isAsset)
                     {
                         if (asset is null) throw new DomainException($"اختر القطعة (الباركود) للصنف {item.Name}");
-                        if (asset.Status != AssetStatus.InStock || asset.WarehouseId != wh)
-                            throw new DomainException($"الأصل {asset.AssetNumber} ليس في هذا المستودع");
+                        if (SupplyCommon.WhyNotIssuable(asset, wh) is { } unfit) throw new DomainException($"الأصل {asset.AssetNumber} {unfit}");
                         asset.Status = AssetStatus.InCustody;
                         asset.WarehouseId = null;
                         var empUnit = doc.RecipientEmployeeId is { } re ? await UnitOfAsync(re, ct) : null;
@@ -420,6 +452,17 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                             asset.WarehouseId = null;
                             asset.Status = AssetStatus.Missing;
                         }
+                        else if (line.Quantity > 0)
+                        {
+                            // Written off as missing by an earlier count, and found by this one: it is back in the store (QA 89).
+                            if (asset.Status != AssetStatus.Missing) throw new DomainException($"الأصل {asset.AssetNumber} ليس مفقوداً");
+                            var back = line.WarehouseId ?? throw new DomainException("سطر تسوية بلا مستودع");
+                            asset.Condition = line.Condition ?? asset.Condition;
+                            asset.WarehouseId = back;
+                            asset.Status = asset.Condition == AssetCondition.Damaged ? AssetStatus.PendingDisposal : AssetStatus.InStock;
+                            Move(item.Id, back, 1, doc, today, asset.Id);
+                            touchedWarehouses.Add(back);
+                        }
                         else if (line.Condition is { } c) asset.Condition = c;
                     }
                     else
@@ -440,17 +483,20 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
         await AlertLowStockAsync(itemIds, touchedWarehouses, doc, ct);
     }
 
-    /// <summary>§7.1: a count with "freeze" blocks issue and transfer on its scope while counting.</summary>
+    /// <summary>§7.1: a count with "freeze" blocks every movement on its scope, receipts included, until what it found is
+    /// approved: the differences were worked out from the balances of the day, and a movement after it would make the
+    /// adjustment wrong (QA 89).</summary>
     public async Task EnsureNotFrozenAsync(SupplyDocument doc, CancellationToken ct)
     {
-        if (doc.Type is DocumentType.ADJ or DocumentType.OPN or DocumentType.RCV) return;
+        if (doc.Type is DocumentType.ADJ) return;
         var frozen = await db.CountCycles.AsNoTracking()
-            .Where(c => c.Status == CountStatus.Counting && c.FreezeMovements).ToListAsync(ct);
+            .Where(c => (c.Status == CountStatus.Counting || c.Status == CountStatus.Reconciled || c.Status == CountStatus.Settling) && c.FreezeMovements).ToListAsync(ct);
         if (frozen.Count == 0) return;
 
         var warehouses = new HashSet<long>();
         if (doc.WarehouseId is { } w1) warehouses.Add(w1);
         if (doc.TargetWarehouseId is { } w2) warehouses.Add(w2);
+        foreach (var l in doc.Lines) if (l.WarehouseId is { } lw) warehouses.Add(lw);
         var units = new HashSet<long>();
         if (doc.RecipientOrgUnitId is { } u) units.Add(u);
         if (doc.RecipientEmployeeId is { } re && await UnitOfAsync(re, ct) is { } ru) units.Add(ru);
@@ -472,7 +518,7 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                 CountScope.Site => c.SiteId is { } cs && siteOf.Contains(cs),
                 _ => false,
             };
-            if (hit) throw new DomainException($"الحركات مجمّدة على هذا النطاق أثناء الجرد ({c.Number ?? c.Name})");
+            if (hit) throw new DomainException($"الحركات مجمّدة على هذا النطاق حتى يُعتمد الجرد {c.Number ?? c.Name}");
         }
     }
 

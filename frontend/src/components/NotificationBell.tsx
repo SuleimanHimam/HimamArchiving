@@ -57,7 +57,11 @@ export default function NotificationBell() {
     if (!n.isRead) markRead.mutate(n.id)
     const route = notificationRoute(n, auth.hasPermission)
     setOpen(false)
-    if (route) navigate(route)
+    if (!route) return
+    // It says that something changed: the screen it opens must not show what was read minutes ago. The approvals inbox opened
+    // empty beside the very request it was told about (QA 89).
+    void qc.invalidateQueries()
+    navigate(route)
   }
 
   return (

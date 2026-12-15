@@ -33,6 +33,11 @@ export interface DispositionRequest {
   expiryDate: string | null
   boxCode: string | null
   documentDate: string | null
+  /** The day it was registered, by whom, whether it ever reached the archive, and the reason written for its date. */
+  registeredAt: string | null
+  registeredByName: string | null
+  neverArchived: boolean
+  dateReason: string | null
 }
 
 export interface DispositionCertificate {

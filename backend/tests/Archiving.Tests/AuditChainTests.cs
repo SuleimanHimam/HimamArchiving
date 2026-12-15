@@ -66,6 +66,35 @@ public class AuditChainTests
         Assert.Equal(2, result.FirstBrokenId);
     }
 
+    /// <summary>QA 92: two requests that read the same last entry both followed it. Nothing was changed and nothing is missing.</summary>
+    [Fact]
+    public void Entries_written_at_the_same_moment_do_not_break_the_chain()
+    {
+        var e1 = Sealed(1, "Created", null);
+        var e2 = Sealed(2, "Edited", e1.Hash);
+        var e3 = Sealed(3, "Edited", e1.Hash);
+        var e4 = Sealed(4, "Approved", e2.Hash);      // read before the third had been written
+        var e5 = Sealed(5, "Approved", e4.Hash);
+        var result = AuditChainVerifier.Verify([e1, e2, e3, e4, e5]);
+        Assert.Equal((true, 5), (result.Intact, result.Verified));
+        Assert.Equal([3, 4], result.Forks);
+
+        // One of them removed or changed is still found.
+        Assert.Equal(5, AuditChainVerifier.Verify([e1, e2, e3, e5]).FirstBrokenId);
+        e3.NewValues = "x";
+        Assert.Equal(3, AuditChainVerifier.Verify([e1, e2, e3, e4, e5]).FirstBrokenId);
+    }
+
+    /// <summary>An entry that points far back was not written together with what it skips.</summary>
+    [Fact]
+    public void An_entry_slipped_in_later_breaks_the_chain()
+    {
+        var e1 = Sealed(1, "Created", null);
+        var e2 = Sealed(2, "Edited", e1.Hash);
+        var late = Sealed(50, "Edited", e1.Hash);
+        Assert.Equal(50, AuditChainVerifier.Verify([e1, e2, late]).FirstBrokenId);
+    }
+
     [Fact]
     public void Broken_link_is_detected()
     {

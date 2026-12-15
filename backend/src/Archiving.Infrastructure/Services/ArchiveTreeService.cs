@@ -280,7 +280,7 @@ public sealed class ArchiveTreeService(AppDbContext db, IAccessScope scope, ICur
                     .FirstOrDefault(),
                 db.DiwanMails.Where(m => m.ArchivedDocumentId == d.Id)
                     .Select(m => m.Direction.ToString())
-                    .FirstOrDefault(),
+                    .FirstOrDefault() ?? (db.InternalMails.Any(m => m.ArchivedDocumentId == d.Id) ? "Internal" : null),
                 db.DiwanMails.Any(m => m.ArchivedDocumentId == d.Id) ? "External"
                     : db.InternalMails.Any(m => m.ArchivedDocumentId == d.Id) ? "Internal"
                     : "Direct"))

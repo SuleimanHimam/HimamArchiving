@@ -63,6 +63,8 @@ export interface InternalDetail {
   mailDate: string; registrationDate: string; dueDate: string | null; responseDeadline: string | null
   replyToId: number | null; parentId: number | null
   recipients: InternalRecipient[]; attachments: InternalAttachment[]
+  /** The caller sent it just now, and may still put a file on it. */
+  canAttach: boolean
 }
 
 export interface RecipientInput {

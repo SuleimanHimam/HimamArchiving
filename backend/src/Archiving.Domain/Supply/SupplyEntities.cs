@@ -31,6 +31,8 @@ public static class SupplySettingKeys
     public const string StagnantDays = "stagnant_days";
     /// <summary>Days since last count after which an asset is flagged (the sequence says one year).</summary>
     public const string CountOverdueDays = "count_overdue_days";
+    /// <summary>The employees a work order may be given to, by id, separated by commas. Empty = anybody who can sign in.</summary>
+    public const string Technicians = "maintenance_technicians";
 
     public static readonly IReadOnlySet<string> Editable = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -379,6 +381,17 @@ public class WorkOrder : CoreEntity
     public decimal PartsCost { get; set; }
     public DateTime? ClosedAt { get; set; }
     public string? Outcome { get; set; }
+    /// <summary>What the store cannot give it, in its keeper's words: the order waits until something is issued.</summary>
+    public string? ShortageNote { get; set; }
+    public DateTime? ShortageAt { get; set; }
+}
+
+/// <summary>What the technician asks for to finish the order. How much of it was issued is the sum of the movements on the order.</summary>
+public class WorkOrderPart : CoreEntity
+{
+    public long WorkOrderId { get; set; }
+    public long ItemId { get; set; }
+    public decimal Quantity { get; set; }
 }
 
 public enum OpeningImportStatus { Failed = 0, Valid = 1, DocumentCreated = 2 }

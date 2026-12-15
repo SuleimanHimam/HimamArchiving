@@ -111,9 +111,8 @@ public sealed class DocumentService(
         if (!doc.DocumentType.RequiresPhysicalArchiving)
             return Result<bool>.Fail("نوع هذه الوثيقة لا يتطلب أرشفة فيزيائية");
 
-        if (!await MaySendAsync(doc, ct)) return Result<bool>.Fail("لا يمكنك إرسال وثيقة لا تتبع قسمك");
-
         if (doc.Status == DocumentStatus.Archived) return Result<bool>.Fail("الوثيقة مؤرشفة بالفعل");
+        if (!(await RightsAsync(ct)).CanSend(await FactsAsync(id, ct))) return Result<bool>.Fail("لا يمكنك إرسال وثيقة لا تتبع قسمك");
         if (doc.ArchiveWorkflowInstanceId is { } wf &&
             await db.WorkflowInstances.AnyAsync(w => w.Id == wf && w.Status == WorkflowStatus.Running, ct))
             return Result<bool>.Fail("الوثيقة قيد الأرشفة حاليًا");
@@ -216,6 +215,7 @@ public sealed class DocumentService(
     {
         var reason = r.Reason?.Trim();
         if (string.IsNullOrWhiteSpace(reason)) return Result<bool>.Fail("سبب الإرجاع مطلوب");
+        if (reason.Length > 256) return Result<bool>.Fail("سبب الإرجاع أطول من 256 حرفاً");
 
         var doc = await LoadForIntakeAsync(id, ct);
         if (doc is null) return Result<bool>.Fail(DocumentMessages.NotFound);
@@ -228,7 +228,11 @@ public sealed class DocumentService(
         doc.TransitionTo(DocumentStatus.Active, currentUser.UserId?.ToString());
         doc.ArchiveReturnReason = reason;
         doc.SentToArchiveAtUtc = null;
+        // Back with its owner, so in no box.
+        var box = doc.BoxId;
+        doc.BoxId = null;
         await db.SaveChangesAsync(ct);
+        await AdjustBoxCountAsync(box, null, ct);
 
         await CloseIntakeWorkflowAsync(doc, WorkflowStatus.Cancelled, ct);
         await audit.WriteAsync("ArchiveReturned", EntityType, doc.Id, doc.Title, newValues: reason, ct: ct);
@@ -408,7 +412,11 @@ public sealed class DocumentService(
         if (query.DateFrom is { } df) q = q.Where(d => d.DocumentDate >= df);
         if (query.DateTo is { } dt) q = q.Where(d => d.DocumentDate <= dt);
         if (query.FolderId is { } folderId) q = q.Where(d => d.FolderId == folderId);
-        else if (query.UnfiledOnly) q = q.Where(d => d.FolderId == null);
+        // Filed in somebody else's private folder is still unfiled to everyone who cannot see that folder: it used to vanish
+        // from their list, shared with them or not (QA 90).
+        else if (query.UnfiledOnly && !query.SharedWithMe && !query.FavoritesOnly)
+            q = q.Where(d => d.FolderId == null || !db.Folders.Any(f => f.Id == d.FolderId
+                && (f.UserId == currentUser.UserId || db.FolderShares.Any(s => s.FolderId == f.Id && s.SharedWithUserId == currentUser.UserId))));
         if (query.BoxId is { } boxId) q = q.Where(d => d.BoxId == boxId);
 
         // A place at any level of the hierarchy. Resolved to the boxes underneath it first: the
@@ -482,6 +490,12 @@ public sealed class DocumentService(
                     .ToDictionary(g => g.Key, g => g.ToDictionary(x => x.FieldId, x => x.Value));
                 items = items.Select(it => byDoc.TryGetValue(it.Id, out var cv) ? it with { CustomValues = cv } : it).ToList();
             }
+
+            var (rights, facts) = (await RightsAsync(ct), await DocumentRights.FactsAsync(db, currentUser.UserId, ids, ct));
+            items = items.Select(it => facts[it.Id] is var d ? it with
+            {
+                CanEdit = rights.CanEdit(d), CanDelete = rights.CanDelete(d), CanShare = rights.CanShare(d), CanRequestDisposal = rights.CanRequestDisposal(d),
+            } : it).ToList();
         }
 
         return new PagedResult<DocumentListItem> { Items = items, Page = page, PageSize = size, TotalCount = total };
@@ -558,6 +572,7 @@ public sealed class DocumentService(
                 .Select(f => new { f.Name, f.Color, f.Icon }).FirstOrDefaultAsync(ct)
             : null;
         var physical = await GetPhysicalItemAsync(doc.Id, ct);
+        var boxCode = doc.BoxId is { } boxId ? await db.Boxes.Where(b => b.Id == boxId).Select(b => b.BoxCode).FirstOrDefaultAsync(ct) : null;
 
         var files = doc.Attachments.OrderBy(a => a.Id).Select(a => new DocumentAttachmentInfo(
             a.Id, a.FileName, a.FileExtension, a.SizeBytes, a.IsScanned, a.CreatedAt,
@@ -569,7 +584,7 @@ public sealed class DocumentService(
             doc.DocumentDate,
             doc.CreatedAt, NameOf(doc.CreatedBy),
             doc.UpdatedAt, NameOf(doc.UpdatedBy),
-            folder?.Name, folder?.Color, folder?.Icon, physical?.PhysicalLocation.Name,
+            folder?.Name, folder?.Color, folder?.Icon, boxCode ?? physical?.PhysicalLocation.Name,
             files.Count, files.Sum(f => f.SizeBytes), files));
     }
 
@@ -579,15 +594,16 @@ public sealed class DocumentService(
         if (type is null) return Result<DocumentDetail>.Fail("نوع الوثيقة غير موجود");
         if (!await db.OrgUnits.AnyAsync(u => u.Id == r.OwningOrgUnitId, ct))
             return Result<DocumentDetail>.Fail("الوحدة المالكة غير موجودة");
-        if (r.PhysicalLocationId is { } locId && !await db.PhysicalLocations.AnyAsync(l => l.Id == locId, ct))
-            return Result<DocumentDetail>.Fail("مكان الحفظ الفيزيائي غير موجود");
-        // Refused rather than quietly dropped: a registrar who believes they filed a paper original
-        // on a shelf, and did not, is worse off than one who is told they cannot.
-        if ((r.PhysicalLocationId is not null || r.BoxId is not null
-             || !string.IsNullOrWhiteSpace(r.BoxNumber) || !string.IsNullOrWhiteSpace(r.FileNumber))
-            && !await CanFilePhysicallyAsync(ct))
-            return Result<DocumentDetail>.Fail(NoFilingRightsError);
-        if (r.BoxId is { } intoBox && await DisabledPlaceAsync(intoBox, ct) is { } disabled) return Result<DocumentDetail>.Fail(disabled);
+        // Refused rather than quietly dropped: a registrar who believes they filed a paper original on a shelf, and did
+        // not, is worse off than one who is told they cannot. The archive puts it in a box when it receives it (QA 90).
+        if (r.PhysicalLocationId is not null || r.BoxId is not null || !string.IsNullOrWhiteSpace(r.BoxNumber) || !string.IsNullOrWhiteSpace(r.FileNumber))
+            return Result<DocumentDetail>.Fail(NotFiledYet);
+        var expiry = ComputeExpiry(r.DocumentDate, type.RetentionMonths);
+        var dateReason = string.IsNullOrWhiteSpace(r.DateReason) ? null : r.DateReason.Trim();
+        if (dateReason?.Length > 500) return Result<DocumentDetail>.Fail(LongDateReason);
+        // An old paper may be registered today, but not be due for destruction the same day without a word about it.
+        if (expiry is { } over && over <= Hr.HrCommon.TodayLocal() && dateReason is null)
+            return Result<DocumentDetail>.Fail($"بهذا التاريخ تكون مدة الحفظ قد انتهت في {over:yyyy-MM-dd}. اكتب سبب تسجيل وثيقة بهذا التاريخ");
 
         var doc = new Document
         {
@@ -604,30 +620,14 @@ public sealed class DocumentService(
             Keywords = r.Keywords,
             RetentionMonths = type.RetentionMonths,
             DocumentDate = r.DocumentDate,
-            ExpiryDate = ComputeExpiry(r.DocumentDate, type.RetentionMonths),
-            BoxId = r.BoxId,
+            ExpiryDate = expiry,
+            DateReason = dateReason,
             ArchiveMode = r.ArchiveMode,
         };
 
         db.Documents.Add(doc);
         await db.SaveChangesAsync(ct);
-        await AdjustBoxCountAsync(null, r.BoxId, ct);   // filing into a box bumps its CurrentCount
-        await audit.WriteAsync("Created", EntityType, doc.Id, doc.Title, ct: ct);
-
-        // Link the physical storage location at entry time, if provided.
-        if (r.PhysicalLocationId is { } location)
-        {
-            db.PhysicalArchiveItems.Add(new PhysicalArchiveItem
-            {
-                DocumentId = doc.Id,
-                PhysicalLocationId = location,
-                BoxNumber = r.BoxNumber,
-                FileNumber = r.FileNumber,
-                ArchivedByUserId = currentUser.UserId,
-            });
-            await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("Archived", "Document", doc.Id, doc.Title, newValues: $"location={location}", ct: ct);
-        }
+        await audit.WriteAsync("Created", EntityType, doc.Id, doc.Title, newValues: dateReason is null ? null : $"date={doc.DocumentDate:yyyy-MM-dd}; {dateReason}", ct: ct);
 
         await db.Entry(doc).Reference(d => d.DocumentType).LoadAsync(ct);
         return Result<DocumentDetail>.Ok(WithPhysical(ToDetail(doc), await GetPhysicalItemAsync(doc.Id, ct)));
@@ -641,8 +641,10 @@ public sealed class DocumentService(
         if (!await CanAccessAsync(doc, ct)) return Result<DocumentDetail>.Fail(DocumentMessages.NoAccess);
 
         if (doc.IsTombstone) return Result<DocumentDetail>.Fail("الوثيقة مُتلَفة: يبقى سجلها كما هو");
-        if (doc.IsLocked && !await CanFilePhysicallyAsync(ct))
-            return Result<DocumentDetail>.Fail("الوثيقة مؤرشفة: يعدّلها موظفو الأرشيف فقط");
+        var (rights, facts) = (await RightsAsync(ct), await FactsAsync(id, ct));
+        if (!rights.CanEdit(facts)) return Result<DocumentDetail>.Fail(WhyNot(doc, "يعدّلها"));
+        var dateReason = string.IsNullOrWhiteSpace(r.DateReason) ? null : r.DateReason.Trim();
+        if (dateReason?.Length > 500) return Result<DocumentDetail>.Fail(LongDateReason);
         if (doc.IsLocked && r.DocumentDate != doc.DocumentDate)
             return Result<DocumentDetail>.Fail("الوثيقة مؤرشفة: لا يتغيّر تاريخها، فمدة الحفظ تُحسب منه");
         if (doc.IsLocked && r.ExpiryDate is { } sooner)
@@ -652,6 +654,9 @@ public sealed class DocumentService(
             if (least is { } keep && sooner < keep)
                 return Result<DocumentDetail>.Fail($"الوثيقة مؤرشفة: لا تكون نهاية الحفظ قبل {keep:yyyy-MM-dd}");
         }
+
+        if (r.DocumentDate != doc.DocumentDate && doc.DocumentDate is not null && dateReason is null)
+            return Result<DocumentDetail>.Fail("اكتب سبب تغيير تاريخ الوثيقة، فمدة الحفظ تُحسب منه");
 
         // The end of retention follows the document date, and can be put later but never earlier: otherwise the ban on
         // destroying a document before it would last one edit. Left out (as when only the box changes) it stays.
@@ -663,6 +668,10 @@ public sealed class DocumentService(
             : r.DocumentDate == doc.DocumentDate && doc.ExpiryDate is not null ? doc.ExpiryDate
             : doc.ExpiryDate == ComputeExpiry(doc.DocumentDate, doc.RetentionMonths) ? byDate
             : doc.ExpiryDate > byDate ? doc.ExpiryDate : byDate;
+
+        if (r.DocumentDate != doc.DocumentDate && dateReason is null && expiry is { } over && over <= Hr.HrCommon.TodayLocal())
+            return Result<DocumentDetail>.Fail($"بهذا التاريخ تكون مدة الحفظ قد انتهت في {over:yyyy-MM-dd}. اكتب السبب");
+        if (r.DocumentDate != doc.DocumentDate && dateReason is not null) doc.DateReason = dateReason;
 
         var (dateBefore, endBefore) = (doc.DocumentDate, doc.ExpiryDate);
         doc.Title = r.Title;
@@ -678,7 +687,8 @@ public sealed class DocumentService(
         if (oldBox != r.BoxId)
         {
             // Same rule on edit as on registration — otherwise the restriction lasts one screen.
-            if (!await CanFilePhysicallyAsync(ct)) return Result<DocumentDetail>.Fail(NoFilingRightsError);
+            if (!rights.CanMoveBox(facts)) return Result<DocumentDetail>.Fail(doc.Status == DocumentStatus.Archived ? NoFilingRightsError : NotFiledYet);
+            if (r.BoxId is null) return Result<DocumentDetail>.Fail("الوثيقة المؤرشفة تبقى في صندوق. اختر الصندوق الذي تُنقل إليه");
             if (r.BoxId is { } intoBox && await DisabledPlaceAsync(intoBox, ct) is { } disabled) return Result<DocumentDetail>.Fail(disabled);
             doc.BoxId = r.BoxId;
             await AdjustBoxCountAsync(oldBox, r.BoxId, ct);   // move between boxes updates both counts
@@ -689,7 +699,7 @@ public sealed class DocumentService(
         var moved = (dateBefore, endBefore) != (doc.DocumentDate, doc.ExpiryDate);
         await audit.WriteAsync("Edited", EntityType, doc.Id, doc.Title,
             moved ? $"date={dateBefore:yyyy-MM-dd}, retentionEnd={endBefore:yyyy-MM-dd}" : null,
-            moved ? $"date={doc.DocumentDate:yyyy-MM-dd}, retentionEnd={doc.ExpiryDate:yyyy-MM-dd}" : null, ct);
+            moved ? $"date={doc.DocumentDate:yyyy-MM-dd}, retentionEnd={doc.ExpiryDate:yyyy-MM-dd}" + (dateReason is null ? "" : $"; {dateReason}") : null, ct);
         return Result<DocumentDetail>.Ok(ToDetail(doc));
     }
 
@@ -702,6 +712,7 @@ public sealed class DocumentService(
         // An archived record leaves by an approved destruction, never by the bin.
         if (doc.LockedAtUtc is not null || doc.Status is DocumentStatus.Archived or DocumentStatus.PendingDisposal || doc.IsTombstone)
             return Result<bool>.Fail("لا تُحذف وثيقة مؤرشفة. تُتلَف بطلب إتلاف معتمد بعد انتهاء مدة حفظها");
+        if (!(await RightsAsync(ct)).CanDelete(await FactsAsync(id, ct))) return Result<bool>.Fail(WhyNot(doc, "يحذفها"));
 
         if (doc.BoxId is not null) await AdjustBoxCountAsync(doc.BoxId, null, ct);   // free a slot in the box
 
@@ -801,8 +812,7 @@ public sealed class DocumentService(
         if (!await CanAccessAsync(doc, ct)) return Result<DocumentAttachmentDto>.Fail(DocumentMessages.NoAccess);
 
         if (doc.IsTombstone) return Result<DocumentAttachmentDto>.Fail("الوثيقة مُتلَفة ولا تقبل مرفقات");
-        if (doc.IsLocked && !await CanFilePhysicallyAsync(ct))
-            return Result<DocumentAttachmentDto>.Fail("الوثيقة مؤرشفة: يضيف إليها موظفو الأرشيف فقط");
+        if (!(await RightsAsync(ct)).CanEdit(await FactsAsync(documentId, ct)) && !IsFiling(doc)) return Result<DocumentAttachmentDto>.Fail(WhyNot(doc, "يضيف إليها"));
 
         // Any file type is accepted: the archive holds whatever a department actually
         // works with, and a global whitelist only pushed people into renaming files or
@@ -889,6 +899,7 @@ public sealed class DocumentService(
         if (att is null) return Result<bool>.Fail("المرفق غير موجود");
 
         if (doc.IsLocked || doc.IsTombstone) return Result<bool>.Fail("لا يُحذف مرفق من وثيقة مؤرشفة");
+        if (!(await RightsAsync(ct)).CanRemoveAttachments(await FactsAsync(documentId, ct))) return Result<bool>.Fail(WhyNot(doc, "يعدّلها"));
 
         await storage.DeleteAsync(att.StorageKey, ct);
         db.DocumentAttachments.Remove(att);
@@ -915,6 +926,21 @@ public sealed class DocumentService(
                 && db.Permissions.Any(p => p.Id == rp.PermissionId && p.Code == "Archive.Archive"))), ct);
     }
 
+    private const string LongDateReason = "سبب التاريخ أطول من 500 حرف";
+    private const string NotFiledYet = "يُحدَّد الصندوق عندما يحفظها قسم الأرشيف من وارد الأرشفة. أرسل الوثيقة إلى الأرشيف أولاً";
+
+    private Task<DocumentRights> RightsAsync(CancellationToken ct) => DocumentRights.LoadAsync(scope, currentUser, ct);
+    private Task<DocumentRights.Facts> FactsAsync(long id, CancellationToken ct) => DocumentRights.FactsAsync(db, currentUser.UserId, id, ct);
+
+    /// <summary>Whoever registers a document, or archives a letter, puts its files on it, with the right to edit documents or without.</summary>
+    private bool IsFiling(Document d) => d.CreatedBy is not null && d.CreatedBy == currentUser.UserId && !d.IsLocked && d.Status is DocumentStatus.Draft or DocumentStatus.Active;
+
+    private static string WhyNot(Document d, string verb) =>
+        d.Status == DocumentStatus.PendingDisposal ? "على الوثيقة طلب إتلاف قائم، فلا تتغيّر حتى يُبتّ فيه"
+        : d.IsWithArchive ? $"الوثيقة لدى الأرشيف: {verb} موظفو الأرشيف فقط"
+        : d.LockedAtUtc is not null ? "نسخة مراسلة مؤرشفة: لا تتغيّر. أرسلها إلى قسم الأرشيف"
+        : $"الوثيقة لقسمها حتى تُرسل إلى الأرشيف: {verb} من سجّلها أو من قسمه فقط";
+
     private const string NoFilingRightsError =
         "لا تملك صلاحية تحديد مكان الحفظ الفعلي — سجّل الوثيقة وأرسلها إلى قسم الأرشيف ليتولى حفظها";
 
@@ -924,25 +950,15 @@ public sealed class DocumentService(
     /// the list stayed reachable by id.</summary>
     private Task<bool> CanAccessAsync(Document d, CancellationToken ct) => ScopeFilters.CanReadDocumentAsync(db, scope, currentUser, d.Id, ct);
 
-    /// <summary>Who hands a document to the archive: its unit, whoever filed it, and the archive or the administrator on
-    /// anybody's behalf, so a document whose owner is away is not stuck (QA 81).</summary>
-    private async Task<bool> MaySendAsync(Document doc, CancellationToken ct) =>
-        doc.CreatedBy == currentUser.UserId
-        || doc.OwningOrgUnitId == await db.Users.Where(u => u.Id == currentUser.UserId).Select(u => u.OrgUnitId).FirstOrDefaultAsync(ct)
-        || await CanFilePhysicallyAsync(ct);
-
     /// <summary>What the caller may do with this document now. The buttons show by it and the commands check it again.</summary>
     private async Task<DocumentDetail> WithRightsAsync(DocumentDetail detail, Document doc, CancellationToken ct)
     {
-        var editor = await scope.HasPermissionAsync("Documents.Edit", ct);
-        var open = !doc.IsTombstone && (!doc.IsLocked || await CanFilePhysicallyAsync(ct));
+        var (rights, facts) = (await RightsAsync(ct), await FactsAsync(doc.Id, ct));
         return detail with
         {
-            CanSendToArchive = !doc.IsTombstone && doc.Status is DocumentStatus.Draft or DocumentStatus.Active && doc.DocumentType.RequiresPhysicalArchiving
-                && await scope.HasPermissionAsync("Documents.Archive", ct) && await MaySendAsync(doc, ct),
-            CanEdit = editor && open,
-            CanAttach = editor && open,
-            CanRemoveAttachments = editor && !doc.IsTombstone && !doc.IsLocked,
+            CanSendToArchive = rights.CanSend(facts), CanEdit = rights.CanEdit(facts), CanAttach = rights.CanEdit(facts),
+            CanRemoveAttachments = rights.CanRemoveAttachments(facts), CanDelete = rights.CanDelete(facts), CanShare = rights.CanShare(facts),
+            CanRequestDisposal = rights.CanRequestDisposal(facts), CanMoveBox = rights.CanMoveBox(facts), DateReason = doc.DateReason,
         };
     }
 

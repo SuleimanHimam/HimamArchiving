@@ -117,6 +117,12 @@ public sealed class InternalMailService(
         await db.SaveChangesAsync(ct);
 
         await ResolveReadRowsAsync(m, ct);
+        foreach (var to in m.Reads.Where(x => x.UserId != Uid).Select(x => x.UserId).Distinct())
+            db.Notifications.Add(new Notification
+            {
+                RecipientUserId = to, Title = "وصلتك مراسلة جديدة", Body = $"من {m.SenderName}: {m.Subject} ({m.MailNumber})",
+                Type = NotificationType.Info, Channels = NotificationChannel.InApp, EntityType = EntityType, EntityId = m.Id, CreatedBy = Uid,
+            });
         await db.SaveChangesAsync(ct);
 
         await audit.WriteAsync("Created", EntityType, m.Id, m.Subject, ct: ct);
@@ -440,6 +446,8 @@ public sealed class InternalMailService(
     {
         var m = await LoadForActionAsync(id, ct);
         if (m is null) return Result<InternalAttachmentDto>.Fail("المراسلة غير موجودة");
+        if (!MayAttach(m)) return Result<InternalAttachmentDto>.Fail(
+            $"المراسلة أُرسلت: يرفق بها مرسلها وحده، خلال {AttachWindow.TotalMinutes:0} دقيقة من إرسالها. أرفق ملفك برد أو تحويل");
         if (content.Length == 0) return Result<InternalAttachmentDto>.Fail("الملف فارغ");
         using var ms = new MemoryStream(content);
         var stored = await storage.SaveAsync($"internal-mail/{id}", fileName, ms, ct);
@@ -474,6 +482,12 @@ public sealed class InternalMailService(
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
+
+    /// <summary>A message is sent first and its files follow it, so it stays open to its sender for as long as an upload may
+    /// take. After that, and to everyone else, it is as it was sent (QA 90).</summary>
+    private static readonly TimeSpan AttachWindow = TimeSpan.FromMinutes(30);
+
+    private bool MayAttach(InternalMail m) => m.SenderUserId == Uid && !m.IsArchived && DateTime.UtcNow - m.RegistrationDate < AttachWindow;
 
     private static Result<InternalDetailDto> Fail(string m) => Result<InternalDetailDto>.Fail(m);
     private static Result<InternalDetailDto> Ok(InternalDetailDto d) => Result<InternalDetailDto>.Ok(d);
@@ -605,6 +619,7 @@ public sealed class InternalMailService(
             m.FileNumber, m.IsArchived, m.ArchivedDocumentId,
             m.MailDate, m.RegistrationDate, m.DueDate, m.ResponseDeadline, m.ReplyToId, m.ParentId,
             m.Recipients.Select(r => new InternalRecipientDto(r.Id, r.Addressing.ToString(), r.TargetKind.ToString(), r.TargetId, r.TargetName)).ToList(),
-            m.Attachments.Select(a => new InternalAttachmentDto(a.Id, a.StorageKey, a.FileName, a.ContentType, a.SizeBytes, a.Version, a.OcrStatus.ToString())).ToList());
+            m.Attachments.Select(a => new InternalAttachmentDto(a.Id, a.StorageKey, a.FileName, a.ContentType, a.SizeBytes, a.Version, a.OcrStatus.ToString())).ToList(),
+            MayAttach(m));
     }
 }

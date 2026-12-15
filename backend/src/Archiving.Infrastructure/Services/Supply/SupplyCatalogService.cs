@@ -3,6 +3,7 @@ using Archiving.Application.Common.Interfaces;
 using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Core;
 using Archiving.Application.Features.Supply;
+using Archiving.Domain.Core;
 using Archiving.Domain.Supply;
 using Archiving.Infrastructure.Persistence;
 using Archiving.Infrastructure.Services.Core;
@@ -31,7 +32,7 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
         return new SupplySettingsDto(linked,
             SupplyCommon.Dec(s, SupplySettingKeys.ReplacementCostPercent), SupplyCommon.Int(s, SupplySettingKeys.WarrantyAlertDays),
             SupplyCommon.Int(s, SupplySettingKeys.SuspendedRequestDays), SupplyCommon.Int(s, SupplySettingKeys.StagnantDays),
-            SupplyCommon.Int(s, SupplySettingKeys.CountOverdueDays), paths);
+            SupplyCommon.Int(s, SupplySettingKeys.CountOverdueDays), paths, SupplyCommon.Technicians(s));
     }
 
     public async Task<Result<SupplySettingsDto>> SaveSettingsAsync(SaveSupplySettingsRequest r, CancellationToken ct = default)
@@ -46,6 +47,11 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
             if (found != workflowIds.Count) return Result<SupplySettingsDto>.Fail("مسار اعتماد غير موجود");
         }
 
+        var technicians = r.TechnicianIds?.Distinct().ToList();
+        if (technicians?.Count > 60) return Result<SupplySettingsDto>.Fail("الفنيون 60 كحد أقصى");
+        if (technicians is { Count: > 0 } && await db.Employees.CountAsync(e => technicians.Contains(e.Id) && e.Status == EmployeeStatus.Active && e.UserId != null, ct) != technicians.Count)
+            return Result<SupplySettingsDto>.Fail("كل فني على رأس عمله وله حساب دخول: الأمر لا يغلقه غيره");
+
         var rows = await db.SupplySettings.ToDictionaryAsync(x => x.Key, ct);
         void Set(string key, string? value)
         {
@@ -59,6 +65,7 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
         Set(SupplySettingKeys.SuspendedRequestDays, r.SuspendedRequestDays?.ToString(CultureInfo.InvariantCulture));
         Set(SupplySettingKeys.StagnantDays, r.StagnantDays?.ToString(CultureInfo.InvariantCulture));
         Set(SupplySettingKeys.CountOverdueDays, r.CountOverdueDays?.ToString(CultureInfo.InvariantCulture));
+        if (technicians is not null) Set(SupplySettingKeys.Technicians, string.Join(',', technicians));
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Updated", "SupplySettings", 0, "إعدادات اللوازم", newValues: CoreGuards.Json(r), ct: ct);
         return Result<SupplySettingsDto>.Ok(await GetSettingsAsync(ct));

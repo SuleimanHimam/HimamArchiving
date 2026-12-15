@@ -357,7 +357,7 @@ public partial class SupplyTests
         var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
         await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 18, null, null, null));
-        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
+        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير تجريبي");
         await counts.SettleAsync(c.Id);
         var adj = await f.Db.SupplyDocuments.SingleAsync(x => x.CountCycleId == c.Id);
         Assert.Equal("Cancelled", (await docs.WithdrawAsync(adj.Id, "إعادة العد")).Value!.Status);
@@ -611,7 +611,7 @@ public partial class SupplyTests
         var c = (await counts.CreateAsync(new SaveCountCycleRequest("جرد", "Warehouse", W1, null, null, new DateOnly(2026, 11, 20), false, [f.Keeper.Id], CustodianEmployeeId: f.Staff.Id))).Value!;
         await counts.StartAsync(c.Id);
         await counts.EnterAsync(c.Id, new SaveCountEntry(f.Paper.Id, W1, 19, null, null, null));
-        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير");
+        foreach (var v in (await counts.ReconcileAsync(c.Id)).Value!) await counts.JustifyAsync(c.Id, v.Id, "تبرير تجريبي");
         var path = await f.Db.SupplySettings.SingleAsync(s => s.Key == SupplySettingKeys.Workflow("ADJ"));
         f.Db.SupplySettings.Remove(path);
         await f.Db.SaveChangesAsync();
@@ -685,8 +685,8 @@ public partial class SupplyTests
         Assert.True((await manager.VariancesAsync(c.Id)).Succeeded);          // they read the result they will decide on
         foreach (var v in found)
         {
-            Assert.False((await manager.JustifyAsync(c.Id, v.Id, "تبرير")).Succeeded);
-            Assert.True((await member.JustifyAsync(c.Id, v.Id, "تبرير")).Succeeded);
+            Assert.False((await manager.JustifyAsync(c.Id, v.Id, "تبرير تجريبي")).Succeeded);
+            Assert.True((await member.JustifyAsync(c.Id, v.Id, "تبرير تجريبي")).Succeeded);
         }
         Assert.False((await manager.SettleAsync(c.Id)).Succeeded);
         Assert.Equal("Settling", (await member.SettleAsync(c.Id)).Value!.Status);

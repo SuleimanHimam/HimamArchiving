@@ -257,7 +257,6 @@ export default function ArchivePage() {
                           )
                           case 'location': return <td key={col.key}>{it.locationName}</td>
                           case 'box': return <td key={col.key} className="mono">{it.boxNumber ?? '—'}</td>
-                          case 'file': return <td key={col.key} className="mono">{it.fileNumber ?? '—'}</td>
                           case 'title': return <td key={col.key}>{it.documentTitle ?? '—'}</td>
                           case 'archivedAt': return <td key={col.key} className="mono">{it.archivedAt?.slice(0, 10) ?? '—'}</td>
                           case 'notes': return <td key={col.key}>{it.notes ?? '—'}</td>
@@ -308,7 +307,6 @@ export default function ArchivePage() {
                     <DetailField label="العنوان">{it.documentTitle ?? '—'}</DetailField>
                     <DetailField label="الموقع">{it.locationName}</DetailField>
                     <DetailField label="الصندوق"><span className="mono">{it.boxNumber ?? '—'}</span></DetailField>
-                    <DetailField label="رقم الملف"><span className="mono">{it.fileNumber ?? '—'}</span></DetailField>
                     <DetailField label="تاريخ الأرشفة"><span className="mono">{it.archivedAt?.slice(0, 10) ?? '—'}</span></DetailField>
                     <DetailField label="ملاحظات" wide>{it.notes ?? '—'}</DetailField>
                   </DetailFields>

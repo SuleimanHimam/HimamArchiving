@@ -276,6 +276,11 @@
     }
   },
   "documents": {
+    "moveToFolder": "Move to folder",
+    "pendingDisposal": "A destruction of this document has been requested. Nothing about it changes until that is decided.",
+    "dateReason": "Reason for the document date",
+    "dateReasonHint": "By this date the retention is already over. Say why it is registered now: whoever approves its destruction reads it.",
+    "dateChangeReason": "Reason for changing the document date",
     "lockedDate": "Archived: its date is fixed, and its retention counts from it",
     "lockedRetention": "Archived: the end of retention moves later, never earlier",
     "title": "Documents",
@@ -629,9 +634,12 @@
     "external": "External Organization"
   },
   "audit": {
+    "coverage": {"Department": "This log shows you and the staff of the units you manage only. The system administrator reads all of it.", "Own": "This log shows what you did yourself only. The system administrator reads all of it."},
     "export": "Export CSV",
     "exporting": "Exporting…",
     "chain": {
+      "forks": "Simultaneous entries: {{count}}",
+      "forksHint": "Entries written at the same moment as another, before writing was put in order ({{ids}}). Nothing was removed or changed.",
       "valid": "Chain intact · {{count}} entries",
       "broken": "Chain broken at #{{id}}",
       "unknown": "Integrity unknown",
@@ -701,6 +709,13 @@
       "desc": "Hides every entry from this view. Nothing is deleted — the rows are retained, the hash chain stays intact and still verifies, and this action is itself recorded as the next entry."
     },
     "action": {
+      "FixityVerified": "Files checked",
+      "PartsRequested": "Parts requested",
+      "FolderCreated": "Folder created",
+      "FolderUpdated": "Folder updated",
+      "FolderDeleted": "Folder deleted",
+      "MovedToFolder": "Moved to folder",
+      "Unshared": "Unshared",
       "Create": "Create",
       "Edit": "Edit",
       "Delete": "Delete",
@@ -855,6 +870,7 @@
       "EditAccess": "Access changed"
     },
     "entity": {
+      "Disposition": "Disposition request",
       "Documents": "Documents",
       "IncomingMail": "Incoming",
       "OutgoingMail": "Outgoing",
@@ -970,6 +986,9 @@
     "matchCount": "{{count}} matching on this page"
   },
   "destruction": {
+    "registered": "Registered in the system",
+    "late": "Note: the document was registered on {{date}}, after its calculated end of retention {{end}}.",
+    "neverArchived": "Note: this document never reached the archive.",
     "docDate": "Document date",
     "paper": {
       "title": "Paper copy",
@@ -2500,6 +2519,7 @@
       "Cancelled": "Cancelled"
     },
     "event": {
+      "CNT": "Count",
       "RCV": "Received",
       "ISS": "Issued",
       "TRF": "Custody transfer",
@@ -2569,6 +2589,8 @@
       "warranty": "Warranty (months)"
     },
     "asset": {
+      "fix": "Correct the asset",
+      "fixReason": "Reason for the change",
       "title": "Asset register",
       "subtitle": "Every piece by barcode: where it is, with whom, and its history",
       "searchHint": "Scan the barcode or type the serial",
@@ -2653,6 +2675,7 @@
       "refused": "Return refused; the pieces stay in their holder's custody"
     },
     "req": {
+      "notIssuable": "Asset {{number}} is in the store but {{status}}, so it cannot be issued",
       "quotasSkipped": "Departments without a new request",
       "skipExists": "This month's request exists:",
       "skipNoHead": "The department has no head to raise it for. Set one under departments and seats",
@@ -2790,6 +2813,24 @@
       }
     },
     "wo": {
+      "showAll": "All orders",
+      "shortage": "Waiting: out of stock",
+      "reportShortage": "Report a shortage",
+      "shortageLabel": "What is missing, and what would bring it? (goes to the supply manager and the technician)",
+      "shortageRequired": "Say what is missing",
+      "shortageSent": "The order waits; the supply manager and the technician were told",
+      "askParts": "Ask the store for parts",
+      "editNeeds": "Change the parts asked for",
+      "sendNeeds": "Send to the storekeeper",
+      "needsSent": "Sent to the maintenance storekeeper",
+      "needs": "Parts asked for",
+      "given": "Issued",
+      "inStores": "In the stores",
+      "nowhere": "In no store",
+      "issuedParts": "Parts issued",
+      "issueDoc": "Issue document",
+      "result": "Result",
+      "notRepaired": "Not repaired",
       "on": "The fault is on",
       "onOther": "Another asset (barcode or number)",
       "onPlace": "A place, not an asset",
@@ -2885,6 +2926,11 @@
       "stagnantHint": "Items on hand with no movement, in or out, for {{days}} days or more."
     },
     "set": {
+      "technicians": "Maintenance technicians",
+      "techniciansHelp": "Who work orders are given to. Each has a login: only they close the order given to them.",
+      "anyTechnician": "Nobody chosen: the list shows every employee with a login.",
+      "addTechnician": "Add a technician",
+      "stagnantDefault": "Empty = 180 days",
       "title": "Supply settings",
       "warehouses": "Warehouses",
       "paths": "Approval paths & alerts",

@@ -348,7 +348,7 @@ public sealed class SupplyDocumentService(
         {
             var wrong = type switch
             {
-                DocumentType.ISS when a.Status != AssetStatus.InStock || a.WarehouseId != warehouseId => "ليس في هذا المستودع",
+                DocumentType.ISS => SupplyCommon.WhyNotIssuable(a, warehouseId),
                 DocumentType.MOV when a.WarehouseId != warehouseId || a.Status is AssetStatus.InCustody or AssetStatus.Disposed => "ليس في المستودع المرسل",
                 DocumentType.TRF or DocumentType.RET when a.Status != AssetStatus.InCustody => "ليس في عهدة",
                 DocumentType.DSP when a.Status == AssetStatus.Disposed => "مشطوب مسبقاً",
@@ -440,6 +440,8 @@ public sealed class SupplyDocumentService(
             if (note?.Length > 500) return $"السطر {i}: الملاحظة طويلة";
             if (isAsset && d.Type == DocumentType.RCV && l.UnitValue is null or 0 && note is null)
                 return $"السطر {i}: أدخل قيمة {item.Name}، أو سبب عدم وجود قيمة (مثل: هبة)";
+            if (isAsset && d.Type == DocumentType.RCV && condition == AssetCondition.Damaged && note is null && CoreGuards.CleanOrNull(r.Notes) is null)
+                return $"السطر {i}: اكتب سبب استلام قطعة تالفة من المورد (مثل: هبة، أو مطالبة قائمة)";
             // An existing piece is described on the document as it is now; a return defaults to "good", as it is carried out.
             var piece = isAsset && d.Type != DocumentType.RCV ? assets[l.AssetId!.Value] : null;
             lines.Add(new SupplyDocumentLine
