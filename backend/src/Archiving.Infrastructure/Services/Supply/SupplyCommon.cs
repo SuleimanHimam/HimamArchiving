@@ -162,6 +162,40 @@ internal static class SupplyCommon
     public static Task<bool> IsHeldAsync(AppDbContext db, long assetId, CancellationToken ct) =>
         db.Custodies.AnyAsync(c => c.AssetId == assetId && c.ToDate == null, ct);
 
+    /// <summary>For each of these employees, how many pieces of each item are in their own custody.</summary>
+    public static async Task<Dictionary<long, Dictionary<long, int>>> HeldByAsync(AppDbContext db, IReadOnlyCollection<long> employeeIds, CancellationToken ct) =>
+        employeeIds.Count == 0 ? []
+            : (await (from c in db.Custodies.AsNoTracking()
+                      join a in db.Assets.AsNoTracking() on c.AssetId equals a.Id
+                      where c.ToDate == null && c.EmployeeId != null && employeeIds.Contains(c.EmployeeId.Value)
+                      select new { Employee = c.EmployeeId!.Value, a.ItemId }).ToListAsync(ct))
+                .GroupBy(x => x.Employee).ToDictionary(g => g.Key, g => g.GroupBy(x => x.ItemId).ToDictionary(i => i.Key, i => i.Count()));
+
+    /// <summary>The warehouses and units being counted by a committee the caller sits on. The count sheet never says what is
+    /// expected (standards §8.3), so the other screens leave it out too until counting ends (QA 68).</summary>
+    public static async Task<(HashSet<long> Warehouses, HashSet<long> Units)> BlindAsync(AppDbContext db, ICurrentUser user, CancellationToken ct)
+    {
+        HashSet<long> warehouses = [], units = [];
+        if (await HrCommon.CurrentEmployeeAsync(db, user, ct) is not { } me) return (warehouses, units);
+        foreach (var c in await db.CountCycles.AsNoTracking().Where(c => c.Status == CountStatus.Counting && c.Committee.Any(m => m.EmployeeId == me.Id)).ToListAsync(ct))
+        {
+            var (w, u) = await CountScopeAsync(db, c, ct);
+            warehouses.UnionWith(w);
+            units.UnionWith(u);
+        }
+        return (warehouses, units);
+    }
+
+    /// <summary>Warehouses and units the cycle covers. A unit scope counts its custody; a site its warehouses and units.</summary>
+    public static async Task<(List<long> Warehouses, List<long> Units)> CountScopeAsync(AppDbContext db, CountCycle c, CancellationToken ct) => c.Scope switch
+    {
+        CountScope.Warehouse => ([c.WarehouseId!.Value], []),
+        CountScope.OrgUnit => ([], [c.OrgUnitId!.Value]),
+        CountScope.Site => (await db.Warehouses.AsNoTracking().Where(w => w.SiteId == c.SiteId).Select(w => w.Id).ToListAsync(ct),
+                            await db.OrgUnits.AsNoTracking().Where(u => u.SiteId == c.SiteId).Select(u => u.Id).ToListAsync(ct)),
+        _ => (await db.Warehouses.AsNoTracking().Select(w => w.Id).ToListAsync(ct), await db.OrgUnits.AsNoTracking().Select(u => u.Id).ToListAsync(ct)),
+    };
+
     /// <summary>Entity type of a notice about a piece entering or leaving the reader's custody.</summary>
     public const string CustodyNotice = "Custody";
 
@@ -240,7 +274,9 @@ internal sealed class SupplyDocumentEngine(AppDbContext db, INumberingService nu
                 case DocumentType.RCV:
                 case DocumentType.OPN:
                 {
-                    var wh = doc.Type == DocumentType.RCV ? doc.WarehouseId : line.WarehouseId ?? doc.WarehouseId;
+                    // An opening's piece already with somebody is in nobody's store.
+                    var wh = doc.Type == DocumentType.RCV ? doc.WarehouseId
+                        : line.WarehouseId ?? (line.HolderEmployeeId is null && line.HolderOrgUnitId is null ? doc.WarehouseId : null);
                     if (isAsset)
                     {
                         var created = await CreateAssetAsync(item, line, doc, wh, ct);

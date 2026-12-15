@@ -86,7 +86,7 @@ public partial class SupplyTests
         f.Db.SupplySettings.Add(new SupplySetting { Key = SupplySettingKeys.QuotaWorkflow, Value = "99" });
         await f.Db.SaveChangesAsync();
         await svc.RunQuotasAsync(2026, 12);
-        var ordinary = (await svc.CreateAsync(new SaveIssueRequest(f.Staff.Id, false, W1, "", [new(f.Paper.Id, 1)]))).Value!;
+        var ordinary = (await svc.CreateAsync(new SaveIssueRequest(f.Staff.Id, false, W1, "فوق الحصة", [new(f.Paper.Id, 1)]))).Value!;
         await svc.SubmitAsync(ordinary.Id);
         Assert.Equal([Workflow, 99, Workflow], approvals.Submitted.Select(s => s.WorkflowDefinitionId));
     }
@@ -184,6 +184,10 @@ public partial class SupplyTests
         Assert.Equal("التكليف لمسؤول الصيانة", (await technician.UpdateAsync(wo.Id, new UpdateWorkOrderRequest(f.Keeper.Id, "InProgress", null, wo.RowVersion))).Error);
         Assert.False((await reporter.UpdateAsync(wo.Id, new UpdateWorkOrderRequest(other.Id, "InProgress", null, wo.RowVersion))).Succeeded);
         wo = (await technician.UpdateAsync(wo.Id, new UpdateWorkOrderRequest(other.Id, "InProgress", "يحتاج قطعة", wo.RowVersion))).Value!;
+        // Decision 71: maintenance runs the order, and only the technician says it is done.
+        var seen = (await manager.GetAsync(wo.Id)).Value!;
+        Assert.Equal((true, false), (seen.CanWork, seen.CanClose));
+        Assert.Contains("الفني المكلّف", (await manager.CloseAsync(wo.Id, new CloseWorkOrderRequest(true, 1, 20, "أُصلح", wo.RowVersion))).Error);
         Assert.Equal("Closed", (await technician.CloseAsync(wo.Id, new CloseWorkOrderRequest(true, 1, 20, "أُصلح", wo.RowVersion))).Value!.Status);
     }
 }

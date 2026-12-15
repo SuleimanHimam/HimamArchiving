@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ScanLine } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { EyeOff, ScanLine } from 'lucide-react'
+import { auth } from '../../lib/auth'
 import { supply, type AssetDto, type AssetStatus, type CountStatus, type DocStatus, type ItemKind, type RequestStatus, type WorkOrderStatus, money } from '../../lib/supply'
 import { apiError } from '../../lib/hr'
 import { useToast } from '../../components/toast'
@@ -77,6 +79,14 @@ export function Kpi({ icon, value, label, alert }: { icon: ReactNode; value: Rea
       <div><strong>{value}</strong><span>{label}</span></div>
     </div>
   )
+}
+
+/** Says what is missing from a screen of quantities, and why: whoever counts does not read what the records expect (§8.3). */
+export function BlindNote() {
+  const { t } = useTranslation()
+  const { data } = useQuery({ queryKey: ['supply', 'blind'], queryFn: supply.blind, enabled: auth.hasPermission('SupplyStock.View'), retry: false })
+  if (!data?.names.length) return null
+  return <p className="muted" role="note"><EyeOff size={14} aria-hidden /> {t('sup.common.blind', { names: data.names.join('، ') })}</p>
 }
 
 /** What a piece is worth; one entered without a value is not worth nothing. */

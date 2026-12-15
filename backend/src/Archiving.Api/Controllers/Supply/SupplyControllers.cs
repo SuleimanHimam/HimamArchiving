@@ -118,6 +118,16 @@ public sealed class SupplyStockController(ISupplyStockService stock) : Controlle
     [HasPermission("SupplyStock.View")]
     public async Task<IActionResult> Custody([FromQuery] CustodyQuery q, CancellationToken ct) => this.From(await stock.CustodyAsync(q, ct));
 
+    /// <summary>Who answers for something now, and how much of it.</summary>
+    [HttpGet("custody/holders")]
+    [HasPermission("SupplyStock.View")]
+    public async Task<IActionResult> CustodyHolders(CancellationToken ct) => Ok(await stock.CustodyHoldersAsync(ct));
+
+    /// <summary>What is being counted by a committee the caller sits on: its quantities are left out of the other screens.</summary>
+    [HttpGet("blind")]
+    [HasPermission("SupplyStock.View")]
+    public async Task<IActionResult> Blind(CancellationToken ct) => Ok(await stock.BlindAsync(ct));
+
     [HttpGet("custody/mine")]
     [HasPermission("SelfService.View")]
     public async Task<IActionResult> MyCustody(CancellationToken ct) => Ok(await stock.MyCustodyAsync(ct));
@@ -264,7 +274,7 @@ public sealed class SupplyRequestsController(IIssueRequestService requests) : Co
     public async Task<IActionResult> Progress(long id, CancellationToken ct) => this.From(await requests.ProgressAsync(id, ct));
 
     [HttpPost("{id:long}/fulfil")]
-    [HasPermission("SupplyRequests.Edit")]
+    [HasPermission("SupplyIssue.Edit")]
     public async Task<IActionResult> Fulfil(long id, [FromBody] FulfilIssueRequest r, CancellationToken ct) => this.From(await requests.FulfilAsync(id, r, ct));
 
     [HttpPost("{id:long}/close")]
@@ -374,11 +384,11 @@ public sealed class SupplyMaintenanceController(IMaintenanceService maintenance)
     public async Task<IActionResult> Update(long id, [FromBody] UpdateWorkOrderRequest r, CancellationToken ct) => this.From(await maintenance.UpdateAsync(id, r, ct));
 
     [HttpPost("{id:long}/parts")]
-    [HasPermission("SupplyMaintenance.Edit")]
+    [HasPermission("SupplyIssue.Edit")]
     public async Task<IActionResult> Parts(long id, [FromBody] WorkOrderPartsRequest r, CancellationToken ct) => this.From(await maintenance.IssuePartsAsync(id, r, ct));
 
     [HttpPost("{id:long}/close")]
-    [HasPermission("SupplyMaintenance.Create")]   // the service checks: maintenance, or the technician it was given to
+    [HasPermission("SupplyMaintenance.Create")]   // the service checks: the technician it was given to
     public async Task<IActionResult> Close(long id, [FromBody] CloseWorkOrderRequest r, CancellationToken ct) => this.From(await maintenance.CloseAsync(id, r, ct));
 
     /// <summary>The service decides who may: the reporter at first, maintenance after.</summary>
@@ -406,11 +416,11 @@ public sealed class SupplyOpeningController(IOpeningBalanceService opening) : Co
     public IActionResult Template() => File(Encoding.UTF8.GetBytes(opening.Template()), "text/csv; charset=utf-8", "opening_balances.csv");
 
     [HttpPost("upload")]
-    [HasPermission("SupplyOpening.Edit")]
+    [HasPermission("SupplyOpening.Create")]
     [RequestSizeLimit(12_000_000)]
     public async Task<IActionResult> Upload([FromBody] UploadOpeningRequest r, CancellationToken ct) => this.From(await opening.UploadAsync(r, ct));
 
-    [HttpPost("lock")]
+    [HttpPost("lock/{warehouseId:long}")]
     [HasPermission("SupplyOpening.Edit")]
-    public async Task<IActionResult> Lock(CancellationToken ct) => this.From(await opening.LockAsync(ct));
+    public async Task<IActionResult> Lock(long warehouseId, CancellationToken ct) => this.From(await opening.LockAsync(warehouseId, ct));
 }

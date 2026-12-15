@@ -86,7 +86,7 @@ public sealed class SupplyCountService(
         var c = await db.CountCycles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<IReadOnlyList<CountSheetLineDto>>.Fail(NotFound);
         if (!await OnCommitteeAsync(id, ct)) return Result<IReadOnlyList<CountSheetLineDto>>.Fail("قائمة الجرد للجنة الدورة");
-        var (warehouses, _) = await ScopeAsync(c, ct);
+        var (warehouses, _) = await SupplyCommon.CountScopeAsync(db, c, ct);
         var whNames = await SupplyCommon.WarehouseNamesAsync(db, ct);
         var items = await db.Items.AsNoTracking().Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync(ct);
         var lines = new List<CountSheetLineDto>();
@@ -139,7 +139,7 @@ public sealed class SupplyCountService(
         {
             if (e.ItemId is not { } itemId || e.WarehouseId is not { } wh) return Result<CountEntryDto>.Fail("امسح باركود أصل أو اختر صنفاً ومستودعاً");
             if (e.Quantity is not { } q || q < 0 || q > 10_000_000) return Result<CountEntryDto>.Fail("الكمية غير صالحة");
-            var (warehouses, _) = await ScopeAsync(c, ct);
+            var (warehouses, _) = await SupplyCommon.CountScopeAsync(db, c, ct);
             if (!warehouses.Contains(wh)) return Result<CountEntryDto>.Fail("المستودع خارج نطاق الدورة");
             var item = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == itemId, ct);
             if (item is null || item.Kind == ItemKind.FixedAsset) return Result<CountEntryDto>.Fail("الأصول تُجرد بمسح الباركود");
@@ -170,7 +170,7 @@ public sealed class SupplyCountService(
         if (c.Status != CountStatus.Counting) return Result<IReadOnlyList<CountVarianceDto>>.Fail("المطابقة بعد انتهاء العدّ");
         if (!await OnCommitteeAsync(id, ct)) return Result<IReadOnlyList<CountVarianceDto>>.Fail("ينهي العدّ أعضاء لجنته");
 
-        var (warehouses, units) = await ScopeAsync(c, ct);
+        var (warehouses, units) = await SupplyCommon.CountScopeAsync(db, c, ct);
         var expectedQty = (await db.StockMovements.AsNoTracking()
                 .Where(m => warehouses.Contains(m.WarehouseId) && m.AssetId == null)
                 .GroupBy(m => new { m.ItemId, m.WarehouseId }).Select(g => new { g.Key.ItemId, g.Key.WarehouseId, Q = g.Sum(m => m.Quantity) })
@@ -370,16 +370,6 @@ public sealed class SupplyCountService(
         foreach (var e in members.Where(e => c.Committee.All(m => m.EmployeeId != e))) c.Committee.Add(new CountCommitteeMember { EmployeeId = e });
         return null;
     }
-
-    /// <summary>Warehouses and units the cycle covers. A unit scope counts its custody; a site its warehouses and units.</summary>
-    private async Task<(List<long> Warehouses, List<long> Units)> ScopeAsync(CountCycle c, CancellationToken ct) => c.Scope switch
-    {
-        CountScope.Warehouse => ([c.WarehouseId!.Value], []),
-        CountScope.OrgUnit => ([], [c.OrgUnitId!.Value]),
-        CountScope.Site => (await db.Warehouses.AsNoTracking().Where(w => w.SiteId == c.SiteId).Select(w => w.Id).ToListAsync(ct),
-                            await db.OrgUnits.AsNoTracking().Where(u => u.SiteId == c.SiteId).Select(u => u.Id).ToListAsync(ct)),
-        _ => (await db.Warehouses.AsNoTracking().Select(w => w.Id).ToListAsync(ct), await db.OrgUnits.AsNoTracking().Select(u => u.Id).ToListAsync(ct)),
-    };
 
     private async Task<List<Asset>> ExpectedAssetsAsync(List<long> warehouses, List<long> units, CancellationToken ct)
     {

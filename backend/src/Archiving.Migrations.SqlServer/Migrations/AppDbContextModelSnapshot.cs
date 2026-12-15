@@ -9308,7 +9308,13 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("updated_by");
 
+                    b.Property<long?>("WarehouseId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("warehouse_id");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("WarehouseId");
 
                     b.ToTable("opening_balance_imports", "supply");
                 });
@@ -9446,6 +9452,16 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<long?>("DeletedBy")
                         .HasColumnType("bigint")
                         .HasColumnName("deleted_by");
+
+                    b.Property<string>("DisposalCommittee")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("disposal_committee");
+
+                    b.Property<string>("DisposalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)")
+                        .HasColumnName("disposal_reason");
 
                     b.Property<DateTime>("DocDate")
                         .HasColumnType("datetime2")
@@ -9804,6 +9820,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)")
                         .HasColumnName("name");
+
+                    b.Property<DateTime?>("OpeningLockedOn")
+                        .HasColumnType("datetime2")
+                        .HasColumnName("opening_locked_on");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -11381,6 +11401,14 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasForeignKey("WarehouseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Archiving.Domain.Supply.OpeningImport", b =>
+                {
+                    b.HasOne("Archiving.Domain.Supply.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Archiving.Domain.Supply.StockMovement", b =>

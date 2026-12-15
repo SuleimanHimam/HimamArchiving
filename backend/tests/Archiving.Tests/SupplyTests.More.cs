@@ -277,6 +277,7 @@ public partial class SupplyTests
 
         // In custody, not repairable: stays with the holder, damaged, until a disposal document.
         var held = (await svc.ReportAsync(new ReportFaultRequest(laptops[0].Barcode, null, null, "شاشة مكسورة"))).Value!;
+        held = (await svc.UpdateAsync(held.Id, new UpdateWorkOrderRequest(f.Keeper.Id, "InProgress", null, held.RowVersion))).Value!;
         await svc.CloseAsync(held.Id, new CloseWorkOrderRequest(false, 2, 100, "لا قطع بديلة", held.RowVersion));
         var a0 = await f.Db.Assets.AsNoTracking().FirstAsync(a => a.Id == laptops[0].Id);
         Assert.Equal((AssetStatus.InCustody, AssetCondition.Damaged), (a0.Status, a0.Condition));
@@ -284,6 +285,7 @@ public partial class SupplyTests
 
         // In the store: 2,000 labour on a 3,000 piece passes 50 % → replacement suggested; unrepaired → for disposal.
         var stored = (await svc.ReportAsync(new ReportFaultRequest(laptops[1].Barcode, null, null, "لا يقلع"))).Value!;
+        stored = (await svc.UpdateAsync(stored.Id, new UpdateWorkOrderRequest(f.Keeper.Id, "InProgress", null, stored.RowVersion))).Value!;
         var closed = (await svc.CloseAsync(stored.Id, new CloseWorkOrderRequest(false, 10, 2000, "اللوحة الأم تالفة", stored.RowVersion))).Value!;
         Assert.True(closed.SuggestReplacement);
         Assert.Equal(AssetStatus.PendingDisposal, (await f.Db.Assets.AsNoTracking().FirstAsync(a => a.Id == laptops[1].Id)).Status);

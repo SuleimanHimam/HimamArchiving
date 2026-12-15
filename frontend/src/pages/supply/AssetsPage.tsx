@@ -9,7 +9,7 @@ import { day } from '../../lib/hrHooks'
 import { supply, money, ASSET_STATUSES } from '../../lib/supply'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { PageHead } from '../hr/hrShared'
-import { AssetValue, AssetStatusPill, KindPill, Pager, WorkOrderStatusPill } from './supplyShared'
+import { BlindNote, AssetValue, AssetStatusPill, KindPill, Pager, WorkOrderStatusPill } from './supplyShared'
 
 /** سجل الأصول (screen 13): every piece by its barcode — where it is, with whom, last counted. */
 export default function AssetsPage() {
@@ -29,6 +29,7 @@ export default function AssetsPage() {
     <div>
       <PageHead title={t('sup.asset.title')} />
       <p className="muted" style={{ marginTop: '-.5rem' }}>{t('sup.asset.subtitle')}</p>
+      <BlindNote />
       <section className="doc-card">
         <div className="sup-toolbar">
           <LabeledInput label={t('sup.asset.searchHint')} dir="auto" value={search} containerClassName="grow"

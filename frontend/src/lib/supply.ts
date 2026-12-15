@@ -24,11 +24,11 @@ export type WorkOrderStatus = 'New' | 'InProgress' | 'AwaitingParts' | 'Closed' 
 // ---- catalogue ----
 export interface SupplySettingsDto {
   workflows: Record<string, number | null>; replacementCostPercent: number | null; warrantyAlertDays: number | null
-  suspendedRequestDays: number | null; stagnantDays: number | null; countOverdueDays: number | null; openingLockedOn: string | null
+  suspendedRequestDays: number | null; stagnantDays: number | null; countOverdueDays: number | null
   /** The approval paths to choose from, and any linked one even when it was switched off. */
   paths: { id: number; name: string; isActive: boolean }[]
 }
-export type SaveSupplySettings = Omit<SupplySettingsDto, 'openingLockedOn'>
+export type SaveSupplySettings = SupplySettingsDto
 export interface CategoryDto { id: number; parentId: number | null; code: string; name: string; kind: ItemKind; isActive: boolean; itemCount: number; rowVersion: string }
 export interface SaveCategory { parentId: number | null; code: string; name: string; kind: ItemKind; isActive: boolean; rowVersion?: string | null }
 export interface ItemDto {
@@ -63,6 +63,11 @@ export interface AssetCardDto {
   faultCount: number; maintenanceCost: number; suggestReplacement: boolean
 }
 export interface CustodySheetDto { assets: AssetDto[]; assetCount: number; totalValue: number; consumptionThisMonth: number }
+/** Somebody who answers for pieces now: an employee, or a unit itself when employeeId is null. */
+export interface CustodyHolderDto {
+  employeeId: number | null; employeeNumber: string | null; employeeName: string | null; orgUnitId: number; orgUnitName: string
+  assetCount: number; totalValue: number
+}
 export interface DashboardDto {
   criticalStock: number; pendingRequests: number; openWorkOrders: number; assetsInCustody: number
   lowStock: { itemId: number; itemName: string; unit: string; balance: number; reorderLevel: number | null; minLevel: number | null }[]
@@ -88,6 +93,7 @@ export interface DocumentDto {
   createdByName: string | null; createdAt: string; lines: DocLineDto[]; rowVersion: string
   /** Whose account submitted it for approval. */
   requesterUserId: number | null
+  disposalReason: string | null; disposalCommittee: string | null
 }
 export interface SaveDocLine {
   itemId: number; quantity: number; assetId: number | null; serialNumber: string | null; barcode: string | null; condition: string | null
@@ -97,6 +103,7 @@ export interface SaveDocument {
   type: DocType; docDate: string; title: string; notes: string | null; warehouseId: number | null; targetWarehouseId: number | null
   recipientEmployeeId: number | null; recipientOrgUnitId: number | null; supplier: string | null; invoiceNumber: string | null
   receivedByName: string | null; lines: SaveDocLine[]; rowVersion?: string | null
+  disposalReason?: string | null; disposalCommittee?: string | null
 }
 
 export type ReportName = 'balances' | 'item-card' | 'consumption' | 'maintenance' | 'stagnant' | 'custody'
@@ -109,7 +116,11 @@ export interface IssueRequestDto {
   id: number; number: string | null; requesterEmployeeId: number; requesterName: string | null; orgUnitId: number; orgUnitName: string | null
   forDepartment: boolean; warehouseId: number; warehouseName: string | null; justification: string; status: RequestStatus
   approvalRequestId: number | null; decidedAt: string | null; suspendedAt: string | null; decisionNote: string | null; createdAt: string
-  lines: { id: number; itemId: number; itemName: string; itemKind: ItemKind; unit: string; quantity: number; issuedQuantity: number; available: number }[]
+  lines: { id: number; itemId: number; itemName: string; itemKind: ItemKind; unit: string; quantity: number; issuedQuantity: number
+    /** Null while I am counting that warehouse. */
+    available: number | null
+    /** Pieces of the same item the employee holds already. */
+    alreadyHeld: number }[]
   documentIds: number[]; rowVersion: string
   /** Whose account submitted it for approval. */
   requesterUserId: number | null
@@ -119,6 +130,12 @@ export interface IssueRequestDto {
 export interface SaveIssueRequest {
   employeeId: number | null; forDepartment: boolean; warehouseId: number; justification: string
   lines: { itemId: number; quantity: number }[]; rowVersion?: string | null
+}
+
+export interface QuotaRun {
+  created: number
+  /** Exists: this month's request is there already. NoHead: the department has nobody to raise it for. */
+  skipped: { orgUnitName: string; reason: 'Exists' | 'NoHead'; requestNumber: string | null; requestStatus: RequestStatus | null }[]
 }
 
 // ---- counts ----
@@ -152,8 +169,8 @@ export interface WorkOrderDto {
   assigneeName: string | null; status: WorkOrderStatus; assessment: string | null; laborHours: number | null; laborCost: number
   partsCost: number; createdAt: string; closedAt: string | null; outcome: string | null; suggestReplacement: boolean
   documentIds: number[]; rowVersion: string; canCancel: boolean
-  /** The caller may move it on and close it. */
-  canWork: boolean
+  /** The caller may move it on. Closing it is its technician's, and its supplies the maintenance store's keeper's. */
+  canWork: boolean; canClose: boolean; canIssueParts: boolean
 }
 
 // ---- opening ----
@@ -161,7 +178,7 @@ export interface OpeningImportDto {
   id: number; fileName: string; stage: string; rowCount: number; status: 'Failed' | 'Valid' | 'DocumentCreated'
   errors: { line: number; message: string }[]; documentId: number | null; documentNumber: string | null; documentStatus: DocStatus | null; createdAt: string
 }
-export interface OpeningStatusDto { locked: boolean; lockedOn: string | null; imports: OpeningImportDto[] }
+export interface OpeningStatusDto { warehouses: { id: number; name: string; lockedOn: string | null }[]; imports: OpeningImportDto[] }
 
 // ---- reports ----
 export interface BalanceRow { itemId: number; itemCode: string; itemName: string; unit: string; kind: ItemKind; warehouseId: number; warehouseName: string; balance: number }
@@ -197,12 +214,16 @@ export const supply = {
   employees: () => d(api.get<SupplyEmployeeDto[]>(`${base}/stock/employees`)),
   dashboard: () => d(api.get<DashboardDto>(`${base}/stock/dashboard`)),
   catalogue: () => d(api.get<ItemStockDto[]>(`${base}/stock/catalogue`)),
-  available: (warehouseId: number) => d(api.get<Record<string, number>>(`${base}/stock/available/${warehouseId}`)),
+  /** Null while I am counting that warehouse: what it holds is not shown to me. */
+  available: (warehouseId: number) => api.get<Record<string, number> | null>(`${base}/stock/available/${warehouseId}`).then((r) => r.data || null),
   assets: (p: { search?: string; status?: string; itemId?: number; warehouseId?: number; page: number; pageSize: number }) =>
     d(api.get<Paged<AssetDto>>(`${base}/stock/assets`, { params: p })),
   byBarcode: (code: string) => d(api.get<AssetDto>(`${base}/stock/assets/by-barcode/${encodeURIComponent(code)}`)),
   assetCard: (id: number) => d(api.get<AssetCardDto>(`${base}/stock/assets/${id}`)),
   custody: (p: { employeeId?: number; orgUnitId?: number; includeStaff?: boolean }) => d(api.get<CustodySheetDto>(`${base}/stock/custody`, { params: p })),
+  custodyHolders: () => d(api.get<CustodyHolderDto[]>(`${base}/stock/custody/holders`)),
+  /** What I am counting: its quantities are left out of the other screens. */
+  blind: () => d(api.get<{ names: string[] }>(`${base}/stock/blind`)),
   myCustody: () => d(api.get<AssetDto[]>(`${base}/stock/custody/mine`)),
   employeeCustody: (id: number) => d(api.get<AssetDto[]>(`${base}/stock/custody/employee/${id}`)),
   balances: (warehouseId?: number) => d(api.get<BalanceRow[]>(`${base}/stock/reports/balances`, { params: { warehouseId } })),
@@ -248,7 +269,7 @@ export const supply = {
   fulfil: (id: number, b: { lines: { lineId: number; quantity: number; assetIds: number[] | null }[]; receivedByName: string | null; rowVersion: string }) =>
     d(api.post<IssueRequestDto>(`${base}/requests/${id}/fulfil`, b)),
   suspend: (id: number, reason: string) => d(api.post<IssueRequestDto>(`${base}/requests/${id}/suspend`, { reason })),
-  runQuotas: (year: number, month: number) => d(api.post<{ created: number; skipped: number }>(`${base}/requests/quotas/run`, null, { params: { year, month } })),
+  runQuotas: (year: number, month: number) => d(api.post<QuotaRun>(`${base}/requests/quotas/run`, null, { params: { year, month } })),
 
   // counts
   counts: () => d(api.get<CountCycleDto[]>(`${base}/counts`)),
@@ -272,7 +293,7 @@ export const supply = {
   workOrders: (p: { folder: string; search?: string; page: number; pageSize: number }) =>
     d(api.get<Paged<WorkOrderDto>>(`${base}/maintenance`, { params: p })),
   workOrderCounts: () => d(api.get<{ open: number; mine: number; closed: number }>(`${base}/maintenance/counts`)),
-  reportFault: (b: { barcode: string | null; location: string | null; siteId: number | null; description: string }) =>
+  reportFault: (b: { assetId: number | null; barcode: string | null; location: string | null; siteId: number | null; description: string }) =>
     d(api.post<WorkOrderDto>(`${base}/maintenance`, b)),
   updateWorkOrder: (id: number, b: { assigneeEmployeeId: number | null; status: string; assessment: string | null; rowVersion: string }) =>
     d(api.put<WorkOrderDto>(`${base}/maintenance/${id}`, b)),
@@ -286,8 +307,8 @@ export const supply = {
   // opening
   opening: () => d(api.get<OpeningStatusDto>(`${base}/opening`)),
   openingTemplate: () => api.get<Blob>(`${base}/opening/template`, { responseType: 'blob' }).then((r) => r.data),
-  uploadOpening: (b: { fileName: string; stage: string; content: string }) => d(api.post<OpeningImportDto>(`${base}/opening/upload`, b)),
-  lockOpening: () => d(api.post<OpeningStatusDto>(`${base}/opening/lock`)),
+  uploadOpening: (b: { fileName: string; warehouseId: number; stage: string | null; content: string }) => d(api.post<OpeningImportDto>(`${base}/opening/upload`, b)),
+  lockOpening: (warehouseId: number) => d(api.post<OpeningStatusDto>(`${base}/opening/lock/${warehouseId}`)),
 }
 
 /** Lines of a document that move pieces need one line per piece; quantity items one line per item. */

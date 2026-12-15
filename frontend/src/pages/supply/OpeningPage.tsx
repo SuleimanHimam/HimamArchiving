@@ -6,7 +6,6 @@ import { Download, Lock, Upload } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day, useUnitOptions } from '../../lib/hrHooks'
-import { useWarehouses } from '../../lib/supplyHooks'
 import { supply, type OpeningImportDto } from '../../lib/supply'
 import { LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
@@ -23,16 +22,22 @@ export default function OpeningPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { confirm } = useConfirmDialog()
-  const canEdit = auth.hasPermission('SupplyOpening.Edit')
+  // The warehouse's keeper uploads, the supply manager approves and locks (management's decision, 2026-12-15).
+  const canUpload = auth.hasPermission('SupplyOpening.Create')
+  const canLock = auth.hasPermission('SupplyOpening.Edit')
   const { data } = useQuery({ queryKey: ['supply', 'opening'], queryFn: supply.opening })
+  const warehouses = data?.warehouses ?? []
+  const open = warehouses.filter((w) => !w.lockedOn)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const warehouseId = chosen ?? (open.length === 1 ? open[0].id : null)
+  // Which department this file covers, when the warehouse comes in parts. Chosen, not typed: it names the document.
   const [stage, setStage] = useState('')
-  // Chosen, not typed: it names the document, and the same place typed twice got two names.
-  const warehouses = useWarehouses().filter((w) => w.isActive)
   const units = useUnitOptions()
   const [last, setLast] = useState<OpeningImportDto | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const step = data?.locked ? 5 : !last ? (stage ? 1 : 0) : last.status === 'Failed' ? 2 : 3
+  const allLocked = warehouses.length > 0 && open.length === 0
+  const step = allLocked ? 5 : !last ? (warehouseId ? 1 : 0) : last.status === 'Failed' ? 2 : 3
   const refresh = () => qc.invalidateQueries({ queryKey: ['supply'] })
 
   async function download() {
@@ -48,10 +53,10 @@ export default function OpeningPage() {
   async function upload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
+    if (!file || !warehouseId) return
     setBusy(true)
     try {
-      const r = await supply.uploadOpening({ fileName: file.name, stage, content: await file.text() })
+      const r = await supply.uploadOpening({ fileName: file.name, warehouseId, stage: stage || null, content: await file.text() })
       setLast(r)
       toast[r.status === 'Failed' ? 'error' : 'success'](t(r.status === 'Failed' ? 'sup.open.hasErrors' : 'sup.open.valid'))
       await refresh()
@@ -59,10 +64,10 @@ export default function OpeningPage() {
     finally { setBusy(false) }
   }
 
-  async function lock() {
-    if (!await confirm({ message: t('sup.open.confirmLock'), destructive: true })) return
+  async function lock(w: { id: number; name: string }) {
+    if (!await confirm({ message: t('sup.open.confirmLock', { name: w.name }), destructive: true })) return
     try {
-      await supply.lockOpening()
+      await supply.lockOpening(w.id)
       toast.success(t('sup.open.locked'))
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -76,24 +81,26 @@ export default function OpeningPage() {
         <ol className="sup-steps">
           {STEPS.map((s, i) => <li key={s} className={i < step ? 'is-done' : i === step ? 'is-current' : ''}>{t(`sup.open.step.${s}`)}</li>)}
         </ol>
-        {data?.locked ? (
-          <p><Lock size={15} aria-hidden /> {t('sup.open.lockedOn', { date: day(data.lockedOn) })}</p>
-        ) : (
+        {data && warehouses.length === 0 && <p className="muted">{t('sup.open.noWarehouse')}</p>}
+        {warehouses.length > 0 && !allLocked && (
           <div style={{ display: 'grid', gap: '.8rem' }}>
             <p style={{ margin: 0 }}>{t('sup.open.help')}</p>
             <div className="row-actions">
               <button className="btn btn-primary" onClick={download}><Download size={15} aria-hidden /> {t('sup.open.download')}</button>
             </div>
-            {canEdit && (
+            {canUpload && (
               <div className="sup-toolbar">
-                <LabeledSelect label={t('sup.open.stage')} required value={stage} onChange={(e) => setStage(e.target.value)} containerClassName="grow">
+                <LabeledSelect label={t('sup.req.warehouse')} required value={warehouseId ?? ''} onChange={(e) => setChosen(Number(e.target.value) || null)} containerClassName="grow">
                   <option value="" />
-                  {warehouses.map((w) => <option key={`w${w.id}`} value={w.name}>{w.name}</option>)}
+                  {open.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </LabeledSelect>
+                <LabeledSelect label={t('sup.open.stage')} value={stage} onChange={(e) => setStage(e.target.value)} containerClassName="grow">
+                  <option value="" />
                   {units.map((u) => <option key={`u${u.id}`} value={u.name}>{u.label}</option>)}
                 </LabeledSelect>
-                <label className={`btn btn-ghost${!stage || busy ? ' is-disabled' : ''}`} aria-disabled={!stage || busy}>
+                <label className={`btn btn-ghost${!warehouseId || busy ? ' is-disabled' : ''}`} aria-disabled={!warehouseId || busy}>
                   <Upload size={15} aria-hidden /> {t('sup.open.upload')}
-                  <input type="file" accept=".csv,text/csv" hidden disabled={!stage || busy} onChange={upload} />
+                  <input type="file" accept=".csv,text/csv" hidden disabled={!warehouseId || busy} onChange={upload} />
                 </label>
               </div>
             )}
@@ -108,7 +115,21 @@ export default function OpeningPage() {
             {last?.documentId && (
               <p>{t('sup.open.docCreated')} <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/app/supply-documents?open=${last.documentId}`)}>{t('sup.open.openDoc')}</button></p>
             )}
-            {canEdit && <div className="row-actions"><button className="btn btn-seal" onClick={lock}><Lock size={15} aria-hidden /> {t('sup.open.lock')}</button></div>}
+          </div>
+        )}
+        {warehouses.length > 0 && (
+          <div className="table-scroll" style={{ marginTop: '.8rem' }}>
+            <table className="reg-table">
+              <thead><tr><th>{t('sup.req.warehouse')}</th><th>{t('sup.open.lock')}</th></tr></thead>
+              <tbody>
+                {warehouses.map((w) => (
+                  <tr key={w.id}><td>{w.name}</td>
+                    <td>{w.lockedOn ? <><Lock size={14} aria-hidden /> {t('sup.open.lockedOn', { date: day(w.lockedOn) })}</>
+                      : canLock ? <button className="btn btn-seal btn-sm" onClick={() => void lock(w)}><Lock size={14} aria-hidden /> {t('sup.open.lock')}</button>
+                      : <span className="muted">{t('sup.open.stillOpen')}</span>}</td></tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
@@ -116,7 +137,7 @@ export default function OpeningPage() {
         <h3 className="detail-h3" style={{ marginTop: 0 }}>{t('sup.open.history')}</h3>
         <div className="table-scroll">
           <table className="reg-table">
-            <thead><tr><th>{t('sup.doc.date')}</th><th>{t('sup.open.stage')}</th><th>{t('sup.open.file')}</th><th className="num">{t('sup.open.rows')}</th><th>{t('sup.open.result')}</th><th>{t('sup.doc.number')}</th></tr></thead>
+            <thead><tr><th>{t('sup.doc.date')}</th><th>{t('sup.open.part')}</th><th>{t('sup.open.file')}</th><th className="num">{t('sup.open.rows')}</th><th>{t('sup.open.result')}</th><th>{t('sup.doc.number')}</th></tr></thead>
             <tbody>
               {data?.imports.length === 0 && <tr><td colSpan={6} className="reg-empty">{t('hr.common.empty')}</td></tr>}
               {data?.imports.map((i) => (

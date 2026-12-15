@@ -1,5 +1,6 @@
 import { Fragment, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, CheckCircle2, PackageMinus, Wrench, X } from 'lucide-react'
 import { auth } from '../../lib/auth'
@@ -24,7 +25,11 @@ export default function MaintenancePage() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [open, setOpen] = useState<number | null>(null)
-  const [report, setReport] = useState(false)
+  // «بلاغ عطل» beside a piece in «عهدتي» opens the form with it.
+  const [params, setParams] = useSearchParams()
+  const preset = Number(params.get('asset')) || null
+  const [report, setReport] = useState(preset !== null)
+  const closeReport = () => { setReport(false); if (preset) setParams({}, { replace: true }) }
   const counts = useQuery({ queryKey: ['supply', 'woCounts'], queryFn: supply.workOrderCounts }).data
   const { data, isLoading, isError } = useQuery({
     queryKey: ['supply', 'workOrders', folder, search, page],
@@ -39,7 +44,7 @@ export default function MaintenancePage() {
         {!report && <button className="btn btn-primary" onClick={() => setReport(true)}><Wrench size={15} aria-hidden /> {t('sup.wo.report')}</button>}
       </PageHead>
       <p className="muted" style={{ marginTop: '-.5rem' }}>{t('sup.wo.subtitle')}</p>
-      {report && <ReportForm onDone={async () => { setReport(false); await refresh() }} onCancel={() => setReport(false)} />}
+      {report && <ReportForm key={preset ?? 0} preset={preset} onDone={async () => { closeReport(); await refresh() }} onCancel={closeReport} />}
       <Folders<Folder> value={folder} onChange={(f) => { setFolder(f); setPage(1) }}
         items={[{ key: 'open', label: t('sup.wo.open'), count: counts?.open }, { key: 'mine', label: t('sup.wo.mine'), count: counts?.mine },
           { key: 'closed', label: t('sup.wo.closed'), count: counts?.closed }]} />
@@ -73,11 +78,18 @@ export default function MaintenancePage() {
   )
 }
 
-function ReportForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCancel: () => void }) {
+/** What the fault is on: a piece of my custody, another piece named by what is written on it, or a place. */
+type On = number | 'other' | 'place'
+
+function ReportForm({ preset, onDone, onCancel }: { preset: number | null; onDone: () => Promise<void>; onCancel: () => void }) {
   const { t } = useTranslation()
   const toast = useToast()
   const sites = useSites()
   const [f, setF] = useState({ barcode: '', location: '', siteId: null as number | null, description: '' })
+  const mine = (useQuery({ queryKey: ['supply', 'custodyOf', 'me'], queryFn: supply.myCustody, enabled: auth.hasPermission('SelfService.View'), retry: false }).data ?? [])
+    .filter((a) => a.status === 'InCustody')
+  const [picked, setPicked] = useState<On | null>(preset)
+  const on: On = picked ?? mine[0]?.id ?? 'other'   // the list may arrive after the form
   // The piece is named before the report goes: a wrong barcode is seen here, not by the technician.
   const [code, setCode] = useState('')
   const asset = useQuery({ queryKey: ['supply', 'faultAsset', code], queryFn: () => supply.faultAsset(code), enabled: code !== '', retry: false, staleTime: 0 })
@@ -85,7 +97,9 @@ function ReportForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCance
   async function submit(e: FormEvent) {
     e.preventDefault()
     try {
-      const w = await supply.reportFault({ barcode: f.barcode || null, location: f.location || null, siteId: f.siteId, description: f.description })
+      const w = await supply.reportFault({
+        assetId: typeof on === 'number' ? on : null, barcode: on === 'other' ? f.barcode.trim() || null : null, location: f.location || null, siteId: f.siteId, description: f.description,
+      })
       toast.success(t('sup.wo.reported', { number: w.number }))
       await onDone()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
@@ -93,12 +107,19 @@ function ReportForm({ onDone, onCancel }: { onDone: () => Promise<void>; onCance
   return (
     <form className="doc-card form-grid" onSubmit={submit} style={{ marginBottom: '1rem' }}>
       <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{t('sup.wo.report')}</h4>
-      <LabeledInput label={t('sup.wo.scanAsset')} dir="ltr" data-scan value={f.barcode} hint={known}
+      <LabeledSelect label={t('sup.wo.on')} value={on} onChange={(e) => setPicked(e.target.value === 'other' || e.target.value === 'place' ? e.target.value : Number(e.target.value))}>
+        {mine.length > 0 && <optgroup label={t('sup.common.myCustody')}>
+          {mine.map((a) => <option key={a.id} value={a.id}>{a.itemName} · {a.assetNumber}{a.serialNumber ? ` · ${a.serialNumber}` : ''}</option>)}
+        </optgroup>}
+        <option value="other">{t('sup.wo.onOther')}</option>
+        <option value="place">{t('sup.wo.onPlace')}</option>
+      </LabeledSelect>
+      {on === 'other' && <LabeledInput label={t('sup.wo.scanAsset')} required dir="ltr" data-scan value={f.barcode} hint={known}
         error={code !== '' && asset.isError ? apiError(asset.error, t('sup.common.notFound')) : undefined}
         onChange={(e) => { setF({ ...f, barcode: e.target.value }); setCode('') }} onBlur={() => setCode(f.barcode.trim())}
         // A scanner ends with Enter: look the piece up instead of sending a half-filled report.
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setCode(f.barcode.trim()) } }} />
-      <LabeledInput label={t('sup.wo.orPlace')} value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setCode(f.barcode.trim()) } }} />}
+      <LabeledInput label={t('sup.wo.place')} required={on === 'place'} value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
       {sites.length > 0 && (
         <LabeledSelect label={t('sup.count.site')} value={f.siteId ?? ''} onChange={(e) => setF({ ...f, siteId: Number(e.target.value) || null })}>
           <option value="" />{sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -121,7 +142,7 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
   const employees = useSupplyEmployees(canManage)
   const parts = useItems(true).filter((i) => i.kind !== 'FixedAsset')
   const warehouses = useWarehouses()
-  const stores = warehouses.filter((x) => x.kind === 'Maintenance' && x.isActive)
+  const stores = warehouses.filter((x) => x.kind === 'Maintenance' && x.isActive && x.isMine)
   const [m, setM] = useState({ assignee: w.assigneeEmployeeId, status: w.status as string, assessment: w.assessment ?? '' })
   const [part, setPart] = useState({ warehouseId: 0, itemId: 0, quantity: 1 })
   const storeId = part.warehouseId || stores[0]?.id || 0   // the list may arrive after the form
@@ -147,8 +168,8 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
         <dt>{t('sup.wo.cost')}</dt><dd>{money(w.laborCost)} + {t('sup.wo.parts')} {money(w.partsCost)}</dd>
         {w.outcome && <><dt>{t('sup.wo.outcome')}</dt><dd>{w.outcome}</dd></>}
       </dl>
-      {w.canWork && (
-        <>
+      <>
+          {w.canWork && (
           <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.updateWorkOrder(w.id, { assigneeEmployeeId: m.assignee, status: m.status, assessment: m.assessment || null, rowVersion: w.rowVersion }), 'hr.common.saved') }}>
             {canManage && <EmployeeSelect options={employees} label={t('sup.wo.assignee')} value={m.assignee} onChange={(v) => setM({ ...m, assignee: v })} />}
             <LabeledSelect label={t('hr.common.status')} value={m.status} onChange={(e) => setM({ ...m, status: e.target.value })}>
@@ -157,7 +178,9 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
             <LabeledInput label={t('sup.wo.assessment')} value={m.assessment} onChange={(e) => setM({ ...m, assessment: e.target.value })} containerClassName="field--wide" />
             <div className="form-actions"><button className="btn btn-ghost btn-sm">{t('hr.common.save')}</button></div>
           </form>
-          {canManage && <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.issueParts(w.id, { warehouseId: storeId, lines: [{ itemId: part.itemId, quantity: part.quantity }], rowVersion: w.rowVersion }), 'sup.wo.partsIssued') }}>
+          )}
+          {w.canWork && !w.canClose && <p className="muted" style={{ marginBottom: 0 }}>{t('sup.wo.whoCloses')}</p>}
+          {w.canIssueParts && <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.issueParts(w.id, { warehouseId: storeId, lines: [{ itemId: part.itemId, quantity: part.quantity }], rowVersion: w.rowVersion }), 'sup.wo.partsIssued') }}>
             <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><PackageMinus size={15} aria-hidden /> {t('sup.wo.issueParts')}</h4>
             {warehouses.length > 0 && stores.length === 0 && <p className="muted field--wide" style={{ margin: 0 }}>{t('sup.wo.noStore')}</p>}
             <LabeledSelect label={t('sup.req.warehouse')} value={storeId || ''} onChange={(e) => setPart({ ...part, warehouseId: Number(e.target.value) })}>
@@ -169,7 +192,7 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
             <LabeledInput label={t('sup.doc.qty')} type="number" min={0} step="any" dir="ltr" value={part.quantity} onChange={(e) => setPart({ ...part, quantity: Number(e.target.value) })} />
             <div className="form-actions"><button className="btn btn-ghost btn-sm" disabled={!part.itemId || !storeId}>{t('sup.wo.issue')}</button></div>
           </form>}
-          <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.closeWorkOrder(w.id, { repaired: close.repaired, laborHours: close.laborHours === '' ? null : Number(close.laborHours), laborCost: Number(close.laborCost), outcome: close.outcome, rowVersion: w.rowVersion }), 'sup.wo.closedDone') }}>
+          {w.canClose && <form className="form-grid" style={{ marginTop: '.8rem' }} onSubmit={(e) => { e.preventDefault(); void run(() => supply.closeWorkOrder(w.id, { repaired: close.repaired, laborHours: close.laborHours === '' ? null : Number(close.laborHours), laborCost: Number(close.laborCost), outcome: close.outcome, rowVersion: w.rowVersion }), 'sup.wo.closedDone') }}>
             <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><CheckCircle2 size={15} aria-hidden /> {t('sup.wo.close')}</h4>
             <Check label={t('sup.wo.repaired')} checked={close.repaired} onChange={(v) => setClose({ ...close, repaired: v })} />
             <LabeledInput label={t('sup.wo.hours')} type="number" min={0} step="0.25" dir="ltr" value={close.laborHours} onChange={(e) => setClose({ ...close, laborHours: e.target.value })} />
@@ -177,9 +200,8 @@ function WorkOrderDetail({ w, onChanged }: { w: WorkOrderDto; onChanged: () => P
             <LabeledInput label={t('sup.wo.outcome')} required value={close.outcome} onChange={(e) => setClose({ ...close, outcome: e.target.value })} containerClassName="field--wide" />
             {!close.repaired && <p className="muted field--wide" style={{ margin: 0 }}><X size={13} aria-hidden /> {t('sup.wo.disposalHint')}</p>}
             <div className="form-actions"><button className="btn btn-success btn-sm">{t('sup.wo.close')}</button></div>
-          </form>
-        </>
-      )}
+          </form>}
+      </>
     </div>
   )
 }

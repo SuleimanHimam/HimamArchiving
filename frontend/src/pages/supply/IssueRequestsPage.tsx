@@ -7,7 +7,7 @@ import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
 import { day } from '../../lib/hrHooks'
 import { thisMonth } from '../../lib/hrtUtils'
-import { supply, num, isAssetKind, type AssetDto, type IssueRequestDto, type SaveIssueRequest } from '../../lib/supply'
+import { supply, num, isAssetKind, type AssetDto, type IssueRequestDto, type QuotaRun, type SaveIssueRequest } from '../../lib/supply'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
@@ -29,6 +29,7 @@ export default function IssueRequestsPage() {
   const [params] = useSearchParams()
   const seesOthers = auth.hasPermission('SupplyRequests.View')
   const isKeeper = auth.hasPermission('SupplyRequests.Edit')
+  const [run, setRun] = useState<QuotaRun | null>(null)
   const focus = focusParam(params, 'open')
   const everything: Folder = seesOthers ? 'all' : 'mine'
   const [folder, setFolder] = useState<Folder>(focus ? everything : isKeeper ? 'Pending' : 'mine')
@@ -50,8 +51,9 @@ export default function IssueRequestsPage() {
     if (!await confirm({ message: t('sup.req.quotasConfirm', { month: `${month}/${year}` }) })) return
     try {
       const r = await supply.runQuotas(year, month)
-      if (r.created > 0) toast.success(t('sup.req.quotasDone', r))
-      else toast.toast(t(r.skipped > 0 ? 'sup.req.quotasNoneNew' : 'sup.req.quotasNone'))
+      setRun(r)
+      if (r.created > 0) toast.success(t('sup.req.quotasDone', { created: r.created, skipped: r.skipped.length }))
+      else if (r.skipped.length === 0) toast.toast(t('sup.req.quotasNone'))
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
@@ -68,6 +70,20 @@ export default function IssueRequestsPage() {
         {isKeeper && <button className="btn btn-ghost" onClick={runQuotas}><CalendarClock size={15} aria-hidden /> {t('sup.req.runQuotas')}</button>}
         {!form && <button className="btn btn-primary" onClick={() => setForm('new')}><Plus size={15} aria-hidden /> {t('sup.req.new')}</button>}
       </PageHead>
+      {run && run.skipped.length > 0 && (
+        <section className="doc-card" role="status" style={{ marginBottom: '1rem' }}>
+          <div className="row-actions" style={{ justifyContent: 'space-between' }}>
+            <strong>{t(run.created > 0 ? 'sup.req.quotasSkipped' : 'sup.req.quotasNoneNew')}</strong>
+            <button className="btn btn-ghost btn-sm" title={t('hr.common.cancel')} aria-label={t('hr.common.cancel')} onClick={() => setRun(null)}><X size={14} aria-hidden /></button>
+          </div>
+          <ul style={{ margin: '.4rem 0 0', paddingInlineStart: '1.2rem' }}>
+            {run.skipped.map((s, i) => (
+              <li key={i}>{s.orgUnitName}: {s.reason === 'NoHead' ? t('sup.req.skipNoHead')
+                : <>{t('sup.req.skipExists')} <span className="mono" dir="ltr">{s.requestNumber ?? '—'}</span> · {s.requestStatus && t(`sup.reqStatus.${s.requestStatus}`)}</>}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       {form && <RequestForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form}
         onDone={async (id) => { setForm(null); setOpen(id); await refresh() }} onCancel={() => setForm(null)} />}
       {folders.length > 1 && <Folders<Folder> items={folders} value={folder} onChange={(f) => { setFolder(f); setPage(1) }} />}
@@ -107,7 +123,10 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
   const toast = useToast()
   const { confirm, prompt } = useConfirmDialog()
   const warehouses = useWarehouses()
-  const mine = warehouses.some((w) => w.id === r.warehouseId && w.isMine) && auth.hasPermission('SupplyRequests.Edit')
+  const here = warehouses.some((w) => w.id === r.warehouseId && w.isMine)
+  const mine = here && auth.hasPermission('SupplyRequests.Edit')
+  // Taking stock out is a right of its own: the keeper's (QA 85).
+  const issues = here && auth.hasPermission('SupplyIssue.Edit')
   const waiting = r.status === 'Approved' || r.status === 'PartiallyIssued' || r.status === 'Suspended'
   const editable = r.status === 'Draft' || r.status === 'Returned'
   const [fulfil, setFulfil] = useState(false)
@@ -169,7 +188,7 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
           <thead><tr><th>{t('sup.item.item')}</th><th>{t('sup.item.kind')}</th><th className="num">{t('sup.req.requested')}</th><th className="num">{t('sup.req.issued')}</th><th className="num">{t('sup.req.available')}</th></tr></thead>
           <tbody>
             {r.lines.map((l) => (
-              <tr key={l.id}><td>{l.itemName}</td><td><KindPill kind={l.itemKind} /></td><td className="num">{num(l.quantity)} {l.unit}</td>
+              <tr key={l.id}><td>{l.itemName}{l.alreadyHeld > 0 && <small style={{ display: 'block', color: 'var(--seal)' }}>{t('sup.req.alreadyHeld', { count: l.alreadyHeld })}</small>}</td><td><KindPill kind={l.itemKind} /></td><td className="num">{num(l.quantity)} {l.unit}</td>
                 <td className="num">{num(l.issuedQuantity)}</td><td className="num">{num(l.available)}</td></tr>
             ))}
           </tbody>
@@ -189,9 +208,9 @@ function RequestDetail({ r, onEdit, onChanged }: { r: IssueRequestDto; onEdit: (
         {editable && <button className="btn btn-ghost btn-sm" onClick={() => act('cancel')}><Ban size={14} aria-hidden /> {t('sup.req.cancel')}</button>}
         {mine && waiting && <button className="btn btn-ghost btn-sm" onClick={close}><Ban size={14} aria-hidden /> {t(partly ? 'sup.req.close' : 'sup.req.cancelWhole')}</button>}
         {canWithdraw(r) && <button className="btn btn-ghost btn-sm" onClick={withdraw}><Undo2 size={14} aria-hidden /> {t('withdraw.action')}</button>}
-        {mine && waiting && !fulfil && <button className="btn btn-success btn-sm" onClick={() => setFulfil(true)}><PackageCheck size={14} aria-hidden /> {t('sup.req.fulfil')}</button>}
+        {issues && waiting && !fulfil && <button className="btn btn-success btn-sm" onClick={() => setFulfil(true)}><PackageCheck size={14} aria-hidden /> {t('sup.req.fulfil')}</button>}
       </div>
-      {mine && waiting && fulfil && <FulfilForm r={r} onDone={async () => { setFulfil(false); await onChanged() }} onCancel={() => setFulfil(false)} />}
+      {issues && waiting && fulfil && <FulfilForm r={r} onDone={async () => { setFulfil(false); await onChanged() }} onCancel={() => setFulfil(false)} />}
       {mine && (r.status === 'Approved' || r.status === 'PartiallyIssued') && !fulfil && (
         <form className="form-grid" onSubmit={suspend} style={{ marginTop: '.6rem' }}>
           <LabeledInput label={t('sup.req.suspendReason')} required value={reason} onChange={(e) => setReason(e.target.value)} containerClassName="field--wide" />
@@ -207,7 +226,7 @@ function FulfilForm({ r, onDone, onCancel }: { r: IssueRequestDto; onDone: () =>
   const { t } = useTranslation()
   const toast = useToast()
   const [qty, setQty] = useState<Record<number, number>>(() =>
-    Object.fromEntries(r.lines.map((l) => [l.id, isAssetKind(l.itemKind) ? 0 : Math.min(Math.max(0, l.quantity - l.issuedQuantity), Math.max(0, l.available))])))
+    Object.fromEntries(r.lines.map((l) => [l.id, isAssetKind(l.itemKind) ? 0 : Math.min(Math.max(0, l.quantity - l.issuedQuantity), Math.max(0, l.available ?? 0))])))
   const [picked, setPicked] = useState<Record<number, AssetDto[]>>({})
   const [receivedBy, setReceivedBy] = useState('')
 
@@ -249,7 +268,7 @@ function FulfilForm({ r, onDone, onCancel }: { r: IssueRequestDto; onDone: () =>
                 <td>
                   {isAssetKind(l.itemKind)
                     ? <span className="mono" dir="ltr">{(picked[l.id] ?? []).map((a) => a.assetNumber).join('، ') || t('sup.req.scanPieces')}</span>
-                    : <input className="input" type="number" min={0} max={Math.max(0, Math.min(l.quantity - l.issuedQuantity, l.available))} step="any" dir="ltr" aria-label={t('sup.req.issueNow')} value={qty[l.id] ?? 0}
+                    : <input className="input" type="number" min={0} max={Math.max(0, Math.min(l.quantity - l.issuedQuantity, l.available ?? 0))} step="any" dir="ltr" aria-label={t('sup.req.issueNow')} value={qty[l.id] ?? 0}
                         onChange={(e) => setQty((q) => ({ ...q, [l.id]: Number(e.target.value) }))} />}
                 </td>
               </tr>
@@ -281,7 +300,12 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
     : { employeeId: null, forDepartment: false, warehouseId: warehouses[0]?.id ?? 0, justification: '', lines: [{ itemId: 0, quantity: 1 }] })
   const set = (p: Partial<SaveIssueRequest>) => setF((x) => ({ ...x, ...p }))
   const warehouseId = f.warehouseId || warehouses[0]?.id || 0
-  const available = useQuery({ queryKey: ['supply', 'available', warehouseId], queryFn: () => supply.available(warehouseId), enabled: warehouseId > 0 }).data ?? {}
+  const available = useQuery({ queryKey: ['supply', 'available', warehouseId], queryFn: () => supply.available(warehouseId), enabled: warehouseId > 0 }).data
+  /** Undefined while loading, null while I am counting the warehouse. */
+  const onHand = (itemId: number) => (available ? available[itemId] ?? 0 : null)
+  // A second piece of the same item is not refused, but the employee sees it before asking (QA 47).
+  const held = useQuery({ queryKey: ['supply', 'custodyOf', 'me'], queryFn: supply.myCustody, enabled: auth.hasPermission('SelfService.View'), retry: false }).data ?? []
+  const heldOf = (itemId: number) => (f.employeeId || f.forDepartment ? 0 : held.filter((a) => a.itemId === itemId).length)
 
   const hasAsset = f.lines.some((l) => isAssetKind(items.find((x) => x.id === l.itemId)?.kind))
 
@@ -327,6 +351,7 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
                       <option value="" />
                       {items.filter((x) => x.kind !== 'MaintenanceSupply').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                     </select>
+                    {l.itemId > 0 && heldOf(l.itemId) > 0 && <small style={{ display: 'block', color: 'var(--seal)' }}>{t('sup.req.iHold', { count: heldOf(l.itemId) })}</small>}
                   </td>
                   <td>{item && <KindPill kind={item.kind} />}</td>
                   <td style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
@@ -335,8 +360,8 @@ function RequestForm({ existing, onDone, onCancel }: { existing: IssueRequestDto
                     <span>{item?.unit}</span>
                   </td>
                   <td className="num">
-                    {item ? num(available[item.id] ?? 0) : '—'}
-                    {item && l.quantity > (available[item.id] ?? 0) && <small style={{ display: 'block', color: 'var(--seal)' }}>{t('sup.req.overStock')}</small>}
+                    {item ? num(onHand(item.id)) : '—'}
+                    {item && l.quantity > (onHand(item.id) ?? Infinity) && <small style={{ display: 'block', color: 'var(--seal)' }}>{t('sup.req.overStock')}</small>}
                   </td>
                   <td className="row-actions">
                     <button type="button" className="btn btn-ghost btn-sm" title={t('sup.common.remove')} aria-label={t('sup.common.remove')}

@@ -199,6 +199,7 @@ export const RESOURCE_LABELS: Record<string, string> = {
   SupplyItems:       'الأصناف',
   SupplyStock:       'أرصدة المخزون',
   SupplyRequests:    'طلبات الصرف',
+  SupplyIssue:       'الصرف من المستودع',
   SupplyDocuments:   'محاضر اللوازم',
   SupplyCount:       'الجرد',
   SupplyMaintenance: 'الصيانة',
@@ -297,7 +298,7 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
   },
   {
     label: 'اللوازم والمخازن',
-    resources: ['SupplyItems', 'SupplyStock', 'SupplyRequests', 'SupplyDocuments', 'SupplyCount', 'SupplyMaintenance', 'SupplyOpening', 'SupplyAdmin'],
+    resources: ['SupplyItems', 'SupplyStock', 'SupplyRequests', 'SupplyIssue', 'SupplyDocuments', 'SupplyCount', 'SupplyMaintenance', 'SupplyOpening', 'SupplyAdmin'],
     actionLabels: {
       View:    'عرض',
       Create:  'إضافة',

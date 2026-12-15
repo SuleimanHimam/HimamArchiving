@@ -9,7 +9,7 @@ import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { PageHead } from '../hr/hrShared'
 import { Check } from '../hr/hrtShared'
-import { KindPill } from './supplyShared'
+import { BlindNote, KindPill } from './supplyShared'
 import { useWarehouses } from '../../lib/supplyHooks'
 
 type Filter = { kind: 'all' } | { kind: 'kind'; value: ItemKind } | { kind: 'category'; id: number }
@@ -46,6 +46,7 @@ export default function ItemsPage() {
         {canEdit && <button className="btn btn-primary" onClick={() => setItemForm('new')}><Plus size={15} aria-hidden /> {t('sup.item.new')}</button>}
       </PageHead>
       <p className="muted" style={{ marginTop: '-.5rem' }}>{t('sup.item.subtitle')}</p>
+      <BlindNote />
 
       {catForm && <CategoryForm key={catForm === 'new' ? 'new' : catForm.id} existing={catForm === 'new' ? null : catForm} categories={categories}
         onDone={async () => { setCatForm(null); await refresh() }} onCancel={() => setCatForm(null)} />}
