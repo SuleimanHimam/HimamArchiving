@@ -43,13 +43,18 @@
 
 .gds__state { padding: .9rem 1rem; font-size: .82rem; color: var(--text-muted); }
 
-.gds__list { list-style: none; margin: 0; padding: .3rem; max-height: 320px; overflow-y: auto; }
+.gds__results { max-height: min(70vh, 520px); overflow-y: auto; }
+.gds__group { padding: .55rem 1rem 0; font-size: .7rem; font-weight: 700; color: var(--text-muted); }
+.gds__list { list-style: none; margin: 0; padding: .3rem; }
 .gds__item {
   display: flex; flex-direction: column; gap: .2rem;
   padding: .55rem .7rem; border-radius: var(--radius);
   cursor: pointer; transition: background .12s;
 }
-.gds__item:hover { background: rgba(46,150,204,.08); }
+.gds__item:hover, .gds__item.is-active { background: rgba(46,150,204,.08); }
+.gds__snippet { font-size: .76rem; line-height: 1.6; color: var(--text-muted); overflow-wrap: anywhere; }
+.gds__snippet mark { background: color-mix(in srgb, var(--brass) 22%, transparent); color: var(--ink); font-weight: 700; border-radius: 3px; padding: 0 .1em; }
+.gds__file { display: inline-flex; align-items: center; gap: .25rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gds__item-title {
   font-size: .85rem; font-weight: 600; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;

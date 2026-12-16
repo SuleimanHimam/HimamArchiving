@@ -89,6 +89,13 @@ public sealed class DocumentsController(
     }
 
     // ---- Documents ----
+    /// <summary>For the search box on every page. <paramref name="inside"/>: what is found inside files only; without it, by number,
+    /// title, keywords and description.</summary>
+    [HttpGet("search")]
+    [HasPermission("Documents.View")]
+    public async Task<IActionResult> Search([FromQuery] string? q, [FromQuery] bool inside, CancellationToken ct, [FromQuery] int take = 5)
+        => Ok(await service.SearchAsync(q, inside, take, ct));
+
     [HttpGet]
     [HasPermission("Documents.View")]
     public async Task<IActionResult> List(

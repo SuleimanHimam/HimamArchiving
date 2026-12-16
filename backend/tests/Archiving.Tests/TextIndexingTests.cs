@@ -57,6 +57,32 @@ public class TextIndexingTests
     }
 
     [Fact]
+    public async Task Words_are_indexed_once_and_follow_the_file()
+    {
+        using var db = NewDb();
+        DocumentAttachment File(long id, string name, string ext, TextExtractionStatus status, string? text = null) => new()
+        { Id = id, DocumentId = id, FileName = name, FileExtension = ext, StorageKey = "k", ExtractionStatus = status, ExtractedText = text };
+        db.DocumentAttachments.AddRange(File(1, "عقد.pdf", "pdf", TextExtractionStatus.Pending), File(2, "b.pdf", "pdf", TextExtractionStatus.Pending),
+            File(3, "مسح ضوئي.jpg", "jpg", TextExtractionStatus.Done, "المُقاول: 562"));   // read before there was an index
+        await db.SaveChangesAsync();
+        while (await NewService(db).SweepPendingAsync(10) > 0) { }
+
+        Assert.Equal(["562", "b.pdf", "hello", "world", "المقاول", "ضوئي.jpg", "عقد.pdf", "مسح"],
+            (await db.SearchWords.Select(w => w.Word).ToListAsync()).Order(StringComparer.Ordinal));
+        var hello = await db.SearchWords.SingleAsync(w => w.Word == "hello");
+        Assert.Equal([1L, 2L], await db.DocumentWords.Where(w => w.WordId == hello.Id).OrderBy(w => w.DocumentId).Select(w => w.DocumentId).ToListAsync());
+
+        // Read again: what it no longer holds is gone from the index.
+        var first = await db.DocumentAttachments.SingleAsync(a => a.Id == 1);
+        (first.FileName, first.ExtractionStatus) = ("ملحق.pdf", TextExtractionStatus.Pending);
+        await db.SaveChangesAsync();
+        await NewService(db).SweepPendingAsync(10);
+        var mine = await db.DocumentWords.Where(w => w.AttachmentId == 1).Join(db.SearchWords, l => l.WordId, w => w.Id, (_, w) => w.Word).ToListAsync();
+        Assert.Equal(["hello", "world", "ملحق.pdf"], mine.Order(StringComparer.Ordinal));
+        Assert.Equal(0, await NewService(db).SweepPendingAsync(10));
+    }
+
+    [Fact]
     public async Task Non_extractable_attachment_is_Skipped()
     {
         using var db = NewDb();

@@ -12,7 +12,7 @@ namespace Archiving.Infrastructure.Services;
 /// <summary>
 /// Pulls searchable text out of files. Digital PDFs are read directly (PdfPig, managed and safe);
 /// scanned PDFs without a text layer, and image files, are OCR'd with Tesseract (Arabic + English)
-/// after rasterizing pages with PDFtoImage. OCR is best-effort and isolated so text PDFs always work.
+/// after rasterizing pages with PDFtoImage. Word and Excel files are read from their own parts. OCR is best-effort and isolated so text PDFs always work.
 /// </summary>
 public sealed class TextExtractionService : ITextExtractionService
 {
@@ -44,7 +44,8 @@ public sealed class TextExtractionService : ITextExtractionService
     public bool CanExtract(string fileExtension)
     {
         var ext = fileExtension.TrimStart('.');
-        return ext.Equals("pdf", StringComparison.OrdinalIgnoreCase) || ImageExts.Contains(ext) || PlainExts.Contains(ext);
+        return ext.Equals("pdf", StringComparison.OrdinalIgnoreCase) || ImageExts.Contains(ext) || PlainExts.Contains(ext)
+            || ext.Equals("docx", StringComparison.OrdinalIgnoreCase) || ext.Equals("xlsx", StringComparison.OrdinalIgnoreCase);
     }
 
     public Task<TextExtractionResult> ExtractAsync(byte[] fileBytes, string fileExtension, CancellationToken ct = default)
@@ -64,6 +65,10 @@ public sealed class TextExtractionService : ITextExtractionService
             return Task.FromResult(OcrImage(fileBytes));
 
         if (PlainExts.Contains(ext)) return Task.FromResult(new TextExtractionResult(PlainText(fileBytes), "Embedded"));
+
+        if (ext is "docx" or "xlsx")
+            return Task.FromResult(new TextExtractionResult((ext == "docx" ? OfficeText.Docx(fileBytes) : OfficeText.Xlsx(fileBytes))
+                ?? throw new InvalidDataException($"Not a readable {ext} file"), "Embedded"));
 
         return Task.FromResult(new TextExtractionResult(null, "None"));
     }
@@ -90,7 +95,7 @@ public sealed class TextExtractionService : ITextExtractionService
             using var doc = PdfDocument.Open(pdf);
             var sb = new StringBuilder();
             foreach (var page in doc.GetPages())
-                sb.AppendLine(page.Text);
+                sb.AppendLine(PdfText.Read(page));
             return sb.ToString();
         }
         catch
