@@ -13,6 +13,7 @@ import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from './hrShared'
 import { Check, MonthPicker } from './hrtShared'
 import { thisMonth, todayHebron } from '../../lib/hrtUtils'
+import { spanText } from '../../lib/departures'
 import './hrTime.css'
 import '../approvals/approvals.css'
 
@@ -46,7 +47,10 @@ function Daily() {
   const sites = useSites()
   const [date, setDate] = useState(todayHebron())
   const [siteId, setSiteId] = useState<number | null>(null)
+  const [awayOnly, setAwayOnly] = useState(false)
   const rows = useQuery({ queryKey: ['hr', 'attDay', date, siteId], queryFn: () => hrTime.day(date, siteId ?? undefined) })
+  const away = rows.data?.filter((d) => d.awaySince).length ?? 0
+  const shown = rows.data?.filter((d) => !awayOnly || d.awaySince)
   return (
     <section className="doc-card">
       <div className="form-grid">
@@ -55,18 +59,22 @@ function Daily() {
           <option value="">{t('hr.common.all')}</option>
           {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </LabeledSelect>
+        {/* Yesterday's night shift may still be on. */}
+        {(date === todayHebron() || away > 0) && <Check label={t('hrt.att.awayNow', { n: away })} checked={awayOnly} onChange={setAwayOnly} />}
       </div>
       <div className="table-scroll">
         <table className="reg-table">
           <thead><tr><th>{t('hrt.common.employee')}</th><th>{t('hrt.att.shift')}</th><th>{t('hrt.att.in')}</th><th>{t('hrt.att.out')}</th>
-            <th>{t('hrt.att.source')}</th><th>{t('hr.common.status')}</th></tr></thead>
+            <th>{t('hrt.att.departures')}</th><th>{t('hrt.att.source')}</th><th>{t('hr.common.status')}</th></tr></thead>
           <tbody>
-            {rows.isLoading && <tr><td colSpan={6} className="reg-empty">{t('hr.common.loading')}</td></tr>}
-            {rows.data?.length === 0 && <tr><td colSpan={6} className="reg-empty">{t('hr.common.empty')}</td></tr>}
-            {rows.data?.map((d) => (
+            {rows.isLoading && <tr><td colSpan={7} className="reg-empty">{t('hr.common.loading')}</td></tr>}
+            {shown?.length === 0 && <tr><td colSpan={7} className="reg-empty">{t('hr.common.empty')}</td></tr>}
+            {shown?.map((d) => (
               <tr key={d.employeeId} className={d.state === 'Exception' ? 'reg-row is-overdue' : 'reg-row'}>
                 <td>{d.employeeNumber} · {d.employeeName}</td><td>{d.shiftName ?? '—'}</td>
-                <td dir="ltr">{d.firstIn ?? '—'}</td><td dir="ltr">{d.lastOut ?? '—'}</td>
+                <td dir="ltr">{d.firstIn ?? '—'}</td><td dir="ltr">{d.awaySince ? '—' : d.lastOut ?? '—'}</td>
+                <td>{d.awaySince && <div><span className="status-pill s-onhold">{t('hrt.att.awaySince', { time: d.awaySince })}</span></div>}
+                  {d.departures?.map((x, i) => <div key={i}>{spanText(t, x)}</div>) ?? '—'}</td>
                 <td>{d.sources.map((s) => t(`hrt.source.${s}`)).join('، ') || '—'}</td>
                 <td>{t(`hrt.dayState.${d.state}`)}{d.exceptions.map((x) => ` · ${t(`hrt.exKind.${x.kind}`)}`).join('')}</td>
               </tr>
@@ -230,11 +238,11 @@ function Exceptions({ status, canEdit }: { status: 'Pending' | 'Resolved'; canEd
   )
 }
 
-/** CSV lines: employee number, date-time (local, e.g. 2026-10-05 08:30), optional device code. */
+/** CSV lines: employee number, date-time (local, e.g. 2026-10-05 08:30), and optionally the device code and the kind of the punch. */
 function parseCsv(text: string) {
   return text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^#/.test(l)).map((l) => {
-    const [employeeNumber = '', punchedAt = '', deviceCode = ''] = l.split(/[,;\t]/).map((s) => s.trim())
-    return { employeeNumber, punchedAt: punchedAt.replace(' ', 'T'), deviceCode: deviceCode || null }
+    const [employeeNumber = '', punchedAt = '', deviceCode = '', kind = ''] = l.split(/[,;\t]/).map((s) => s.trim())
+    return { employeeNumber, punchedAt: punchedAt.replace(' ', 'T'), deviceCode: deviceCode || null, kind: kind || null }
   })
 }
 

@@ -39,6 +39,8 @@ public sealed class PunchCorrectionService(AppDbContext db, IAccessScope scope, 
             if (!HrCommon.TryTime(r.Time, out var time)) return Result<PunchCorrectionDto>.Fail("وقت البصمة مطلوب");
             var reason = CoreGuards.Clean(r.Reason);
             if (reason.Length is 0 or > 1000) return Result<PunchCorrectionDto>.Fail("السبب مطلوب ولا يتجاوز 1000 حرف");
+            if (!string.IsNullOrWhiteSpace(r.Kind) && AttendanceService.PunchKindOf(r.Kind) is null) return Result<PunchCorrectionDto>.Fail("نوع البصمة غير صالح");
+            var kind = AttendanceService.PunchKindOf(r.Kind);
             var at = HrCommon.ToUtc(r.Date.ToDateTime(time));
             if (at > DateTime.UtcNow) return Result<PunchCorrectionDto>.Fail("لا تُطلب بصمة لوقت لم يأتِ بعد");
             if ((await AttendanceService.ClosedMonthsAsync(db, ct)).Contains((r.Date.Year, r.Date.Month))) return Result<PunchCorrectionDto>.Fail("الشهر مقفل");
@@ -50,10 +52,10 @@ public sealed class PunchCorrectionService(AppDbContext db, IAccessScope scope, 
             if ((await HrCommon.SettingsAsync(db, ct)).PunchCorrectionWorkflowId is not { } path)
                 return Result<PunchCorrectionDto>.Fail("لم يُحدَّد مسار اعتماد تصحيح البصمة. تحدده الموارد البشرية من إعدادات الأسبوع والعطل");
 
-            var c = new PunchCorrection { EmployeeId = me.Id, PunchAt = at, Reason = reason };
+            var c = new PunchCorrection { EmployeeId = me.Id, PunchAt = at, Kind = kind, Reason = reason };
             db.PunchCorrections.Add(c);
             await db.SaveChangesAsync(ct);
-            var title = $"تصحيح بصمة: {me.FullName} ({r.Date:yyyy-MM-dd} {time:HH:mm})";
+            var title = $"تصحيح بصمة{Word(kind)}: {me.FullName} ({r.Date:yyyy-MM-dd} {time:HH:mm})";
             var sent = await approvals.SubmitAsync(new SubmitApprovalRequest(RequestType, "HR", c.Id, title, path), ct);
             if (!sent.Succeeded) return Result<PunchCorrectionDto>.Fail(sent.Error!);
             c.ApprovalRequestId = sent.Value!.Id;
@@ -87,6 +89,11 @@ public sealed class PunchCorrectionService(AppDbContext db, IAccessScope scope, 
             ?? new ApprovalProgressDto("NotSubmitted", null, null, null, []));
     }
 
+    internal static string Word(PunchKind? kind) => kind switch
+    {
+        PunchKind.In => " دخول", PunchKind.Departure => " خروج لمغادرة", PunchKind.Return => " عودة من مغادرة", PunchKind.Out => " انصراف", _ => string.Empty,
+    };
+
     private async Task<PunchCorrection?> MineTrackedAsync(long id, CancellationToken ct) =>
         await HrCommon.CurrentEmployeeAsync(db, user, ct) is { } me ? await db.PunchCorrections.FirstOrDefaultAsync(c => c.Id == id && c.EmployeeId == me.Id, ct) : null;
 
@@ -99,7 +106,7 @@ public sealed class PunchCorrectionService(AppDbContext db, IAccessScope scope, 
             var local = HrCommon.ToLocal(c.PunchAt);
             var request = c.ApprovalRequestId is { } id ? requests.GetValueOrDefault(id) : null;
             return new PunchCorrectionDto(c.Id, request?.Number, DateOnly.FromDateTime(local), local.ToString("HH:mm"), c.Reason, c.Status.ToString(),
-                c.DecisionNote, c.DecidedAt, c.CreatedAt, c.ApprovalRequestId, request?.RequesterUserId);
+                c.DecisionNote, c.DecidedAt, c.CreatedAt, c.ApprovalRequestId, request?.RequesterUserId, c.Kind?.ToString());
         }).ToList();
     }
 }
@@ -116,7 +123,7 @@ public sealed class PunchCorrectionEffectHandler(AppDbContext db, IAuditWriter a
         var local = HrCommon.ToLocal(c.PunchAt);
         if ((await AttendanceService.ClosedMonthsAsync(db, ct)).Contains((local.Year, local.Month)))
             throw new DomainException("أُقفل الشهر بعد تقديم الطلب، فلا تُضاف إليه بصمة. ارفض الطلب");
-        var punch = new AttendancePunch { EmployeeId = c.EmployeeId, PunchedAt = c.PunchAt, Source = PunchSource.Correction, Note = c.Reason };
+        var punch = new AttendancePunch { EmployeeId = c.EmployeeId, PunchedAt = c.PunchAt, Kind = c.Kind, Source = PunchSource.Correction, Note = c.Reason };
         db.AttendancePunches.Add(punch);
         c.Status = LeaveRequestStatus.Approved;
         c.DecidedAt = DateTime.UtcNow;
@@ -138,7 +145,7 @@ public sealed class PunchCorrectionEffectHandler(AppDbContext db, IAuditWriter a
         var punches = await db.AttendancePunches.AsNoTracking()
             .Where(p => p.EmployeeId == c.EmployeeId && p.PunchedAt >= start && p.PunchedAt < end && p.Decision != PunchDecision.Rejected && p.Id != c.PunchId)
             .OrderBy(p => p.PunchedAt).Select(p => p.PunchedAt).ToListAsync(ct);
-        return new ApprovalDescription(ApprovalDescription.Facts(("employee", e.FullName), ("orgUnit", unit), ("punchAt", $"{local:yyyy-MM-dd HH:mm}"),
+        return new ApprovalDescription(ApprovalDescription.Facts(("employee", e.FullName), ("orgUnit", unit), ("punchAt", $"{local:yyyy-MM-dd HH:mm}{PunchCorrectionService.Word(c.Kind)}"),
             ("dayPunches", punches.Count == 0 ? "—" : string.Join("، ", punches.Select(p => $"{HrCommon.ToLocal(p):HH:mm}"))), ("reason", c.Reason)), [], []);
     }
 

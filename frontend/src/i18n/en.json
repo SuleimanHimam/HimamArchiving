@@ -2079,7 +2079,7 @@
       "confirmClose": "Close attendance for {{month}}? Its exceptions cannot change afterwards.",
       "closed": "Month closed",
       "importTitle": "Import punches",
-      "importHint": "One line per punch: employee number, Palestine date-time (2026-10-05 08:30), optional device code. The automatic device connector waits for the device type decision.",
+      "importHint": "One line per punch: employee number, date and time in Palestine (2026-10-05 08:30), device code (optional), kind (optional): in, departure, return or out, or the state number of a ZKTeco device. A punch without a kind is read from its order.",
       "csv": "Punches",
       "import": "Import",
       "importResult": "Imported {{imported}}, duplicates {{duplicates}}, errors {{errors}}",
@@ -2088,7 +2088,10 @@
       "closeTitle": "Monthly close",
       "isClosed": "Month closed",
       "pendingCount": "Pending exceptions: {{count}}",
-      "close": "Close month"
+      "close": "Close month",
+      "departures": "Departures",
+      "awayNow": "Only those out now ({{n}})",
+      "awaySince": "Out since {{time}}"
     },
     "dayState": {
       "Present": "Present",
@@ -2105,7 +2108,8 @@
       "Late": "Late",
       "EarlyLeave": "Left early",
       "MissingPunch": "Missing punch",
-      "Absent": "Absent"
+      "Absent": "Absent",
+      "Departure": "Out without a request"
     },
     "source": {
       "Device": "Device",
@@ -2377,14 +2381,47 @@
       "all": "All punches ({{n}})",
       "at": "{{site}}, {{meters}} m away",
       "mark": "Punches: {{n}}",
-      "kept": "Your location, its accuracy and the kind of device are kept with the punch. A refused try is kept with its distance from the site only."
+      "kept": "Your location, its accuracy and the kind of device are kept with the punch. A refused try is kept with its distance from the site only.",
+      "kind": {
+        "In": "Clock in",
+        "Departure": "Leave for a departure",
+        "Return": "Back from the departure",
+        "Out": "Clock out"
+      },
+      "kindLabel": "Kind of punch",
+      "doneKind": "{{kind}}: punched at {{time}} in “{{site}}”",
+      "backToWork": "Back to work",
+      "noEntry": "Your punch in has not reached us today. If you punched at the device, go on: it will show when the devices’ punches arrive.",
+      "goOn": "Go on",
+      "outWhileAway": "You have not punched your return from the departure. Its time will count until now.",
+      "early": "{{left}} left to the end of your shift",
+      "earlyDeparture": "I will be back before the shift ends, or I have a departure request",
+      "earlyOut": "My day is over. Recorded as leaving early",
+      "awaySince": "On a departure since {{time}} ({{for}})",
+      "notCounted": "not counted",
+      "inferred": "inferred from the order",
+      "monthUsed": "{{type}}: {{used}} of {{limit}} hours used this month, {{left}} left",
+      "reason": "Reason for leaving",
+      "backAt": "Expected back",
+      "askManager": "Send a departure request for approval",
+      "unasked": "You will be recorded as leaving without a request, and your direct manager is told why.",
+      "willExceed": "You will go over the monthly limit by about {{over}}. You may go on; HR decides how the excess counts.",
+      "goAndAsk": "Punch out and send the request",
+      "go": "Punch out",
+      "requestSent": "The departure request was sent for approval",
+      "requestFailed": "You were punched out, but the request was not sent: {{why}}",
+      "hours": "{{n}} h",
+      "minutes": "{{n}} min",
+      "noRequest": "no approved request",
+      "overRequest": "{{over}} of it over the request"
     },
     "depart": {
       "title": "Departures of {{month}}",
       "limit": "Monthly limit",
       "remaining": "Remaining",
       "withThis": "Departures this month with this request: {{total}} of {{limit}} hours",
-      "over": "Over the monthly limit by {{hours}} hours"
+      "over": "Over the monthly limit by {{hours}} hours",
+      "unasked": "{{hours}} of it without a request"
     },
     "doubt": {
       "undecidedOnly": "Only those not reviewed",
@@ -2414,6 +2451,7 @@
       "meters": "{{n}} m",
       "reason": {
         "OnLeave": "Punched on a day of approved leave",
+        "OutOfOrder": "Does not follow from the punches before it",
         "SharedDevice": "The same device punched for someone else that day",
         "SamePoint": "Exactly the same coordinates on three days or more",
         "TooExact": "More exact than phones can be",

@@ -73,12 +73,13 @@ public sealed record LeaveCheckDto(decimal Quantity, decimal? Balance, decimal? 
     /// <summary>Weekly days off and holidays were counted too: the employee works by a roster that is not out yet.</summary>
     bool AllDaysCounted = false);
 
-/// <summary>A month's departures of one type against its limit. Used are approved, pending still with the approvers.</summary>
+/// <summary>A month's departures of one type against its limit. Used are approved: the time really taken where the punches show
+/// it, otherwise what was asked for. Pending are still with the approvers. Unasked: hours out that no request covers.</summary>
 public sealed record DepartureUsageDto(long LeaveTypeId, string LeaveTypeName, int Year, int Month, decimal LimitHours,
-    decimal Used, decimal Pending)
+    decimal Used, decimal Pending, decimal Unasked = 0)
 {
-    public decimal Remaining => Math.Max(0, LimitHours - Used - Pending);
-    public decimal Over => Math.Max(0, Used + Pending - LimitHours);
+    public decimal Remaining => Math.Max(0, LimitHours - Used - Pending - Unasked);
+    public decimal Over => Math.Max(0, Used + Pending + Unasked - LimitHours);
 }
 
 public sealed record LeaveBalanceDto(long LeaveTypeId, string LeaveTypeName, string Unit, int Year,
@@ -189,7 +190,8 @@ public interface IShiftService
 // ---- Attendance ----
 
 /// <summary>PunchedAt is ISO 8601; without an offset it is read as Asia/Hebron wall-clock time.</summary>
-public sealed record PunchImportLine(string EmployeeNumber, string PunchedAt, string? DeviceCode);
+/// <param name="Kind">In, Out, Departure or Return, or the state a ZKTeco device gives (0 in, 1 out, 2 break out, 3 break in); may be left out.</param>
+public sealed record PunchImportLine(string EmployeeNumber, string PunchedAt, string? DeviceCode, string? Kind = null);
 public sealed record ImportPunchesRequest(string Source, IReadOnlyList<PunchImportLine> Lines);
 public sealed record ImportPunchesResult(int Imported, int Duplicates, IReadOnlyList<string> Errors);
 
@@ -197,7 +199,9 @@ public sealed record ProcessAttendanceRequest(DateOnly From, DateOnly To);
 
 /// <summary>Where the employee's device says it is, and how sure it is (metres).</summary>
 /// <param name="DeviceId">A random id the browser keeps for itself, to tell one device from another.</param>
-public sealed record LocationPunchRequest(decimal Latitude, decimal Longitude, decimal Accuracy, string? DeviceId = null);
+/// <param name="Kind">What it is for (<see cref="Archiving.Domain.Hr.PunchKind"/> by name).</param>
+/// <param name="Note">Why the employee leaves, when no request says it.</param>
+public sealed record LocationPunchRequest(decimal Latitude, decimal Longitude, decimal Accuracy, string? DeviceId = null, string? Kind = null, string? Note = null);
 
 /// <summary>A punch that deserves a second look, and why (<see cref="Archiving.Domain.Hr.PunchDoubt"/> by name).</summary>
 public sealed record DoubtfulPunchDto(long Id, long EmployeeId, string EmployeeNumber, string EmployeeName, DateTime At, string? SiteName,
@@ -218,12 +222,19 @@ public sealed record PunchReviewDto(int Checked, IReadOnlyList<DoubtfulPunchDto>
 public sealed record PunchSiteDto(long Id, string Name, bool HasLocation, int RadiusMeters);
 public sealed record MyPunchDto(DateTime At, string Source, string? SiteName, int? DistanceMeters,
     /// <summary>HR did not accept it: it counts for nothing, and this is why.</summary>
-    bool Rejected = false, string? DecisionNote = null);
+    bool Rejected = false, string? DecisionNote = null,
+    /// <summary>In, Departure, Return or Out; Inferred when nobody said so. Counted: not a repeated or an impossible one.</summary>
+    string? Kind = null, bool Inferred = false, bool Counted = true);
+
+/// <summary>Time out of work during the shift. Over: the minutes no request covers. Open: not back yet.</summary>
+public sealed record DepartureSpanDto(string From, string? To, int Minutes, int Approved, int Over, string? RequestNumber, string? TypeName, bool Inferred, bool Open);
+/// <summary>A departure asked for today, approved or not yet.</summary>
+public sealed record TodayDepartureDto(long LeaveRequestId, string TypeName, string FromTime, string ToTime, string Status);
 
 /// <summary>Time is HH:mm on the Asia/Hebron clock.</summary>
 public sealed record PunchCorrectionDto(long Id, string? RequestNumber, DateOnly Date, string Time, string Reason, string Status,
-    string? DecisionNote, DateTime? DecidedAt, DateTime CreatedAt, long? ApprovalRequestId, long? RequesterUserId);
-public sealed record CreatePunchCorrectionRequest(DateOnly Date, string Time, string Reason);
+    string? DecisionNote, DateTime? DecidedAt, DateTime CreatedAt, long? ApprovalRequestId, long? RequesterUserId, string? Kind = null);
+public sealed record CreatePunchCorrectionRequest(DateOnly Date, string Time, string Reason, string? Kind = null);
 
 public interface IPunchCorrectionService
 {
@@ -234,14 +245,22 @@ public interface IPunchCorrectionService
     Task<Result<PunchCorrectionDto>> WithdrawAsync(long id, string reason, CancellationToken ct = default);
     Task<Result<ApprovalProgressDto>> ProgressAsync(long id, CancellationToken ct = default);
 }
-public sealed record MyPunchStatusDto(bool Enabled, int MaxAccuracyMeters, IReadOnlyList<PunchSiteDto> Sites, IReadOnlyList<MyPunchDto> Today);
+/// <param name="State">None (no punch yet), In, Away (on a departure) or Left.</param>
+/// <param name="ShiftStart">HH:mm, like <paramref name="ShiftEnd"/>; null when no shift is set for today.</param>
+public sealed record MyPunchStatusDto(bool Enabled, int MaxAccuracyMeters, IReadOnlyList<PunchSiteDto> Sites, IReadOnlyList<MyPunchDto> Today,
+    string State = "None", DateTime? AwaySince = null, string? ShiftStart = null, string? ShiftEnd = null,
+    IReadOnlyList<TodayDepartureDto>? Departures = null, IReadOnlyList<DepartureUsageDto>? Month = null);
 public sealed record ProcessAttendanceResult(int Days, int Exceptions);
 
 public sealed record AttendanceDayDto(long EmployeeId, string EmployeeNumber, string EmployeeName, DateOnly Date,
     string? ShiftName, string? FirstIn, string? LastOut, IReadOnlyList<string> Sources, string State,
     IReadOnlyList<AttendanceExceptionDto> Exceptions,
     /// <summary>Every punch of the day with where it was taken, in order. Filled for the employee's own days only.</summary>
-    IReadOnlyList<MyPunchDto>? Punches = null);
+    IReadOnlyList<MyPunchDto>? Punches = null,
+    /// <summary>Times out of work during the shift, by the punches.</summary>
+    IReadOnlyList<DepartureSpanDto>? Departures = null,
+    /// <summary>HH:mm: out on a departure since then, and not back.</summary>
+    string? AwaySince = null);
 
 public sealed record AttendanceExceptionDto(long Id, long EmployeeId, string EmployeeName, DateOnly Date, string Kind,
     int Minutes, string Status, string? Resolution, string? ResolutionNote, DateTime? ResolvedAt);

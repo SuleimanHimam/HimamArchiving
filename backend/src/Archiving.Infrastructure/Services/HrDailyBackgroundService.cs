@@ -35,6 +35,7 @@ public sealed class HrDailyBackgroundService(
                 if (!await lease.HoldAsync("hr-daily", stoppingToken)) continue;
                 var today = HrCommon.TodayLocal();
                 await ExecuteDueActionsAsync(today, stoppingToken);
+                await RemindAwayAsync(stoppingToken);
                 // Each month is reported once, so looking again the same day would only read.
                 if (_rostersChecked != today) { await CheckRostersAsync(today, stoppingToken); _rostersChecked = today; }
             }
@@ -66,6 +67,12 @@ public sealed class HrDailyBackgroundService(
             if (error is DomainException) logger.LogWarning("Personnel action {Id} could not take effect: {Reason}", id, error.Message);
             else logger.LogError(error, "Personnel action {Id} could not take effect", id);
         }
+    }
+
+    private async Task RemindAwayAsync(CancellationToken ct)
+    {
+        using var scope = scopeFactory.CreateScope();
+        await DepartureReminder.NotifyAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), DateTime.UtcNow, ct);
     }
 
     private async Task CheckRostersAsync(DateOnly today, CancellationToken ct)

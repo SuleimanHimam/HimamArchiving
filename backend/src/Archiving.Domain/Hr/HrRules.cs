@@ -54,22 +54,12 @@ public static class AttendanceClassifier
 
     /// <summary>
     /// Findings for one scheduled shift from the local punch times. No punch → absent; one punch → missing
-    /// punch; otherwise first punch after start + grace → late, last punch before end − grace → early leave.
+    /// punch; otherwise first punch after start + grace → late, last punch before end − grace → early leave. <see cref="PunchDay"/>
+    /// reads the rest of the day.
     /// </summary>
     public static IReadOnlyList<AttendanceFinding> Classify(ShiftWindow w, IEnumerable<DateTime> punchesLocal)
     {
-        var inWindow = punchesLocal.Where(p => p >= w.StartLocal - EarlyWindow && p <= w.EndLocal + LateWindow)
-            .Order().ToList();
-        var shiftMinutes = (int)(w.EndLocal - w.StartLocal).TotalMinutes;
-        if (inWindow.Count == 0) return [new(AttendanceExceptionKind.Absent, shiftMinutes)];
-        if (inWindow.Count == 1) return [new(AttendanceExceptionKind.MissingPunch, 0)];
-
-        var found = new List<AttendanceFinding>();
-        var late = (int)Math.Floor((inWindow[0] - w.StartLocal).TotalMinutes);
-        if (late > w.GraceMinutes) found.Add(new(AttendanceExceptionKind.Late, late));
-        var early = (int)Math.Floor((w.EndLocal - inWindow[^1]).TotalMinutes);
-        if (early > w.GraceMinutes) found.Add(new(AttendanceExceptionKind.EarlyLeave, early));
-        return found;
+        return PunchDay.Read(punchesLocal.Select((p, i) => new PunchMark(i, p)), w, [], DateTime.MaxValue).Findings;
     }
 }
 
