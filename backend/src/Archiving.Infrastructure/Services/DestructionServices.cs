@@ -296,6 +296,9 @@ public sealed class DestructionService(
                     var applied = await storage.CryptoShredAsync(att.StorageKey, ct);
                     att.ContentDestroyed = true;
                     att.ContentDestroyedAt = now;
+                    // Its words are content too.
+                    att.ExtractedText = null;
+                    db.DocumentWords.RemoveRange(await db.DocumentWords.Where(w => w.AttachmentId == att.Id).ToListAsync(ct));
                     // Fixity void: the original SHA-256 is retained in the certificate; the bytes are gone.
                     db.FixityChecks.Add(new FixityCheck
                     {

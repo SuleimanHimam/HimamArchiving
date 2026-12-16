@@ -58,7 +58,9 @@ public class Document : SoftDeleteEntity
     public long? OwnerPositionId { get; set; }                 // responsible seat
     public ConfidentialityLevel Confidentiality { get; set; } = ConfidentialityLevel.Internal;
     public DocumentStatus Status { get; set; } = DocumentStatus.Active;
-    public string? Keywords { get; set; }                      // space/comma separated; covered by full-text index
+    public string? Keywords { get; set; }                      // space/comma separated
+    /// <summary>Number, title, keywords and description as they are searched. Kept by the database context; null = not filled in yet.</summary>
+    public string? SearchText { get; set; }
     public int RetentionMonths { get; set; }
     public DateOnly? DocumentDate { get; set; }
     public DateOnly? ExpiryDate { get; set; }                  // computed from retention; drives lifecycle alerts
@@ -187,7 +189,9 @@ public class DocumentAttachment : BaseEntity
     public DateTime? ContentDestroyedAt { get; set; }
 
     // Full-text search (extracted from the file: embedded PDF text or OCR for scans)
-    public string? ExtractedText { get; set; }                 // searchable text content
+    public string? ExtractedText { get; set; }                 // the words of the file, as read
+    /// <summary>When its words were put in the index (<see cref="DocumentWord"/>); null = not yet.</summary>
+    public DateTime? WordsIndexedAt { get; set; }
     public TextExtractionStatus ExtractionStatus { get; set; } = TextExtractionStatus.Pending;
     public string? ExtractionSource { get; set; }              // "Embedded" | "OCR"
     public DateTime? TextExtractedAt { get; set; }
@@ -200,6 +204,21 @@ public class DocumentAttachment : BaseEntity
     public string? PreservationNote { get; set; }              // validator output / why a copy wasn't made
 
     public Document Document { get; set; } = null!;
+}
+
+/// <summary>A word of the files, folded as it is searched. Each is held once, so looking through all of them is quick.</summary>
+public class SearchWord
+{
+    public int Id { get; set; }
+    public string Word { get; set; } = string.Empty;
+}
+
+/// <summary>Which file of which document holds a word.</summary>
+public class DocumentWord
+{
+    public int WordId { get; set; }
+    public long DocumentId { get; set; }
+    public long AttachmentId { get; set; }
 }
 
 /// <summary>OAIS role of a stored file: the submitted original (SIP) or the long-term

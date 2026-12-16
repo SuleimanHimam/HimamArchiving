@@ -20,6 +20,8 @@ public interface IDocumentService
 
     // Documents
     Task<PagedResult<DocumentListItem>> ListAsync(DocumentQuery query, CancellationToken ct = default);
+    /// <summary>The first documents that hold every word of <paramref name="search"/>: by their own data, or (inside) by the words of their files.</summary>
+    Task<DocumentSearchResult> SearchAsync(string? search, bool inside, int take, CancellationToken ct = default);
     Task<Result<DocumentDetail>> GetAsync(long id, CancellationToken ct = default);
 
     /// <summary>The document's verification code, issued on the spot if it has none yet.</summary>

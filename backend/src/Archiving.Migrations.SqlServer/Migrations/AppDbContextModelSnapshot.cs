@@ -2054,6 +2054,11 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<int>("RetentionMonths")
                         .HasColumnType("int");
 
+                    b.Property<string>("SearchText")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(max)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<DateTime?>("SentToArchiveAtUtc")
                         .HasColumnType("datetime2");
 
@@ -2213,11 +2218,16 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<int>("Version")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("WordsIndexedAt")
+                        .HasColumnType("datetime2");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DocumentId");
 
                     b.HasIndex("ExtractionStatus");
+
+                    b.HasIndex("WordsIndexedAt");
 
                     b.ToTable("DocumentAttachments");
                 });
@@ -2515,6 +2525,24 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.HasIndex("OrgUnitId");
 
                     b.ToTable("DocumentTypes");
+                });
+
+            modelBuilder.Entity("Archiving.Domain.Entities.DocumentWord", b =>
+                {
+                    b.Property<int>("WordId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("AttachmentId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("WordId", "DocumentId", "AttachmentId");
+
+                    b.HasIndex("AttachmentId");
+
+                    b.ToTable("DocumentWords");
                 });
 
             modelBuilder.Entity("Archiving.Domain.Entities.EscalationLog", b =>
@@ -4713,6 +4741,28 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .IsUnique();
 
                     b.ToTable("RoomConnections");
+                });
+
+            modelBuilder.Entity("Archiving.Domain.Entities.SearchWord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Word")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Word")
+                        .IsUnique();
+
+                    b.ToTable("SearchWords");
                 });
 
             modelBuilder.Entity("Archiving.Domain.Entities.Shelf", b =>
@@ -10608,6 +10658,21 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("OrgUnit");
+                });
+
+            modelBuilder.Entity("Archiving.Domain.Entities.DocumentWord", b =>
+                {
+                    b.HasOne("Archiving.Domain.Entities.DocumentAttachment", null)
+                        .WithMany()
+                        .HasForeignKey("AttachmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Archiving.Domain.Entities.SearchWord", null)
+                        .WithMany()
+                        .HasForeignKey("WordId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Archiving.Domain.Entities.ExternalContact", b =>

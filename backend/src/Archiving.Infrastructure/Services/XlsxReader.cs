@@ -92,7 +92,7 @@ internal static class XlsxReader
         return n - 1;
     }
 
-    private static XDocument Part(ZipArchive zip, string path)
+    internal static XDocument Part(ZipArchive zip, string path)
     {
         var entry = zip.GetEntry(path) ?? throw new InvalidDataException(path);
         if (entry.Length > MaxPart) throw new InvalidDataException("too large");

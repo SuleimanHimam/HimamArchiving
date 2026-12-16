@@ -20,6 +20,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Archiving.Infrastructure\Archiving.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Archiving.Api\Archiving.Api.csproj" />
   </ItemGroup>

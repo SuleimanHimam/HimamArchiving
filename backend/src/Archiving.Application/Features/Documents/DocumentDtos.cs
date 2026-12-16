@@ -62,6 +62,16 @@ public sealed record UpdateDocumentCategoryRequest(long? ParentId, string Name, 
 
 // ---- Documents ----
 
+/// <summary>A piece of text around a word found; Hit = the word itself.</summary>
+public sealed record DocumentSnippetPart(string Text, bool Hit);
+/// <summary>CutBefore / CutAfter: the text goes on there.</summary>
+public sealed record DocumentSnippet(IReadOnlyList<DocumentSnippetPart> Parts, bool CutBefore, bool CutAfter);
+/// <summary>FileName: the file the words are in, when they are inside one. Hidden: they are, and the document is confidential,
+/// so they are read by opening it.</summary>
+public sealed record DocumentSearchHit(long Id, string DocumentNumber, string Title, string DocumentTypeName, string Status,
+    string? FileName, DocumentSnippet? Snippet, bool Hidden);
+public sealed record DocumentSearchResult(IReadOnlyList<DocumentSearchHit> Items, bool More);
+
 public sealed record DocumentListItem(
     long Id,
     string DocumentNumber,

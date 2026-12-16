@@ -445,13 +445,9 @@ public sealed class DocumentService(
 
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
-            var s = query.Search.Trim();
             // Words *inside* files, plus metadata and attachment file names.
-            var contentDocIds = await SearchAttachmentTextAsync(s, ct);
-            q = q.Where(d => d.DocumentNumber.Contains(s) || d.Title.Contains(s)
-                || (d.Keywords != null && d.Keywords.Contains(s))
-                || d.Attachments.Any(a => a.FileName.Contains(s))
-                || contentDocIds.Contains(d.Id));
+            var s = query.Search.Trim();
+            q = SearchText.Terms(s) is { Count: > 0 } terms ? await MatchingAsync(q, s, terms, ct) : q.Where(d => false);
         }
 
         var total = await q.CountAsync(ct);
@@ -1011,28 +1007,71 @@ public sealed class DocumentService(
             FileNumber = item.FileNumber,
         };
 
-    /// <summary>
-    /// Documents whose attachment text contains the search words.
-    ///
-    /// The two engines are asked in their own language. MySQL has the FULLTEXT index the
-    /// FullTextSearch migration created, so it gets MATCH … AGAINST. SQL Server is given a plain
-    /// LIKE scan: its equivalent (CONTAINS) needs a full-text catalogue, which needs the Full-Text
-    /// Search feature installed and a catalogue built per database — a deployment prerequisite this
-    /// system does not impose. Sending MySQL's syntax to SQL Server is what it used to do, and it
-    /// made every search on a SQL Server install fail with a syntax error.
-    /// </summary>
-    private async Task<List<long>> SearchAttachmentTextAsync(string search, CancellationToken ct)
-    {
-        if (db.Database.ProviderName?.Contains("MySql", StringComparison.OrdinalIgnoreCase) == true)
-            return await db.Database
-                .SqlQuery<long>($"SELECT DISTINCT DocumentId AS Value FROM DocumentAttachments WHERE MATCH(ExtractedText) AGAINST({search} IN NATURAL LANGUAGE MODE)")
-                .ToListAsync(ct);
+    private const int MaxSpellings = 1000, MaxPhraseFiles = 300;
 
-        return await db.DocumentAttachments
-            .Where(a => a.ExtractedText != null && EF.Functions.Like(a.ExtractedText, $"%{search}%"))
-            .Select(a => a.DocumentId)
-            .Distinct()
-            .ToListAsync(ct);
+    /// <summary>Documents that hold every word asked for, in their own data or inside their files. The index knows words and not
+    /// their order, so a phrase is looked for in the text of the newest files that hold all its words.</summary>
+    private async Task<IQueryable<Document>> MatchingAsync(IQueryable<Document> q, string raw, IReadOnlyList<string> terms, CancellationToken ct)
+    {
+        foreach (var term in terms)
+        {
+            var words = new List<List<int>>();
+            foreach (var part in term.Split(' ')) words.Add(await SpellingsAsync(part, ct));
+            if (words is [var only])
+            {
+                q = q.Where(d => d.SearchText!.Contains(term) || db.DocumentWords.Any(w => w.DocumentId == d.Id && only.Contains(w.WordId))
+                    || (d.SearchText == null && (d.DocumentNumber.Contains(raw) || d.Title.Contains(raw))));
+                continue;
+            }
+            var files = words.Aggregate(db.DocumentAttachments.AsNoTracking(), (f, ids) =>
+                f.Where(a => db.DocumentWords.Any(w => w.AttachmentId == a.Id && ids.Contains(w.WordId))));
+            var holding = (await files.OrderByDescending(a => a.Id).Take(MaxPhraseFiles).Select(a => new { a.DocumentId, a.FileName, a.ExtractedText }).ToListAsync(ct))
+                .Where(a => SearchText.Of($"{a.FileName}\n{a.ExtractedText}").Contains(term, StringComparison.Ordinal)).Select(a => a.DocumentId).Distinct().ToList();
+            q = q.Where(d => d.SearchText!.Contains(term) || holding.Contains(d.Id));
+        }
+        return q;
+    }
+
+    /// <summary>The words of the index that hold a piece of one, the nearest to it first. A piece in more words than the limit is in nearly every file anyway.</summary>
+    private Task<List<int>> SpellingsAsync(string part, CancellationToken ct) =>
+        db.SearchWords.AsNoTracking().Where(w => w.Word.Contains(part)).OrderBy(w => w.Word.Length).ThenBy(w => w.Id).Take(MaxSpellings).Select(w => w.Id).ToListAsync(ct);
+
+    public async Task<DocumentSearchResult> SearchAsync(string? search, bool inside, int take, CancellationToken ct = default)
+    {
+        var raw = search?.Trim() ?? string.Empty;
+        var terms = SearchText.Terms(raw);
+        // Two letters are in nearly every file.
+        if (terms.Count == 0 || raw.Length > 200 || terms.Max(t => t.Length) < (inside ? 3 : SearchText.MinChars)) return new DocumentSearchResult([], false);
+        take = Math.Clamp(take, 1, 20);
+
+        var readable = (await db.Documents.AsNoTracking().ReadableAsync(db, scope, currentUser, ct)).Where(d => d.IsLatestVersion);
+        var named = terms.Aggregate(readable, (q, term) => q.Where(d => d.SearchText!.Contains(term)));
+        var hits = await (inside ? (await MatchingAsync(readable, raw, terms, ct)).Where(d => !named.Any(n => n.Id == d.Id)) : named)
+            .OrderByDescending(d => d.DocumentNumber == raw).ThenByDescending(d => d.Id).Take(take + 1)
+            .Select(d => new { d.Id, d.DocumentNumber, d.Title, Type = d.DocumentType.Name, d.Status, d.Confidentiality }).ToListAsync(ct);
+        var more = hits.Count > take;
+        if (more) hits.RemoveAt(take);
+
+        var found = new Dictionary<long, (string File, DocumentSnippet? Snippet)>();
+        if (inside && hits.Count > 0)
+        {
+            var ids = hits.Select(h => h.Id).ToList();
+            var files = await db.DocumentAttachments.AsNoTracking().Where(a => ids.Contains(a.DocumentId) && a.WordsIndexedAt != null)
+                .OrderBy(a => a.Id).Select(a => new { a.DocumentId, a.FileName, a.ExtractedText }).ToListAsync(ct);
+            // Of the files of a document, the one with most of the words.
+            foreach (var g in files.GroupBy(f => f.DocumentId))
+            {
+                var best = g.MaxBy(f => SearchText.Of($"{f.FileName}\n{f.ExtractedText}") is var text ? terms.Count(t => text.Contains(t, StringComparison.Ordinal)) : 0)!;
+                found[g.Key] = (best.FileName, SearchText.Snippet(best.ExtractedText ?? string.Empty, terms));
+            }
+        }
+        return new DocumentSearchResult(hits.Select(h =>
+        {
+            var (file, snippet) = found.TryGetValue(h.Id, out var f) ? f : (null, null);
+            // Opening a confidential document is journaled, so its words are not shown before it is opened.
+            var secret = h.Confidentiality >= ConfidentialityLevel.Confidential;
+            return new DocumentSearchHit(h.Id, h.DocumentNumber, h.Title, h.Type, h.Status.ToString(), file, secret ? null : snippet, secret && snippet is not null);
+        }).ToList(), more);
     }
 
     /// <summary>Every box under a place, however deep it sits: a shelf's boxes, a cabinet's

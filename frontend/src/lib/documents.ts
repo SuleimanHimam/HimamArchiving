@@ -248,7 +248,19 @@ export interface DocumentVerification {
   qrPath: string
 }
 
+/** One document found by the search box. hidden: the words are inside it, and it is confidential, so they are read by opening it. */
+export interface DocumentSearchHit {
+  id: number; documentNumber: string; title: string; documentTypeName: string; status: string
+  fileName: string | null
+  snippet: { parts: { text: string; hit: boolean }[]; cutBefore: boolean; cutAfter: boolean } | null
+  hidden: boolean
+}
+export interface DocumentSearchResult { items: DocumentSearchHit[]; more: boolean }
+
 export const documents = {
+  /** inside: by the words of the files only; otherwise by number, title, keywords and description. */
+  search: (q: string, inside: boolean, signal?: AbortSignal) =>
+    api.get<DocumentSearchResult>('/documents/search', { params: { q, inside }, signal }).then((r) => r.data),
   list: (params: { search?: string; status?: number; documentTypeId?: number; page?: number; pageSize?: number;
     dateFrom?: string; dateTo?: string; favoritesOnly?: boolean; sharedWithMe?: boolean; folderId?: number;
     /** Only documents filed into no folder — the file browser's root listing. */

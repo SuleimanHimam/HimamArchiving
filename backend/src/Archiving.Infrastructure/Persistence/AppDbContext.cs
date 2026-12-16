@@ -46,6 +46,8 @@ public class AppDbContext : DbContext
     public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentAttachment> DocumentAttachments => Set<DocumentAttachment>();
+    public DbSet<SearchWord> SearchWords => Set<SearchWord>();
+    public DbSet<DocumentWord> DocumentWords => Set<DocumentWord>();
 
     // Per-user features
     public DbSet<Folder> Folders => Set<Folder>();
@@ -222,9 +224,20 @@ public class AppDbContext : DbContext
     /// Events fire only after a successful save, and after Ids are assigned to new rows.</summary>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        KeepSearchText();
         var result = await base.SaveChangesAsync(cancellationToken);
         if (_publisher is not null) await DispatchDomainEventsAsync(cancellationToken);
         return result;
+    }
+
+    internal static string SearchTextOf(Document d) => Services.SearchText.Of($"{d.DocumentNumber} {d.Title} {d.Keywords} {d.Description}");
+
+    /// <summary>What is searched follows what it is made of, whoever changes it.</summary>
+    private void KeepSearchText()
+    {
+        foreach (var e in ChangeTracker.Entries<Document>())
+            if (e.State == EntityState.Added || e.State == EntityState.Modified && (e.Property(x => x.Title).IsModified || e.Property(x => x.Keywords).IsModified
+                    || e.Property(x => x.Description).IsModified || e.Property(x => x.DocumentNumber).IsModified)) e.Entity.SearchText = SearchTextOf(e.Entity);
     }
 
     private async Task DispatchDomainEventsAsync(CancellationToken ct)
@@ -389,6 +402,14 @@ public class AppDbContext : DbContext
         b.Entity<Document>().Property(x => x.Keywords).HasColumnType(LongText);
         b.Entity<DocumentAttachment>().Property(x => x.ExtractedText).HasColumnType(LongText);
         b.Entity<DocumentAttachment>().HasIndex(x => x.ExtractionStatus);
+        // Already folded when stored, so it is compared byte by byte: several times faster than by the rules of a language.
+        var bytes = Database.ProviderName == "Microsoft.EntityFrameworkCore.SqlServer" ? "Latin1_General_100_BIN2" : null;
+        b.Entity<Document>().Property(x => x.SearchText).HasColumnType(LongText).UseCollation(bytes);
+        b.Entity<SearchWord>().Property(x => x.Word).HasMaxLength(Services.SearchText.MaxWord).UseCollation(bytes);
+        b.Entity<SearchWord>().HasIndex(x => x.Word).IsUnique();
+        b.Entity<DocumentWord>().HasKey(x => new { x.WordId, x.DocumentId, x.AttachmentId });
+        b.Entity<DocumentWord>().HasIndex(x => x.AttachmentId);
+        b.Entity<DocumentAttachment>().HasIndex(x => x.WordsIndexedAt);
         b.Entity<DocumentNote>().Property(x => x.Content).HasColumnType(LongText);
         b.Entity<DocumentNote>().HasIndex(x => x.DocumentId);
         b.Entity<DocumentNote>().HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
@@ -630,6 +651,10 @@ public class AppDbContext : DbContext
         // ---- Cascade: attachments follow their document; everything else restricts ----
         foreach (var fk in b.Model.GetEntityTypes().SelectMany(t => t.GetForeignKeys()))
             fk.DeleteBehavior = DeleteBehavior.Restrict;
+
+        // The index must never be what keeps a file from being removed.
+        b.Entity<DocumentWord>().HasOne<SearchWord>().WithMany().HasForeignKey(x => x.WordId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<DocumentWord>().HasOne<DocumentAttachment>().WithMany().HasForeignKey(x => x.AttachmentId).OnDelete(DeleteBehavior.Cascade);
 
         b.Entity<Document>()
             .HasMany(d => d.Attachments)
