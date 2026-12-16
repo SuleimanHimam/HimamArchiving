@@ -174,6 +174,8 @@ export interface DocumentDetail extends DocumentListItem {
   canSendToArchive?: boolean
   canAttach?: boolean
   canRemoveAttachments?: boolean
+  /** Files taken off it, for whoever may bring them back. */
+  removedAttachments?: { id: number; fileName: string; sizeBytes: number; removedAt: string | null; removedByName: string | null }[] | null
   /** It is in the archive, and the caller may move it to another box. */
   canMoveBox?: boolean
   /** Why its date ended the retention at once, or why the date was changed. */
@@ -327,6 +329,8 @@ export const documents = {
 
   removeAttachment: (id: number, attachmentId: number) =>
     api.delete(`/documents/${id}/attachments/${attachmentId}`),
+  restoreAttachment: (id: number, attachmentId: number) =>
+    api.post(`/documents/${id}/attachments/${attachmentId}/restore`),
 
   // Upload an image that came from a scanner; the server outputs the chosen format (pdf | jpg | png)
   // and flags the attachment as scanned.

@@ -283,6 +283,13 @@
     }
   },
   "documents": {
+    "removed": {
+      "title": "مرفقات محذوفة ({{n}})",
+      "restore": "استرجاع",
+      "restored": "استُرجع المرفق",
+      "failed": "تعذّر استرجاع المرفق",
+      "confirm": "حذف المرفق «{{name}}»؟ يمكن استرجاعه من «مرفقات محذوفة» قبل الأرشفة."
+    },
     "moveToFolder": "نقل إلى مجلد",
     "pendingDisposal": "على هذه الوثيقة طلب إتلاف قائم. لا تتغيّر حتى يُبتّ فيه.",
     "dateReason": "سبب تاريخ الوثيقة",
@@ -762,6 +769,7 @@
       "AttachmentAdded": "إضافة مرفق",
       "ScannedAttachmentAdded": "إضافة مسح ضوئي",
       "AttachmentRemoved": "حذف مرفق",
+      "AttachmentRestored": "استرجاع مرفق",
       "DispositionAutoCreated": "انتهاء مدة الحفظ",
       "Reject": "رفض",
       "Return": "إرجاع",
@@ -1105,6 +1113,7 @@
       "AttachmentAdded": "أُضيف مرفق إلى",
       "ScannedAttachmentAdded": "أُضيف مسح ضوئي إلى",
       "AttachmentRemoved": "حُذف مرفق من",
+      "AttachmentRestored": "استُرجع مرفق إلى",
       "Restored": "استُرجع",
       "DispositionRequested": "طُلب التصرّف بـ",
       "DispositionAutoCreated": "انتهت مدة حفظ",

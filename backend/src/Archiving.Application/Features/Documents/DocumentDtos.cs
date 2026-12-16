@@ -174,6 +174,9 @@ public sealed record TrashItem(
     DateTime? DeletedAt,
     string? DeletedByName);
 
+/// <summary>A file taken off a document: still in the store, and it can be brought back.</summary>
+public sealed record RemovedAttachmentDto(long Id, string FileName, long SizeBytes, DateTime? RemovedAt, string? RemovedByName);
+
 public sealed record DocumentDetail(
     long Id,
     string DocumentNumber,
@@ -222,7 +225,9 @@ public sealed record DocumentDetail(
     bool CanRequestDisposal = false,
     /// <summary>It is in the archive, and the caller may move it to another box.</summary>
     bool CanMoveBox = false,
-    string? DateReason = null);
+    string? DateReason = null,
+    /// <summary>Files taken off it, for whoever may bring them back; null for anybody else.</summary>
+    IReadOnlyList<RemovedAttachmentDto>? RemovedAttachments = null);
 
 public sealed record CreateDocumentRequest(
     string Title,

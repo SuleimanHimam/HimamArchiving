@@ -351,6 +351,14 @@ public sealed class DocumentsController(
         return r.Succeeded ? NoContent() : NotFound(new { error = r.Error });
     }
 
+    [HttpPost("{id:long}/attachments/{attachmentId:long}/restore")]
+    [HasPermission("Documents.Edit")]
+    public async Task<IActionResult> RestoreAttachment(long id, long attachmentId, CancellationToken ct)
+    {
+        var r = await service.RestoreAttachmentAsync(id, attachmentId, ct);
+        return r.Succeeded ? NoContent() : BadRequest(new { error = r.Error });
+    }
+
     /// <summary>Merges all of a document's attachments into one PDF (for "print all attachments").</summary>
     [HttpGet("{id:long}/attachments/combined")]
     [HasPermission("Documents.Print")]

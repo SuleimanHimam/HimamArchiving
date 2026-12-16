@@ -1,4 +1,4 @@
-import { ArrowRight, Star, Download, Users, Pencil, Printer, PackageCheck, Archive, X, Scan } from 'lucide-react'
+import { ArrowRight, Star, Download, Users, Pencil, Printer, PackageCheck, Archive, X, Scan, Undo2 } from 'lucide-react'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { AxiosError } from 'axios'
@@ -325,7 +325,7 @@ export default function DocumentDetailPage() {
   }
 
   async function removeAttachment(attachmentId: number, fileName: string) {
-    if (!(await confirm({ message: `حذف المرفق «${fileName}»؟ لا يمكن التراجع.`, destructive: true }))) return
+    if (!(await confirm({ message: t('documents.removed.confirm', { name: fileName }), destructive: true }))) return
     setBusy(true); setError('')
     try {
       await documents.removeAttachment(docId, attachmentId)
@@ -334,6 +334,18 @@ export default function DocumentDetailPage() {
     } catch (err) {
       const ax = err as { response?: { data?: { error?: string } } }
       toast.error(ax.response?.data?.error ?? 'تعذّر حذف المرفق')
+    } finally { setBusy(false) }
+  }
+
+  async function restoreAttachment(attachmentId: number) {
+    setBusy(true)
+    try {
+      await documents.restoreAttachment(docId, attachmentId)
+      await load()
+      toast.success(t('documents.removed.restored'))
+    } catch (err) {
+      const ax = err as { response?: { data?: { error?: string } } }
+      toast.error(ax.response?.data?.error ?? t('documents.removed.failed'))
     } finally { setBusy(false) }
   }
 
@@ -554,6 +566,26 @@ export default function DocumentDetailPage() {
               </li>
             ))}
           </ul>
+
+          {!!doc.removedAttachments?.length && (
+            <details>
+              <summary className="muted">{t('documents.removed.title', { n: doc.removedAttachments.length })}</summary>
+              <ul className="attach-list">
+                {doc.removedAttachments.map((a) => (
+                  <li key={a.id} className="attach-item">
+                    <span className="attach-meta">
+                      <span className="attach-fname"><bdi>{a.fileName}</bdi></span>
+                      <span className="attach-time">{[a.removedByName, a.removedAt && dateTime(a.removedAt)].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <span className="attach-actions">
+                      <span className="attach-size mono">{formatBytes(a.sizeBytes)}</span>
+                      <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void restoreAttachment(a.id)}><Undo2 size={14} aria-hidden /> {t('documents.removed.restore')}</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           {doc.isLocked && (
             <p className="muted">الوثيقة مؤرشفة ومقفلة: لا يُحذف منها مرفق، وما يضيفه الأرشيف يُسجَّل كإصدار جديد.</p>

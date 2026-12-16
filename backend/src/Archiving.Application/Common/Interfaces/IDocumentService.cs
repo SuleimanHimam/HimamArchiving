@@ -59,5 +59,7 @@ public interface IDocumentService
         long documentId, string fileName, string contentType, Stream content,
         bool isScanned = false, CancellationToken ct = default);
     Task<Result<AttachmentDownload>> DownloadAttachmentAsync(long documentId, long attachmentId, CancellationToken ct = default);
+    /// <summary>Takes a file off a document. It stays in the store until the document is destroyed.</summary>
     Task<Result<bool>> RemoveAttachmentAsync(long documentId, long attachmentId, CancellationToken ct = default);
+    Task<Result<bool>> RestoreAttachmentAsync(long documentId, long attachmentId, CancellationToken ct = default);
 }

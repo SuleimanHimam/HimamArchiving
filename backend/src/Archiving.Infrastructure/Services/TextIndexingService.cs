@@ -90,7 +90,7 @@ public sealed class TextIndexingService(
             var text = AppDbContext.SearchTextOf(d);
             await db.Documents.IgnoreQueryFilters().Where(x => x.Id == d.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SearchText, text), ct);
         }
-        var files = await db.DocumentAttachments.IgnoreQueryFilters()
+        var files = await db.DocumentAttachments
             .Where(a => a.WordsIndexedAt == null && a.ExtractionStatus != TextExtractionStatus.Pending).OrderBy(a => a.Id).Take(batch * 5).ToListAsync(ct);
         foreach (var a in files) await IndexWordsAsync(a, ct);
         return docs.Count + files.Count;

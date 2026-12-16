@@ -53,7 +53,7 @@ public sealed class MetricsSnapshotBackgroundService(
         await Add("DispositionBacklog", await db.DispositionRequests.CountAsync(
             r => r.Status == DispositionStatus.PendingVerification || r.Status == DispositionStatus.PendingFinalApproval, ct));
         await Add("TasksCompleted", await db.WorkflowTasks.CountAsync(t => t.CompletedAt >= dayStart && t.CompletedAt < dayEnd, ct));
-        await Add("StorageUsageBytes", await db.DocumentAttachments.SumAsync(a => (long?)a.SizeBytes, ct) ?? 0);
+        await Add("StorageUsageBytes", await db.DocumentAttachments.IgnoreQueryFilters().SumAsync(a => (long?)a.SizeBytes, ct) ?? 0);
 
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Captured daily metric snapshot for {Date:yyyy-MM-dd}", today);

@@ -2144,6 +2144,12 @@ namespace Archiving.Migrations.SqlServer.Migrations
                     b.Property<long?>("CreatedBy")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("DeletedBy")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("DocumentId")
                         .HasColumnType("bigint");
 
@@ -2171,6 +2177,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsEncrypted")
                         .HasColumnType("bit");

@@ -619,6 +619,7 @@ public class AppDbContext : DbContext
         // ---- Soft-delete query filters ----
         b.Entity<User>().HasQueryFilter(x => !x.IsDeleted);
         b.Entity<Document>().HasQueryFilter(x => !x.IsDeleted);
+        b.Entity<DocumentAttachment>().HasQueryFilter(x => !x.IsDeleted);
         b.Entity<UserFile>().HasQueryFilter(x => !x.IsDeleted);
         b.Entity<UserFile>(e =>
         {
