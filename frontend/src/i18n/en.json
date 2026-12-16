@@ -283,6 +283,13 @@
     }
   },
   "documents": {
+    "removed": {
+      "title": "Removed files ({{n}})",
+      "restore": "Restore",
+      "restored": "The file was restored",
+      "failed": "The file could not be restored",
+      "confirm": "Remove “{{name}}”? It can be restored from “Removed files” until the document is archived."
+    },
     "moveToFolder": "Move to folder",
     "pendingDisposal": "A destruction of this document has been requested. Nothing about it changes until that is decided.",
     "dateReason": "Reason for the document date",
@@ -763,6 +770,7 @@
       "AttachmentAdded": "File added",
       "ScannedAttachmentAdded": "Scan added",
       "AttachmentRemoved": "File removed",
+      "AttachmentRestored": "File restored",
       "DispositionAutoCreated": "Retention ended",
       "Reject": "Reject",
       "Return": "Return",
@@ -1106,6 +1114,7 @@
       "AttachmentAdded": "added a file to",
       "ScannedAttachmentAdded": "added a scan to",
       "AttachmentRemoved": "removed a file from",
+      "AttachmentRestored": "restored a file to",
       "Restored": "restored",
       "DispositionRequested": "asked for disposition of",
       "DispositionAutoCreated": "retention ended for",

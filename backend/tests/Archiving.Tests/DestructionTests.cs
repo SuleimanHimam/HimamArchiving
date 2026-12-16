@@ -194,6 +194,8 @@ public class DestructionTests
         var doc = AddDoc(db, Yesterday);
         db.DocumentAttachments.Add(new DocumentAttachment
         { DocumentId = doc.Id, FileName = "f.pdf", ContentType = "application/pdf", FileExtension = "pdf", StorageKey = "k1", Checksum = "ABC123" });
+        // Taken off the document before: its file is still in the store, and its words in the index.
+        db.DocumentAttachments.Add(new DocumentAttachment { Id = 70, DocumentId = doc.Id, FileName = "old.pdf", FileExtension = "pdf", StorageKey = "k2", Checksum = "D", ExtractedText = "x", IsDeleted = true });
         db.Users.Add(new User { Id = 9, FullName = "Exec", Email = "e@x", PasswordHash = "h:secret" });
         db.SaveChanges();
 
@@ -211,6 +213,8 @@ public class DestructionTests
         Assert.NotNull(d.DestroyedAtUtc);
         var att = await db.DocumentAttachments.FirstAsync(a => a.DocumentId == doc.Id);
         Assert.True(att.ContentDestroyed);
+        var removed = await db.DocumentAttachments.IgnoreQueryFilters().FirstAsync(a => a.Id == 70);
+        Assert.Equal((true, null), (removed.ContentDestroyed, removed.ExtractedText));
     }
 
     [Fact]

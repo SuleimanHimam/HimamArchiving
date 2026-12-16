@@ -164,7 +164,7 @@ public class Document : SoftDeleteEntity
     }
 }
 
-public class DocumentAttachment : BaseEntity
+public class DocumentAttachment : SoftDeleteEntity
 {
     public long DocumentId { get; set; }
     /// <summary>The version of the document it came in with: 1, or the one opened when it was added after archiving.</summary>

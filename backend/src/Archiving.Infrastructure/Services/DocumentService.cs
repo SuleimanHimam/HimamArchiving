@@ -897,12 +897,50 @@ public sealed class DocumentService(
         if (doc.IsLocked || doc.IsTombstone) return Result<bool>.Fail("لا يُحذف مرفق من وثيقة مؤرشفة");
         if (!(await RightsAsync(ct)).CanRemoveAttachments(await FactsAsync(documentId, ct))) return Result<bool>.Fail(WhyNot(doc, "يعدّلها"));
 
-        await storage.DeleteAsync(att.StorageKey, ct);
-        db.DocumentAttachments.Remove(att);
+        // Out of sight, and not out of the store: it can be brought back, and the checks made of it stay. Its PDF/A copy is the same file.
+        var now = DateTime.UtcNow;
+        foreach (var a in await db.DocumentAttachments.Where(a => a.Id == att.Id || (a.SourceAttachmentId == att.Id && a.DocumentId == documentId)).ToListAsync(ct))
+        {
+            (a.IsDeleted, a.DeletedAt, a.DeletedBy, a.WordsIndexedAt) = (true, now, currentUser.UserId, null);
+            db.DocumentWords.RemoveRange(await db.DocumentWords.Where(w => w.AttachmentId == a.Id).ToListAsync(ct));   // no longer found by its words
+        }
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("AttachmentRemoved", EntityType, doc.Id, doc.Title, oldValues: att.FileName, ct: ct);
         return Result<bool>.Ok(true);
     }
+
+    public async Task<Result<bool>> RestoreAttachmentAsync(long documentId, long attachmentId, CancellationToken ct = default)
+    {
+        var doc = await db.Documents.FirstOrDefaultAsync(d => d.Id == documentId, ct);
+        if (doc is null) return Result<bool>.Fail(DocumentMessages.NotFound);
+        if (!await CanAccessAsync(doc, ct)) return Result<bool>.Fail(DocumentMessages.NoAccess);
+        var att = await db.DocumentAttachments.IgnoreQueryFilters().FirstOrDefaultAsync(a => a.Id == attachmentId && a.DocumentId == documentId && a.IsDeleted, ct);
+        if (att is null) return Result<bool>.Fail("المرفق غير موجود");
+        if (doc.IsLocked || doc.IsTombstone) return Result<bool>.Fail("لا تتغيّر مرفقات وثيقة مؤرشفة");
+        if (!(await RightsAsync(ct)).CanRemoveAttachments(await FactsAsync(documentId, ct))) return Result<bool>.Fail(WhyNot(doc, "يعدّلها"));
+        if (att.ContentDestroyed || !await IsStoredAsync(att.StorageKey, ct)) return Result<bool>.Fail("ملف المرفق لم يعد موجوداً في وحدة التخزين، فلا يُسترجع");
+
+        var at = att.DeletedAt;
+        // With the copy that went with it; one removed at another time stays removed.
+        foreach (var a in await db.DocumentAttachments.IgnoreQueryFilters().Where(a => a.Id == att.Id || (a.SourceAttachmentId == att.Id && a.DeletedAt == at)).ToListAsync(ct))
+            (a.IsDeleted, a.DeletedAt, a.DeletedBy) = (false, null, null);   // its words come back with the next indexing
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("AttachmentRestored", EntityType, doc.Id, doc.Title, newValues: att.FileName, ct: ct);
+        return Result<bool>.Ok(true);
+    }
+
+    private async Task<bool> IsStoredAsync(string key, CancellationToken ct)
+    {
+        await using var file = await storage.OpenAsync(key, ct);
+        return file is not null;
+    }
+
+    /// <summary>For whoever may bring them back, and nobody else.</summary>
+    private async Task<IReadOnlyList<RemovedAttachmentDto>> RemovedAsync(long documentId, CancellationToken ct) =>
+        await db.DocumentAttachments.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.DocumentId == documentId && a.IsDeleted && !a.ContentDestroyed && a.SourceAttachmentId == null).OrderByDescending(a => a.DeletedAt)
+            .Select(a => new RemovedAttachmentDto(a.Id, a.FileName, a.SizeBytes, a.DeletedAt, db.Users.IgnoreQueryFilters().Where(u => u.Id == a.DeletedBy).Select(u => u.FullName).FirstOrDefault()))
+            .ToListAsync(ct);
 
     // ---- helpers ----
 
@@ -952,6 +990,7 @@ public sealed class DocumentService(
         var (rights, facts) = (await RightsAsync(ct), await FactsAsync(doc.Id, ct));
         return detail with
         {
+            RemovedAttachments = rights.CanRemoveAttachments(facts) ? await RemovedAsync(doc.Id, ct) : null,
             CanSendToArchive = rights.CanSend(facts), CanEdit = rights.CanEdit(facts), CanAttach = rights.CanEdit(facts),
             CanRemoveAttachments = rights.CanRemoveAttachments(facts), CanDelete = rights.CanDelete(facts), CanShare = rights.CanShare(facts),
             CanRequestDisposal = rights.CanRequestDisposal(facts), CanMoveBox = rights.CanMoveBox(facts), DateReason = doc.DateReason,

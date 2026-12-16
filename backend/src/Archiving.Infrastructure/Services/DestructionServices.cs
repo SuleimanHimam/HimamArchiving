@@ -286,7 +286,8 @@ public sealed class DestructionService(
             {
                 var doc = await db.Documents.IgnoreQueryFilters().FirstAsync(d => d.Id == it.DocumentId, ct);
                 // Destroy every representation: original (SIP), preservation master (AIP), DIP/cache.
-                var atts = await db.DocumentAttachments
+                // A file taken off the document is still in the store, and goes with the rest.
+                var atts = await db.DocumentAttachments.IgnoreQueryFilters()
                     .Where(a => a.DocumentId == doc.Id && !a.ContentDestroyed).ToListAsync(ct);
                 it.ChecksumBefore = atts.FirstOrDefault()?.Checksum;
 

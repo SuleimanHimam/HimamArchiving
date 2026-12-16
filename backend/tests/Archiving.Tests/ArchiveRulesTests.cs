@@ -150,6 +150,52 @@ public sealed class ArchiveRulesTests
         Assert.False((await Docs(db, User(Clerk)).GetAsync(d.Id)).Value!.CanSendToArchive);   // already there
     }
 
+    // ---- a file taken off a document ----
+
+    [Fact]
+    public async Task A_file_taken_off_stays_in_the_store_and_can_be_brought_back_until_the_document_is_archived()
+    {
+        var db = NewDb();
+        var d = Seed(db);
+        (d.Status, d.LockedAtUtc, d.BoxId, d.CreatedBy) = (DocumentStatus.Active, null, null, Head);
+        var files = new Files();
+        db.DocumentAttachments.AddRange(new DocumentAttachment { Id = 50, DocumentId = d.Id, FileName = "عقد.pdf", StorageKey = "mail/1", WordsIndexedAt = DateTime.UtcNow },
+            new DocumentAttachment { Id = 51, DocumentId = d.Id, FileName = "عقد_pdfa.pdf", StorageKey = "mail/1", SourceAttachmentId = 50, Kind = AttachmentKind.PreservationMaster },
+            new DocumentAttachment { Id = 52, DocumentId = d.Id, FileName = "آخر.pdf", StorageKey = "gone" });
+        db.SearchWords.Add(new SearchWord { Id = 1, Word = "مقاول" });
+        db.DocumentWords.Add(new DocumentWord { WordId = 1, DocumentId = d.Id, AttachmentId = 50 });
+        db.FixityChecks.Add(new FixityCheck { DocumentAttachmentId = 50, Result = FixityResult.Verified, Algorithm = "SHA-256" });   // what used to stop it, with the file already gone
+        db.SaveChanges();
+        // Each request comes with a context of its own.
+        async Task<DocumentDetail?> Seen(long who) { db.ChangeTracker.Clear(); return (await Docs(db, User(who), files).GetAsync(d.Id)).Value; }
+        var docs = Docs(db, User(Head), files);
+
+        var r = await docs.RemoveAttachmentAsync(d.Id, 50);
+        Assert.True(r.Succeeded, r.Error);
+        var seen = (await Seen(Head))!;
+        Assert.Equal(["آخر.pdf"], seen.Attachments.Select(a => a.FileName));      // its PDF/A copy went with it
+        Assert.Equal("عقد.pdf", Assert.Single(seen.RemovedAttachments!).FileName);
+        Assert.Empty(db.DocumentWords);                                           // and no search finds it
+        Assert.Single(db.FixityChecks);
+        Assert.False((await docs.DownloadAttachmentAsync(d.Id, 50)).Succeeded);
+        Assert.Null((await Seen(Keeper))?.RemovedAttachments);
+
+        Assert.True((await docs.RestoreAttachmentAsync(d.Id, 50)).Succeeded);
+        seen = (await Seen(Head))!;
+        Assert.Equal(3, seen.Attachments.Count);
+        Assert.Empty(seen.RemovedAttachments!);
+        Assert.False((await docs.RestoreAttachmentAsync(d.Id, 50)).Succeeded);    // it is there
+
+        // One whose file had gone with an earlier failed removal can be taken off, and not brought back.
+        Assert.True((await docs.RemoveAttachmentAsync(d.Id, 52)).Succeeded);
+        Assert.Contains("لم يعد موجوداً", (await docs.RestoreAttachmentAsync(d.Id, 52)).Error);
+
+        var kept = await db.Documents.SingleAsync(x => x.Id == d.Id);
+        (kept.LockedAtUtc, kept.Status) = (DateTime.UtcNow, DocumentStatus.Archived);
+        db.SaveChanges();
+        Assert.False((await docs.RestoreAttachmentAsync(d.Id, 52)).Succeeded);
+    }
+
     // ---- locked once archived ----
 
     [Fact]
