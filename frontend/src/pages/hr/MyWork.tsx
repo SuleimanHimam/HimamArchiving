@@ -1,18 +1,16 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Fingerprint, MapPin, UserRound } from 'lucide-react'
-import { apiError, hrApi, type MyFileDto } from '../../lib/hr'
-import { hrTime, money, punchTime } from '../../lib/hrTime'
-import { currentFix, FixError, locationBlocked, deviceId } from '../../lib/geo'
+import { useQuery } from '@tanstack/react-query'
+import { UserRound } from 'lucide-react'
+import { hrApi, type MyFileDto } from '../../lib/hr'
+import { money } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
-import { useToast } from '../../components/toast'
+import LocationPunch from './LocationPunch'
 
 /* «بياناتي» and the punch from the employee's own device: on the home page in short, in self-service in full. */
 
 const MY_FILE = ['hr', 'me', 'file'] as const
-const MY_PUNCH = ['hr', 'me', 'punch'] as const
 
 const useMyFile = (enabled = true) =>
   useQuery({ queryKey: MY_FILE, queryFn: hrApi.myFile, retry: false, enabled })
@@ -34,8 +32,8 @@ export function MyWorkStrip() {
         <Link to="/app/me" className="dash-backup__link">{t('hrt.me.all')}</Link>
       </div>
       <div className="form-grid" style={{ padding: '14px 18px' }}>
-        <WorkFacts mine={mine.data} short />
         <div className="field--wide"><LocationPunch /></div>
+        <WorkFacts mine={mine.data} short />
       </div>
       {e.status !== 'Active' && <p className="dash-panel__hint">{t(`hr.employeeStatus.${e.status}`)}</p>}
     </div>
@@ -66,58 +64,6 @@ function WorkFacts({ mine, short }: { mine: MyFileDto; short?: boolean }) {
   )
 }
 
-/** The punch from this device: the server decides, from where the device says it is, whether it is at the site. */
-export function LocationPunch() {
-  const { t } = useTranslation()
-  const toast = useToast()
-  const qc = useQueryClient()
-  const status = useQuery({ queryKey: MY_PUNCH, queryFn: hrTime.myPunch, retry: false })
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
-  const s = status.data
-  if (!s) return null
-  if (!s.enabled) return <p className="muted" style={{ margin: 0 }}><Fingerprint size={14} aria-hidden /> {t('hrt.punch.off')}</p>
-
-  const placed = s.sites.filter((x) => x.hasLocation)
-  const blocked = locationBlocked()
-
-  async function punch() {
-    setBusy(true)
-    setProblem(null)
-    try {
-      const fix = await currentFix()
-      const done = await hrTime.punch({ latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy, deviceId: deviceId() })
-      toast.success(t('hrt.punch.done', { time: punchTime(done.at), site: done.siteName, meters: done.distanceMeters }))
-      await qc.invalidateQueries({ queryKey: MY_PUNCH })
-      await qc.invalidateQueries({ queryKey: ['hr', 'me', 'attendance'] })
-    } catch (err) {
-      // The server's own words say how far, or how rough the fix was.
-      setProblem(err instanceof FixError ? t(`geo.${err.reason}`) : apiError(err, t('hrt.punch.failed')))
-    } finally { setBusy(false) }
-  }
-
-  return (
-    <div className="row-actions" style={{ flexWrap: 'wrap', alignItems: 'center', gap: '.75rem' }}>
-      <button type="button" className="btn btn-primary" disabled={busy || placed.length === 0 || !!blocked} onClick={() => void punch()}>
-        <Fingerprint size={16} aria-hidden /> {t(busy ? 'hrt.punch.locating' : 'hrt.punch.button')}
-      </button>
-      <span className="muted">
-        {placed.length === 0
-          ? t('hrt.punch.noPlace')
-          : placed.map((x) => <span key={x.id}><MapPin size={13} aria-hidden /> {t('hrt.punch.within', { site: x.name, meters: x.radiusMeters })} </span>)}
-      </span>
-      <span className="muted field--wide" style={{ fontSize: '.8rem' }}>{t('hrt.punch.kept')}</span>
-      {blocked && <p className="field--wide" role="alert" style={{ margin: 0, color: 'var(--seal)' }}>{t(`geo.${blocked}`)}</p>}
-      {problem && <p className="field--wide" role="alert" style={{ margin: 0, color: 'var(--seal)' }}>{problem}</p>}
-      <span className="muted field--wide">
-        {s.today.length === 0
-          ? t('hrt.punch.noneToday')
-          : t('hrt.punch.today', { list: s.today.map((p) => `${punchTime(p.at)}${p.source === 'Mobile' ? '' : ` (${t(`hrt.source.${p.source}`, { defaultValue: p.source })})`}${p.rejected ? ` (${t('hrt.punch.rejected')})` : ''}`).join('، ') })}
-      </span>
-    </div>
-  )
-}
-
 /** Self-service «بياناتي»: the whole file, read-only, with the pay as it stands today. */
 export function MyFileSection() {
   const { t } = useTranslation()
@@ -132,12 +78,13 @@ export function MyFileSection() {
     <>
       <section className="doc-card">
         <h3 className="detail-h3">{t('hrt.me.title')}</h3>
+        {/* First: on a phone this is what the page is opened for. */}
+        <div style={{ marginBottom: '1.25rem' }}><LocationPunch /></div>
         <div className="form-grid">
           <WorkFacts mine={m} />
           <Item label={t('hr.file.grade')}>{name(p.gradeId)}</Item>
           <Item label={t('hr.file.appointmentType')}>{name(p.appointmentTypeId)}</Item>
         </div>
-        <div style={{ marginTop: '1rem' }}><LocationPunch /></div>
       </section>
 
       <section className="doc-card">

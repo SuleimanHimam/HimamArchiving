@@ -1,4 +1,5 @@
 import { api } from './api'
+import type { DepartureSpanDto } from './departures'
 import type { ApprovalProgress, EmployeeCategory, EmployeeDto, Paged } from './hr'
 
 /* HR phases 2–3 client: calendar, leave, shifts, attendance, payroll. Enum values travel as names. */
@@ -27,17 +28,28 @@ export interface HrSettingsDto {
   /** The approval paths there are to choose from. */
   paths: { id: number; name: string; isActive: boolean }[]
 }
+export const PUNCH_KINDS = ['In', 'Departure', 'Return', 'Out'] as const
+export type PunchKind = (typeof PUNCH_KINDS)[number]
 export interface PunchSiteDto { id: number; name: string; hasLocation: boolean; radiusMeters: number }
 export interface MyPunchDto {
   at: string; source: string; siteName: string | null; distanceMeters: number | null
   /** HR did not accept it: it counts for nothing, and the note says why. */
   rejected: boolean; decisionNote: string | null
+  /** What it is for; inferred: from the order of the day. Not counted: repeated, or impossible. */
+  kind: PunchKind | null; inferred: boolean; counted: boolean
 }
 export interface PunchCorrectionDto {
   id: number; requestNumber: string | null; date: string; time: string; reason: string; status: LeaveStatus; decisionNote: string | null
   decidedAt: string | null; createdAt: string; approvalRequestId: number | null; requesterUserId: number | null
+  kind: PunchKind | null
 }
-export interface MyPunchStatusDto { enabled: boolean; maxAccuracyMeters: number; sites: PunchSiteDto[]; today: MyPunchDto[] }
+export interface MyPunchStatusDto {
+  enabled: boolean; maxAccuracyMeters: number; sites: PunchSiteDto[]; today: MyPunchDto[]
+  /** None: no punch yet. Away: on a departure. */
+  state: 'None' | 'In' | 'Away' | 'Left'; awaySince: string | null; shiftStart: string | null; shiftEnd: string | null
+  departures: { leaveRequestId: number; typeName: string; fromTime: string; toTime: string; status: string }[] | null
+  month: DepartureUsageDto[] | null
+}
 export interface HolidayDto { id: number; date: string; name: string; rowVersion: string }
 
 // ---- leave ----
@@ -76,9 +88,10 @@ export interface LeaveCheckDto {
   /** Days off were counted too: the employee works by a roster that is not out yet. */
   allDaysCounted: boolean
 }
-/** A month's departures of one type against its limit: used are approved, pending still with the approvers. */
+/** A month's departures of one type against its limit: used are approved (the time really taken, where the punches show it), pending
+    still with the approvers, unasked out with no request. */
 export interface DepartureUsageDto {
-  leaveTypeId: number; leaveTypeName: string; year: number; month: number; limitHours: number; used: number; pending: number; remaining: number; over: number
+  leaveTypeId: number; leaveTypeName: string; year: number; month: number; limitHours: number; used: number; pending: number; unasked: number; remaining: number; over: number
 }
 export interface LeaveBalanceDto {
   leaveTypeId: number; leaveTypeName: string; unit: string; year: number; entitled: number; taken: number; pending: number; balance: number
@@ -110,7 +123,7 @@ export interface RosterChange { employeeId: number; date: string; kind: 'Shift' 
 
 // ---- attendance ----
 export interface AttendanceExceptionDto {
-  id: number; employeeId: number; employeeName: string; date: string; kind: 'Late' | 'EarlyLeave' | 'MissingPunch' | 'Absent'
+  id: number; employeeId: number; employeeName: string; date: string; kind: 'Late' | 'EarlyLeave' | 'MissingPunch' | 'Absent' | 'Departure'
   minutes: number; status: 'Pending' | 'Resolved'; resolution: string | null; resolutionNote: string | null; resolvedAt: string | null
 }
 export interface AttendanceDayDto {
@@ -118,8 +131,12 @@ export interface AttendanceDayDto {
   firstIn: string | null; lastOut: string | null; sources: string[]; state: string; exceptions: AttendanceExceptionDto[]
   /** Every punch of the day, in order: on one's own days only. */
   punches: MyPunchDto[] | null
+  /** Out of work during the shift, by the punches. */
+  departures: DepartureSpanDto[] | null
+  /** HH:mm: out on a departure since then, and not back. */
+  awaySince: string | null
 }
-export type PunchDoubt = 'SharedDevice' | 'SamePoint' | 'TooExact' | 'TooFast' | 'NewDevice' | 'OnLeave'
+export type PunchDoubt = 'SharedDevice' | 'SamePoint' | 'TooExact' | 'TooFast' | 'NewDevice' | 'OnLeave' | 'OutOfOrder'
 /** A punch that deserves a second look, and why. */
 export interface DoubtfulPunchDto {
   id: number; employeeId: number; employeeNumber: string; employeeName: string; at: string; siteName: string | null
@@ -231,7 +248,7 @@ export const hrTime = {
   publish: (siteId: number, y: number, m: number) => d(api.post<RosterDto>(`/hr/shifts/roster/${siteId}/${y}/${m}/publish`)),
 
   // attendance
-  importPunches: (source: 'Device' | 'Import', lines: { employeeNumber: string; punchedAt: string; deviceCode: string | null }[]) =>
+  importPunches: (source: 'Device' | 'Import', lines: { employeeNumber: string; punchedAt: string; deviceCode: string | null; kind: string | null }[]) =>
     d(api.post<ImportResult>('/hr/attendance/punches/import', { source, lines })),
   process: (from: string, to: string) => d(api.post<{ days: number; exceptions: number }>('/hr/attendance/process', { from, to })),
   day: (date: string, siteId?: number) => d(api.get<AttendanceDayDto[]>('/hr/attendance/day', { params: { date, siteId } })),
@@ -240,12 +257,12 @@ export const hrTime = {
   decidePunch: (id: number, decision: 'Accepted' | 'Rejected', note: string | null) => d(api.post<boolean>(`/hr/attendance/punches/${id}/decision`, { decision, note })),
   refusedPunches: (from: string, to: string) => d(api.get<RefusedPunchDto[]>('/hr/attendance/punches/refused', { params: { from, to } })),
   myCorrections: () => d(api.get<PunchCorrectionDto[]>('/hr/attendance/corrections')),
-  askCorrection: (b: { date: string; time: string; reason: string }) => d(api.post<PunchCorrectionDto>('/hr/attendance/corrections', b)),
+  askCorrection: (b: { date: string; time: string; reason: string; kind: PunchKind | null }) => d(api.post<PunchCorrectionDto>('/hr/attendance/corrections', b)),
   withdrawCorrection: (id: number, reason: string) => d(api.post<PunchCorrectionDto>(`/hr/attendance/corrections/${id}/withdraw`, { reason })),
   correctionProgress: (id: number) => d(api.get<ApprovalProgress>(`/hr/attendance/corrections/${id}/progress`)),
   substitutes: () => d(api.get<{ id: number; employeeNumber: string; fullName: string }[]>('/hr/leave/substitutes')),
   myPunch: () => d(api.get<MyPunchStatusDto>('/hr/attendance/mine/punch')),
-  punch: (b: { latitude: number; longitude: number; accuracy: number; deviceId: string | null }) => d(api.post<MyPunchDto>('/hr/attendance/mine/punch', b)),
+  punch: (b: { latitude: number; longitude: number; accuracy: number; deviceId: string | null; kind: PunchKind; note: string | null }) => d(api.post<MyPunchDto>('/hr/attendance/mine/punch', b)),
   exceptions: (q: { status?: string; from?: string; to?: string }) => d(api.get<AttendanceExceptionDto[]>('/hr/attendance/exceptions', { params: q })),
   resolve: (id: number, b: { resolution: string; note: string; correctionTime?: string | null }) =>
     d(api.post<AttendanceExceptionDto>(`/hr/attendance/exceptions/${id}/resolve`, b)),

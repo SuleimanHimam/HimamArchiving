@@ -15,6 +15,8 @@ public enum PunchDoubt
     NewDevice = 4,
     /// <summary>Taken on a day of approved leave, whatever it was taken with.</summary>
     OnLeave = 5,
+    /// <summary>It does not follow from the ones before it: back without having left, or leaving twice.</summary>
+    OutOfOrder = 6,
 }
 
 public sealed record PunchFact(long Id, long EmployeeId, DateTime At, DateOnly Day, decimal Latitude, decimal Longitude, int? AccuracyMeters, string? DeviceId);

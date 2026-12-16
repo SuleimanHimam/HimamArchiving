@@ -4,11 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Fingerprint, Undo2 } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError } from '../../lib/hr'
-import { hrTime, type PunchCorrectionDto } from '../../lib/hrTime'
+import { hrTime, PUNCH_KINDS, type PunchCorrectionDto, type PunchKind } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
 import { todayHebron } from '../../lib/hrtUtils'
 import { canWithdraw } from '../../lib/withdraw'
-import { LabeledInput } from '../../components/ui/labeled-input'
+import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { ApprovalTrail } from './hrShared'
@@ -25,7 +25,7 @@ export default function PunchCorrections() {
   const rows = useQuery({ queryKey: MINE, queryFn: hrTime.myCorrections, retry: false })
   const [form, setForm] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
-  const [f, setF] = useState({ date: todayHebron(), time: '', reason: '' })
+  const [f, setF] = useState({ date: todayHebron(), time: '', reason: '', kind: '' })
   const [busy, setBusy] = useState(false)
   const refresh = () => qc.invalidateQueries({ queryKey: ['hr', 'me'] })
 
@@ -33,10 +33,10 @@ export default function PunchCorrections() {
     e.preventDefault()
     setBusy(true)
     try {
-      const sent = await hrTime.askCorrection(f)
+      const sent = await hrTime.askCorrection({ ...f, kind: (f.kind || null) as PunchKind | null })
       toast.success(t('hrt.fix.sent', { number: sent.requestNumber ?? '' }))
       setForm(false)
-      setF({ date: todayHebron(), time: '', reason: '' })
+      setF({ date: todayHebron(), time: '', reason: '', kind: '' })
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
     finally { setBusy(false) }
@@ -65,6 +65,10 @@ export default function PunchCorrections() {
         <form className="form-grid" onSubmit={submit} style={{ marginBottom: '1rem' }}>
           <LabeledInput label={t('hrt.att.date')} type="date" dir="ltr" required max={todayHebron()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />
           <LabeledInput label={t('hrt.fix.time')} type="time" dir="ltr" required value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
+          <LabeledSelect label={t('hrt.punch.kindLabel')} required value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}>
+            <option value=""></option>
+            {PUNCH_KINDS.map((k) => <option key={k} value={k}>{t(`hrt.punch.kind.${k}`)}</option>)}
+          </LabeledSelect>
           <LabeledInput label={t('hrt.fix.reason')} required maxLength={1000} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} containerClassName="field--wide" />
           <div className="form-actions">
             <button className="btn btn-primary" disabled={busy}>{t('hrt.fix.send')}</button>
@@ -81,7 +85,7 @@ export default function PunchCorrections() {
               {rows.data.map((r) => (
                 <tr key={r.id} className="reg-row">
                   <td><button type="button" className="btn btn-ghost btn-sm mono" dir="ltr" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{r.requestNumber ?? '—'}</button></td>
-                  <td dir="ltr">{day(r.date)} {r.time}</td><td>{r.reason}</td>
+                  <td><span dir="ltr">{day(r.date)} {r.time}</span>{r.kind && <div className="muted">{t(`hrt.punch.kind.${r.kind}`)}</div>}</td><td>{r.reason}</td>
                   <td><span className={`status-pill ${TONE[r.status] ?? 's-new'}`}>{t(`hrt.leaveStatus.${r.status}`)}</span>
                     {r.decisionNote && <div className="muted">{r.decisionNote}</div>}
                     {open === r.id && <ApprovalTrail queryKey={['hr', 'me', 'correctionProgress', r.id, r.status]} load={() => hrTime.correctionProgress(r.id)} />}</td>

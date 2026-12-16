@@ -223,6 +223,8 @@ public class AttendancePunch : CoreEntity
     public long EmployeeId { get; set; }
     public DateTime PunchedAt { get; set; }           // UTC
     public PunchSource Source { get; set; }
+    /// <summary>What the employee, or the device, said it was for; null = nothing, and the order of the day says it.</summary>
+    public PunchKind? Kind { get; set; }
     public string? DeviceCode { get; set; }
     public string? Note { get; set; }
     /// <summary>A punch from the employee's own phone or laptop: where it was taken, how sure the device was, and how
@@ -266,6 +268,7 @@ public class PunchCorrection : CoreEntity
 {
     public long EmployeeId { get; set; }
     public DateTime PunchAt { get; set; }             // UTC
+    public PunchKind? Kind { get; set; }
     public string Reason { get; set; } = string.Empty;
     public LeaveRequestStatus Status { get; set; } = LeaveRequestStatus.Submitted;
     public long? ApprovalRequestId { get; set; }
@@ -274,7 +277,12 @@ public class PunchCorrection : CoreEntity
     public long? PunchId { get; set; }                // the punch it became
 }
 
-public enum AttendanceExceptionKind { Late = 0, EarlyLeave = 1, MissingPunch = 2, Absent = 3 }
+public enum AttendanceExceptionKind
+{
+    Late = 0, EarlyLeave = 1, MissingPunch = 2, Absent = 3,
+    /// <summary>Out during the shift without a request, or longer than it. Minutes: what no request covers.</summary>
+    Departure = 4,
+}
 public enum AttendanceExceptionStatus { Pending = 0, Resolved = 1 }
 
 public enum AttendanceResolution

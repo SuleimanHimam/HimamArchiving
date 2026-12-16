@@ -476,6 +476,7 @@ function DepartureRow({ usage: u }: { usage: DepartureUsageDto }) {
       <td>{u.leaveTypeName}</td><td>{u.limitHours}</td><td>{u.used}</td><td>{u.pending}</td>
       <td>
         <strong>{u.remaining}</strong> {t('hrt.unit.Hours')}
+        {u.unasked > 0 && <div className="muted">{t('hrt.depart.unasked', { hours: u.unasked })}</div>}
         {u.over > 0 && <div style={{ color: 'var(--seal)' }}>{t('hrt.depart.over', { hours: u.over })}</div>}
       </td>
     </tr>

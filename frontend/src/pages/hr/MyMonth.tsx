@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { hrTime, punchTime, type AttendanceDayDto, type LeaveRequestDto } from '../../lib/hrTime'
+import { hrTime, type AttendanceDayDto, type LeaveRequestDto } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
 import { num } from '../../lib/supply'
 import { todayHebron } from '../../lib/hrtUtils'
 import { MonthPicker } from './hrtShared'
+import { punchLabel, spanText } from '../../lib/departures'
 import { monthSummary, type MonthOf } from '../../lib/monthSummary'
 import '../../components/rangecalendar.css'
 
@@ -100,14 +101,15 @@ export default function MyMonth({ month, onMonth, days, leaves }: {
               <dd>
                 {shown.punches.map((p, i) => (
                   <div key={`${p.at}-${i}`}>
-                    <span className="mono" dir="ltr">{punchTime(p.at)}</span> · {t(`hrt.source.${p.source}`, { defaultValue: p.source })}
+                    {punchLabel(t, p)}
                     {p.siteName && <> · {p.distanceMeters == null ? p.siteName : t('hrt.punch.at', { site: p.siteName, meters: p.distanceMeters })}</>}
-                    {p.rejected && <span style={{ color: 'var(--seal)' }}> · {t('hrt.punch.rejected')}{p.decisionNote && `: ${p.decisionNote}`}</span>}
+                    {p.rejected && p.decisionNote && <span style={{ color: 'var(--seal)' }}> · {p.decisionNote}</span>}
                   </div>
                 ))}
               </dd>
             </>
           )}
+          {!!shown.departures?.length && <><dt>{t('hrt.att.departures')}</dt><dd>{shown.departures.map((x, i) => <div key={i}>{spanText(t, x)}</div>)}</dd></>}
           {on(shown.date).map((l) => (
             <span key={l.id} style={{ display: 'contents' }}>
               <dt>{l.leaveTypeName}</dt>

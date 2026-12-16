@@ -47,7 +47,10 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             if (utc > DateTime.UtcNow.AddMinutes(5)) { errors.Add($"سطر {row}: وقت في المستقبل"); continue; }
             var device = CoreGuards.CleanOrNull(line.DeviceCode);
             if (device?.Length > 64) { errors.Add($"سطر {row}: رمز الجهاز أطول من 64"); continue; }
-            parsed.Add(new AttendancePunch { EmployeeId = empId, PunchedAt = utc, Source = source, DeviceCode = device });
+            var kind = PunchKindOf(line.Kind);
+            // Somebody stood at the device: the punch is taken, and the order of the day says what it was.
+            if (kind is null && CoreGuards.CleanOrNull(line.Kind) is { } unknown) errors.Add($"سطر {row}: نوع البصمة «{unknown}» غير معروف، فاستُوردت بلا نوع");
+            parsed.Add(new AttendancePunch { EmployeeId = empId, PunchedAt = utc, Source = source, DeviceCode = device, Kind = kind });
         }
 
         var ids = parsed.Select(p => p.EmployeeId).Distinct().ToList();
@@ -86,6 +89,16 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         utc = HrCommon.ToUtc(local);
         return true;
     }
+
+    /// <summary>By name, by the Arabic word, or by the state a ZKTeco device gives.</summary>
+    internal static PunchKind? PunchKindOf(string? text) => ArabicText.Key(text) switch
+    {
+        "in" or "دخول" or "0" or "4" => PunchKind.In,
+        "out" or "خروج" or "انصراف" or "1" or "5" => PunchKind.Out,
+        "departure" or "مغادره" or "2" => PunchKind.Departure,
+        "return" or "عوده" or "3" => PunchKind.Return,
+        _ => null,
+    };
 
     // ---- processing ----
 
@@ -127,11 +140,38 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         private string? OffDay(long employeeId, DateOnly d) => Holidays.Contains(d) ? "Holiday"
             : Settings.WeekendOf(Categories.GetValueOrDefault(employeeId, EmployeeCategory.Civil)).Contains(d.DayOfWeek) ? "Rest" : null;
 
-        public bool HasDeparture(long employeeId, DateOnly d) =>
-            Leaves.Any(l => l.EmployeeId == employeeId && l.LeaveType.Kind == LeaveKind.Departure && l.FromDate == d);
+        /// <summary>The departures that belong to a day: those of its date, and in a night shift those after midnight as well,
+        /// whichever of the two dates they were asked for on.</summary>
+        public IEnumerable<(LeaveRequest Request, DateTime From, DateTime To)> Departures(long employeeId, DateOnly d, ShiftWindow? window) =>
+            Leaves.Where(l => l.EmployeeId == employeeId && l.LeaveType.Kind == LeaveKind.Departure)
+                .Select(l => (l, Placed: Place(l, d, window))).Where(x => x.Placed is not null).Select(x => (x.l, x.Placed!.Value.From, x.Placed.Value.To));
 
-        /// <summary>Those that count: one HR did not accept does not.</summary>
-        public IEnumerable<DateTime> LocalPunches(long employeeId) => Punches[employeeId].Where(p => p.Decision != PunchDecision.Rejected).Select(p => HrCommon.ToLocal(p.PunchedAt));
+        public static ShiftWindow? Window(Expectation e, DateOnly d) =>
+            e.Shift is { } s ? AttendanceClassifier.Window(d, s.StartTime, s.EndTime, s.GraceMinutes) : null;
+
+        /// <summary>The day as the punches tell it. One HR did not accept is not among them.</summary>
+        public PunchDay Read(long employeeId, DateOnly d, Expectation expectation, DateTime now)
+        {
+            var window = Window(expectation, d);
+            var (start, end) = (d.ToDateTime(TimeOnly.MinValue), d.AddDays(1).ToDateTime(TimeOnly.MinValue));
+            var marks = Punches[employeeId].Where(p => p.Decision != PunchDecision.Rejected)
+                .Select(p => new PunchMark(p.Id, HrCommon.ToLocal(p.PunchedAt), p.Kind, p.Source is PunchSource.Device or PunchSource.Import))
+                .Where(m => window is not null || m.At >= start && m.At < end);
+            return PunchDay.Read(marks, window, Departures(employeeId, d, window).Select(x => new DepartureLeave(x.Request.Id, x.From, x.To)).ToList(),
+                now, measure: expectation.State == "NoShift");
+        }
+    }
+
+    /// <summary>When a departure is, as one of the day <paramref name="d"/>; null when it is not.</summary>
+    private static (DateTime From, DateTime To)? Place(LeaveRequest l, DateOnly d, ShiftWindow? window)
+    {
+        if (l.FromTime is not { } from || l.ToTime is not { } to) return null;
+        var overnight = window is not null && window.EndLocal.Date > window.StartLocal.Date;
+        if (!overnight) return l.FromDate == d ? (d.ToDateTime(from), d.ToDateTime(to)) : null;
+        // Asked for on the date the shift began, for an hour after midnight; or on the date that hour really is.
+        foreach (var date in l.FromDate == d ? new[] { d, d.AddDays(1) } : l.FromDate == d.AddDays(1) ? [l.FromDate] : [])
+            if (date.ToDateTime(from) < window!.EndLocal && date.ToDateTime(to) > window.StartLocal) return (date.ToDateTime(from), date.ToDateTime(to));
+        return null;
     }
 
     private static async Task<DayContext> ContextAsync(AppDbContext db, IReadOnlyList<long> employeeIds, DateOnly from, DateOnly to, CancellationToken ct)
@@ -148,7 +188,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 .Where(a => employeeIds.Contains(a.EmployeeId) && a.Date >= from && a.Date <= to)
                 .ToDictionaryAsync(a => (a.EmployeeId, a.Date), ct),
             Leaves = await db.LeaveRequests.AsNoTracking().Include(l => l.LeaveType)
-                .Where(l => employeeIds.Contains(l.EmployeeId) && l.Status == LeaveRequestStatus.Approved && l.FromDate <= to && from <= l.ToDate)
+                .Where(l => employeeIds.Contains(l.EmployeeId) && l.Status == LeaveRequestStatus.Approved && l.FromDate <= to.AddDays(1) && from <= l.ToDate)
                 .ToListAsync(ct),
             Rostered = await HrCommon.RosteredAsync(db, employeeIds, from, to, ct),
             Punches = (await db.AttendancePunches.AsNoTracking()
@@ -193,20 +233,19 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var existing = await db.AttendanceExceptions
             .Where(x => employees.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct);
 
+        var now = HrCommon.ToLocal(DateTime.UtcNow);
         int days = 0, found = 0;
         foreach (var emp in employees)
         for (var d = from; d <= to; d = d.AddDays(1))
         {
             if (closed.Contains((d.Year, d.Month))) continue;
             var expectation = ctx.Expect(emp, d);
-            var window = expectation.Shift is { } shift ? AttendanceClassifier.Window(d, shift.StartTime, shift.EndTime, shift.GraceMinutes) : null;
+            var window = DayContext.Window(expectation, d);
             if (touched is { } at && (window is null ? d != DateOnly.FromDateTime(at)
                     : at < window.StartLocal - AttendanceClassifier.EarlyWindow || at >= window.EndLocal + AttendanceClassifier.LateWindow)) continue;
             days++;
-            var findings = window is null ? [] : AttendanceClassifier.Classify(window, ctx.LocalPunches(emp));
-            // An approved departure that day covers lateness and leaving early.
-            if (ctx.HasDeparture(emp, d))
-                findings = findings.Where(f => f.Kind is not (AttendanceExceptionKind.Late or AttendanceExceptionKind.EarlyLeave)).ToList();
+            // An approved departure covers the time it was asked for, and not the rest of the day.
+            var findings = window is null ? [] : ctx.Read(emp, d, expectation, now).Findings;
 
             var mine = existing.Where(x => x.EmployeeId == emp && x.Date == d).ToList();
             foreach (var stale in mine.Where(x => x.Status == AttendanceExceptionStatus.Pending && findings.All(f => f.Kind != x.Kind)))
@@ -267,10 +306,60 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         if (me is null) return Result<MyPunchStatusDto>.Fail("حسابك غير مرتبط بسجل موظف");
         var settings = await HrCommon.SettingsAsync(db, ct);
         var sites = await PunchSitesAsync(me, settings, ct);
+        var (day, window, _, read) = await NowAsync(me.Id, ct);
+        var asked = await AskedAsync(me.Id, day, window, ct);
         return Result<MyPunchStatusDto>.Ok(new MyPunchStatusDto(settings.LocationPunch, settings.PunchMaxAccuracyMeters,
             sites.Select(s => new PunchSiteDto(s.Id, s.Name, s.Latitude is not null, s.PunchRadiusMeters ?? settings.PunchRadiusMeters)).ToList(),
-            await TodaysPunchesAsync(me.Id, ct)));
+            await TodaysPunchesAsync(me.Id, read, day < HrCommon.TodayLocal() ? window!.StartLocal - AttendanceClassifier.EarlyWindow : day.ToDateTime(TimeOnly.MinValue), ct), StateOf(read, window, HrCommon.ToLocal(DateTime.UtcNow)), read.AwaySince is { } since ? HrCommon.ToUtc(since) : null,
+            window?.StartLocal.ToString("HH:mm"), window?.EndLocal.ToString("HH:mm"),
+            asked.Where(x => x.To > HrCommon.ToLocal(DateTime.UtcNow)).Select(x => new TodayDepartureDto(x.Request.Id, x.Request.LeaveType.Name, $"{x.From:HH:mm}", $"{x.To:HH:mm}", x.Request.Status.ToString())).ToList(),
+            await DepartureUsageAsync(db, me, day.Year, day.Month, ct)));
     }
+
+    /// <summary>The departures of this day that were asked for, approved or not yet.</summary>
+    private async Task<List<(LeaveRequest Request, DateTime From, DateTime To)>> AskedAsync(long employeeId, DateOnly day, ShiftWindow? window, CancellationToken ct) =>
+        (await db.LeaveRequests.AsNoTracking().Include(l => l.LeaveType).Where(l => l.EmployeeId == employeeId && l.FromDate >= day && l.FromDate <= day.AddDays(1)
+            && l.LeaveType.Kind == LeaveKind.Departure && (l.Status == LeaveRequestStatus.Approved || l.Status == LeaveRequestStatus.Submitted)).ToListAsync(ct))
+            .Select(l => (l, At: Place(l, day, window))).Where(x => x.At is not null).Select(x => (x.l, x.At!.Value.From, x.At.Value.To)).OrderBy(x => x.From).ToList();
+
+    /// <summary>The employee's day as it stands: today, or yesterday while its night shift is still on.</summary>
+    private async Task<(DateOnly Day, ShiftWindow? Window, string Expected, PunchDay Read)> NowAsync(long employeeId, CancellationToken ct)
+    {
+        var now = HrCommon.ToLocal(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(now);
+        var ctx = await ContextAsync(db, [employeeId], today.AddDays(-1), today, ct);
+        var (before, current) = (ctx.Expect(employeeId, today.AddDays(-1)), ctx.Expect(employeeId, today));
+        var (last, window) = (DayContext.Window(before, today.AddDays(-1)), DayContext.Window(current, today));
+        if (last is not null && DateOnly.FromDateTime(last.EndLocal) == today && now <= last.EndLocal + AttendanceClassifier.LateWindow
+            && (window is null || now < window.StartLocal - AttendanceClassifier.EarlyWindow))
+            return (today.AddDays(-1), last, before.State, ctx.Read(employeeId, today.AddDays(-1), before, now));
+        return (today, window, current.State, ctx.Read(employeeId, today, current, now));
+    }
+
+    private static string StateOf(PunchDay d, ShiftWindow? window, DateTime now)
+    {
+        if (d.Present) return "In";
+        if (d.Punches.LastOrDefault(p => p.Counted) is not { } last) return "None";
+        if (last.Kind == PunchKind.Departure) return "Away";
+        // A second punch at the device, with nothing said of it: until the shift is over it is not yet a farewell.
+        return last.Inferred && (window is null || now < window.EndLocal.AddMinutes(-window.GraceMinutes)) ? "In" : "Left";
+    }
+
+    /// <summary>Why a punch of this kind cannot be taken now; null when it can. A punch at a device may not have reached us yet, so
+    /// leaving without having come is taken, and looked at later.</summary>
+    private static string? Unfit(PunchKind kind, string state, ShiftWindow? window, string expected, PunchDay read, DateTime now) => (kind, state) switch
+    {
+        (PunchKind.In, "In") => $"أنت مسجّل حاضراً منذ {read.Punches.Last(p => p.Counted).Mark.At:HH:mm}",
+        (PunchKind.In, "Away") => "أنت في مغادرة. سجّل عودتك منها",
+        (PunchKind.Return, "In") => "لا توجد مغادرة مفتوحة لتعود منها",
+        (PunchKind.Return, "None" or "Left") => "لا توجد مغادرة مفتوحة لتعود منها. سجّل دخولك",
+        (PunchKind.Departure, "Away") => $"خرجت لمغادرة الساعة {read.Punches.Last(p => p.Counted).Mark.At:HH:mm}. سجّل عودتك أولاً",
+        (PunchKind.Departure, "Left") => "سجّلت انصرافك اليوم",
+        (PunchKind.Departure, _) when window is null && expected != "NoShift" => "لا دوام لك اليوم، فلا تُسجَّل مغادرة",
+        (PunchKind.Departure, _) when window is not null && now >= window.EndLocal => "انتهى دوامك. سجّل انصرافك",
+        (PunchKind.Out, "Left") => "سجّلت انصرافك اليوم",
+        _ => null,
+    };
 
     public async Task<Result<MyPunchDto>> PunchAsync(LocationPunchRequest r, CancellationToken ct = default)
     {
@@ -282,8 +371,19 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         if (me.Status != EmployeeStatus.Active) return Fail("لا تُسجَّل بصمة لموظف ليس على رأس عمله");
         var settings = await HrCommon.SettingsAsync(db, ct);
         if (!settings.LocationPunch) return Fail("البصمة من الموقع غير مفعّلة");
+        if (!string.IsNullOrWhiteSpace(r.Kind) && PunchKindOf(r.Kind) is null) return Fail("نوع البصمة غير صالح");
+        var kind = PunchKindOf(r.Kind);
+        var note = kind == PunchKind.Departure ? CoreGuards.CleanOrNull(r.Note) : null;
+        if (note?.Length > 500) return Fail("السبب أطول من 500 حرف");
 
         var now = DateTime.UtcNow;
+        var local = HrCommon.ToLocal(now);
+        if (kind is { } wanted)
+        {
+            var (day, window, expected, read) = await NowAsync(me.Id, ct);
+            if (Unfit(wanted, StateOf(read, window, local), window, expected, read, local) is { } problem) return Fail(problem);
+            if (wanted == PunchKind.Departure && note is null && !(await AskedAsync(me.Id, day, window, ct)).Exists(x => x.To > local)) return Fail("لا يوجد طلب مغادرة لهذا الوقت. اكتب سبب المغادرة");
+        }
         var accuracy = (int)Math.Ceiling(r.Accuracy);
         var deviceId = CoreGuards.CleanOrNull(r.DeviceId) is { Length: <= 64 } device ? device : null;
         var address = user.IpAddress is { Length: <= 64 } ip ? ip : null;
@@ -327,7 +427,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
 
         var punch = new AttendancePunch
         {
-            EmployeeId = me.Id, PunchedAt = now, Source = PunchSource.Mobile, SiteId = site.Id,
+            EmployeeId = me.Id, PunchedAt = now, Source = PunchSource.Mobile, Kind = kind, Note = note, SiteId = site.Id,
             Latitude = Math.Round(r.Latitude, 6), Longitude = Math.Round(r.Longitude, 6), AccuracyMeters = accuracy, DistanceMeters = meters,
             DeviceId = deviceId, DeviceInfo = DeviceName.Of(user.UserAgent), IpAddress = address,
         };
@@ -335,8 +435,8 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         await db.SaveChangesAsync(ct);
         // Where exactly stays on the punch: the journal says only at which site and how near.
         await audit.WriteAsync("Created", "AttendancePunch", punch.Id, me.FullName,
-            newValues: CoreGuards.Json(new { Site = site.Name, DistanceMeters = meters, AccuracyMeters = accuracy }), ct: ct);
-        return Result<MyPunchDto>.Ok(new MyPunchDto(now, nameof(PunchSource.Mobile), site.Name, meters));
+            newValues: CoreGuards.Json(new { Kind = kind?.ToString(), Site = site.Name, DistanceMeters = meters, AccuracyMeters = accuracy }), ct: ct);
+        return Result<MyPunchDto>.Ok(new MyPunchDto(now, nameof(PunchSource.Mobile), site.Name, meters, Kind: kind?.ToString()));
     }
 
     private const int MaxReviewDays = 93;
@@ -359,7 +459,8 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var onLeave = (await db.AttendancePunches.AsNoTracking()
                 .Where(p => resting.Contains(p.EmployeeId) && p.Source != PunchSource.Correction && p.PunchedAt >= start && p.PunchedAt < end).ToListAsync(ct))
             .Where(p => leaves.Any(l => l.EmployeeId == p.EmployeeId && l.FromDate <= Day(p.PunchedAt) && Day(p.PunchedAt) <= l.ToDate)).ToList();
-        var mine = all.Where(p => staff.ContainsKey(p.EmployeeId)).UnionBy(onLeave, p => p.Id).ToList();
+        var disorder = await OutOfOrderAsync(staffIds, from, to, start, end, ct);
+        var mine = all.Where(p => staff.ContainsKey(p.EmployeeId)).UnionBy(onLeave, p => p.Id).UnionBy(disorder, p => p.Id).ToList();
         if (mine.Count == 0) return Result<PunchReviewDto>.Ok(new PunchReviewDto(0, []));
 
         var ids = mine.Select(p => p.EmployeeId).Distinct().ToList();
@@ -372,6 +473,9 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
 
         foreach (var p in onLeave)
             if (doubts.TryGetValue(p.Id, out var list)) list.Add(PunchDoubt.OnLeave); else doubts[p.Id] = [PunchDoubt.OnLeave];
+
+        foreach (var p in disorder)
+            if (doubts.TryGetValue(p.Id, out var list)) list.Add(PunchDoubt.OutOfOrder); else doubts[p.Id] = [PunchDoubt.OutOfOrder];
 
         var flagged = mine.Where(p => doubts.ContainsKey(p.Id)).OrderByDescending(p => p.PunchedAt).Take(1000).ToList();
         var sites = await SiteNamesAsync(flagged, ct);
@@ -390,6 +494,22 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 .Select(e => names.GetValueOrDefault(e)).OfType<string>().Order().ToList(),
             p.Source.ToString(), p.Decision?.ToString(), p.DecisionNote, p.DecidedBy is { } by ? accounts.GetValueOrDefault(by) : null, p.DecidedAt,
             decides && p.EmployeeId != me && !closed.Contains((Day(p.PunchedAt).Year, Day(p.PunchedAt).Month)))).ToList()));
+    }
+
+    /// <summary>Punches of these employees that do not follow from the ones before them, on any device.</summary>
+    private async Task<List<AttendancePunch>> OutOfOrderAsync(IReadOnlyList<long> staff, DateOnly from, DateOnly to, DateTime start, DateTime end, CancellationToken ct)
+    {
+        // Only where somebody said «departure» or «back» is there an order to be out of.
+        var ids = await db.AttendancePunches.AsNoTracking().Where(p => staff.Contains(p.EmployeeId) && p.PunchedAt >= start && p.PunchedAt < end
+            && (p.Kind == PunchKind.Departure || p.Kind == PunchKind.Return)).Select(p => p.EmployeeId).Distinct().ToListAsync(ct);
+        if (ids.Count == 0) return [];
+        var ctx = await ContextAsync(db, ids, from, to, ct);
+        var now = HrCommon.ToLocal(DateTime.UtcNow);
+        var odd = new HashSet<long>();
+        foreach (var e in ids)
+            for (var d = from; d <= to; d = d.AddDays(1))
+                odd.UnionWith(ctx.Read(e, d, ctx.Expect(e, d), now).Punches.Where(p => p.OutOfOrder).Select(p => p.Mark.Id));
+        return ids.SelectMany(e => ctx.Punches[e]).Where(p => odd.Contains(p.Id)).ToList();
     }
 
     public Task<Result<bool>> DecideAsync(long punchId, DecidePunchRequest r, CancellationToken ct = default) =>
@@ -454,13 +574,40 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         return await db.Sites.AsNoTracking().Where(s => ids.Contains(s.Id) && s.IsActive).OrderBy(s => s.Name).ToListAsync(ct);
     }
 
-    private async Task<IReadOnlyList<MyPunchDto>> TodaysPunchesAsync(long employeeId, CancellationToken ct)
+    private async Task<IReadOnlyList<MyPunchDto>> TodaysPunchesAsync(long employeeId, PunchDay read, DateTime since, CancellationToken ct)
     {
-        var from = HrCommon.ToUtc(HrCommon.TodayLocal().ToDateTime(TimeOnly.MinValue));
+        var from = HrCommon.ToUtc(since);   // a night shift began yesterday
         var rows = await db.AttendancePunches.AsNoTracking().Where(p => p.EmployeeId == employeeId && p.PunchedAt >= from)
             .OrderBy(p => p.PunchedAt).ToListAsync(ct);
         var sites = await SiteNamesAsync(rows, ct);
-        return rows.Select(p => PunchDto(p, sites)).ToList();
+        var kinds = read.Punches.ToDictionary(p => p.Mark.Id);
+        return rows.Select(p => PunchDto(p, sites, kinds.GetValueOrDefault(p.Id))).ToList();
+    }
+
+    /// <summary>The month's departures against each type that has a limit: the time really out where the punches show it, what was
+    /// asked for otherwise. Time out that nobody asked for goes with the first of the types.</summary>
+    internal static async Task<IReadOnlyList<DepartureUsageDto>> DepartureUsageAsync(AppDbContext db, Employee employee, int year, int month, CancellationToken ct,
+        long? exclude = null)
+    {
+        var types = (await db.LeaveTypes.AsNoTracking().Where(t => t.IsActive && t.Kind == LeaveKind.Departure && t.MonthlyLimitHours != null).OrderBy(t => t.Name).ToListAsync(ct))
+            .Where(t => t.AppliesTo(employee.Category)).ToList();
+        if (types.Count == 0) return [];
+        var (first, last) = ShiftService.MonthRange(year, month);
+        var requests = await db.LeaveRequests.AsNoTracking().Where(l => l.EmployeeId == employee.Id && l.LeaveType.Kind == LeaveKind.Departure && l.Id != (exclude ?? 0)
+            && l.FromDate >= first && l.FromDate <= last && (l.Status == LeaveRequestStatus.Approved || l.Status == LeaveRequestStatus.Submitted))
+            .Select(l => new { l.Id, l.LeaveTypeId, l.Status, l.Quantity }).ToListAsync(ct);
+        var ctx = await ContextAsync(db, [employee.Id], first, last, ct);
+        var now = HrCommon.ToLocal(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(now);
+        var taken = new Dictionary<long, int>();
+        var unasked = 0;
+        for (var d = first; d <= last && d <= today; d = d.AddDays(1))
+            foreach (var s in ctx.Read(employee.Id, d, ctx.Expect(employee.Id, d), now).Departures)
+                if (s.RequestId is { } id) taken[id] = taken.GetValueOrDefault(id) + s.Minutes; else unasked += s.Minutes;
+        static decimal Hours(int minutes) => Math.Round(minutes / 60m, 2, MidpointRounding.AwayFromZero);
+        return types.Select((t, i) => new DepartureUsageDto(t.Id, t.Name, year, month, t.MonthlyLimitHours!.Value,
+            requests.Where(r => r.LeaveTypeId == t.Id && r.Status == LeaveRequestStatus.Approved).Sum(r => taken.TryGetValue(r.Id, out var m) ? Hours(m) : r.Quantity),
+            requests.Where(r => r.LeaveTypeId == t.Id && r.Status == LeaveRequestStatus.Submitted).Sum(r => r.Quantity), i == 0 ? Hours(unasked) : 0)).ToList();
     }
 
     /// <summary>The sites punched at, by id. A site removed since keeps its name on the punches taken there.</summary>
@@ -470,9 +617,10 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         return ids.Count == 0 ? [] : await db.Sites.IgnoreQueryFilters().AsNoTracking().Where(s => ids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
     }
 
-    private static MyPunchDto PunchDto(AttendancePunch p, IReadOnlyDictionary<long, string> sites) =>
+    private static MyPunchDto PunchDto(AttendancePunch p, IReadOnlyDictionary<long, string> sites, PunchRead? read) =>
         new(p.PunchedAt, p.Source.ToString(), p.SiteId is { } s ? sites.GetValueOrDefault(s) : null, p.DistanceMeters,
-            p.Decision == PunchDecision.Rejected, p.Decision == PunchDecision.Rejected ? p.DecisionNote : null);
+            p.Decision == PunchDecision.Rejected, p.Decision == PunchDecision.Rejected ? p.DecisionNote : null,
+            (read?.Kind ?? p.Kind)?.ToString(), read?.Inferred ?? false, read?.Counted ?? true);
 
     private async Task<IReadOnlyList<AttendanceDayDto>> DaysAsync(IReadOnlyList<Employee> employees, DateOnly from, DateOnly to, CancellationToken ct,
         Func<DateOnly, bool>? planned = null, bool withPunches = false)
@@ -485,12 +633,16 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             .Where(x => ids.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct));
         var names = employees.ToDictionary(e => e.Id, e => e.FullName);
         var sites = withPunches ? await SiteNamesAsync(ctx.Punches.SelectMany(g => g), ct) : [];
+        var now = HrCommon.ToLocal(DateTime.UtcNow);
         var result = new List<AttendanceDayDto>();
         foreach (var e in employees)
         for (var d = from; d <= to; d = d.AddDays(1))
         {
             var exp = ctx.Expect(e.Id, d);
-            var window = exp.Shift is { } sh ? AttendanceClassifier.Window(d, sh.StartTime, sh.EndTime, sh.GraceMinutes) : null;
+            var window = DayContext.Window(exp, d);
+            var read = ctx.Read(e.Id, d, exp, now);
+            var kinds = read.Punches.ToDictionary(p => p.Mark.Id);
+            var asked = ctx.Departures(e.Id, d, window).ToDictionary(x => x.Request.Id, x => x.Request);
             var dayStart = window?.StartLocal - AttendanceClassifier.EarlyWindow ?? d.ToDateTime(TimeOnly.MinValue);
             var dayEnd = window?.EndLocal + AttendanceClassifier.LateWindow ?? d.AddDays(1).ToDateTime(TimeOnly.MinValue);
             var taken = ctx.Punches[e.Id].Select(p => (Local: HrCommon.ToLocal(p.PunchedAt), p.Source, Row: p))
@@ -504,7 +656,10 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 punches.Count > 0 ? punches[0].Local.ToString("HH:mm") : null,
                 punches.Count > 1 ? punches[^1].Local.ToString("HH:mm") : null,
                 punches.Select(p => p.Source.ToString()).Distinct().ToList(), state, mine,
-                withPunches ? taken.Select(p => PunchDto(p.Row, sites)).ToList() : null));
+                withPunches ? taken.Select(p => PunchDto(p.Row, sites, kinds.GetValueOrDefault(p.Row.Id))).ToList() : null,
+                read.Departures.Count == 0 ? null : read.Departures.Select(s => new DepartureSpanDto(s.From.ToString("HH:mm"), s.To?.ToString("HH:mm"), s.Minutes, s.Approved, s.Over,
+                    s.RequestId is { } q ? asked.GetValueOrDefault(q)?.Number : null, s.RequestId is { } r ? asked.GetValueOrDefault(r)?.LeaveType.Name : null, s.Inferred, s.Open)).ToList(),
+                read.AwaySince?.ToString("HH:mm")));
         }
         return result;
     }
