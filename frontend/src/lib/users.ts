@@ -148,6 +148,9 @@ const BUILT_IN_ROLES: Record<string, string> = {
   Employee: 'employee',
   'Supply Manager': 'supplyManager',
   'Warehouse Keeper': 'warehouseKeeper',
+  Cashier: 'cashier',
+  'Shift Supervisor': 'shiftSupervisor',
+  'Chief Accountant': 'chiefAccountant',
 }
 
 /** A role's name in the interface language; custom roles keep the name they were given. */
@@ -205,6 +208,11 @@ export const RESOURCE_LABELS: Record<string, string> = {
   SupplyMaintenance: 'الصيانة',
   SupplyOpening:     'الأرصدة الافتتاحية',
   SupplyAdmin:       'إدارة اللوازم',
+  // الصندوق المشترك
+  FinShifts:         'ورديات الصندوق',
+  FinReceipts:       'وصولات القبض',
+  FinDeposits:       'الإيداعات البنكية',
+  FinTariffs:        'التعرفة',
 }
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -308,6 +316,17 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
       Forward: 'إحالة',
       Print:   'طباعة',
       Archive: 'أرشفة',
+    },
+  },
+  {
+    label: 'الصندوق المشترك',
+    resources: ['FinShifts', 'FinReceipts', 'FinDeposits', 'FinTariffs'],
+    actionLabels: {
+      View:    'عرض',
+      Create:  'إضافة',
+      Edit:    'تعديل',
+      Delete:  'إلغاء',
+      Approve: 'اعتماد',
     },
   },
 ]

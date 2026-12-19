@@ -90,7 +90,12 @@
     "supplySettings": "Supply settings",
     "groupCollapse": "Collapse “{{group}}”",
     "groupExpand": "Expand “{{group}}”",
-    "groupCurrent": "The group holding the current page stays open"
+    "groupCurrent": "The group holding the current page stays open",
+    "finDesk": "Shift & cash desk",
+    "finShifts": "Shift reconciliation",
+    "finReceipts": "Receipts",
+    "finDeposits": "Bank deposits",
+    "finTariffs": "Tariffs"
   },
   "session": {
     "expired": "Your session ended after a period of inactivity. Please sign in again.",
@@ -631,7 +636,8 @@
     "records": "Records & Correspondence",
     "oversight": "Oversight",
     "system": "Administration & settings",
-    "supply": "Supply"
+    "supply": "Supply",
+    "finance": "Cash desk"
   },
   "system": {
     "tenants": "Tenants",
@@ -882,7 +888,12 @@
       "AutoBackupEnabled": "Automatic backup enabled",
       "AutoBackupDisabled": "Automatic backup disabled",
       "EditStatus": "Status changed",
-      "EditAccess": "Access changed"
+      "EditAccess": "Access changed",
+      "Counted": "Counted",
+      "Collected": "Collected",
+      "Voided": "Voided",
+      "SlipAttached": "Bank slip attached",
+      "Matched": "Matched"
     },
     "entity": {
       "Disposition": "Disposition request",
@@ -997,7 +1008,11 @@
       "SupplyDocuments": "Supply documents",
       "SupplyCount": "Stock count",
       "SupplyMaintenance": "Maintenance",
-      "SupplyAdmin": "Supply administration"
+      "SupplyAdmin": "Supply administration",
+      "CashShift": "Cash shift",
+      "Receipt": "Receipt",
+      "BankDeposit": "Bank deposit",
+      "Tariff": "Tariff"
     },
     "matchCount": "{{count}} matching on this page"
   },
@@ -3214,7 +3229,10 @@
     "employee": "Employee",
     "supplyManager": "Supply manager",
     "warehouseKeeper": "Warehouse keeper",
-    "archiveManager": "Archive manager"
+    "archiveManager": "Archive manager",
+    "cashier": "Cashier",
+    "shiftSupervisor": "Shift supervisor",
+    "chiefAccountant": "Chief accountant"
   },
   "datePicker": {
     "placeholder": "dd/mm/yyyy",
@@ -3335,5 +3353,153 @@
     "denied": "Location permission was refused. Allow it in the browser settings and try again.",
     "unavailable": "Could not find your location. Turn location (GPS) on and try again.",
     "timeout": "Finding your location took too long. Try again in the open."
+  },
+  "fin": {
+    "common": {
+      "stream": "System",
+      "site": "Crossing"
+    },
+    "stream": {
+      "Parking": "Overnight parking",
+      "Taxi": "Taxis & public transport"
+    },
+    "fee": {
+      "ParkingDay": "Overnight parking (per day)",
+      "ParkingViolationDay": "Parking violation (per day)",
+      "TaxiSevenSeat": "Taxi, 7 passengers",
+      "TaxiFourSeatOutside": "Taxi, 4 passengers, outside (governorates)",
+      "TaxiFourSeatInside": "Taxi, 4 passengers, inside (Jericho)",
+      "Bus": "Bus",
+      "PassengerReception": "Passenger reception ticket"
+    },
+    "method": {
+      "Cash": "Cash",
+      "Card": "Card"
+    },
+    "shiftStatus": {
+      "Open": "Open",
+      "Closed": "Awaiting count",
+      "Counted": "Awaiting review",
+      "Reconciled": "Approved"
+    },
+    "depositStatus": {
+      "AwaitingSlip": "Awaiting bank slip",
+      "AwaitingMatch": "Awaiting match",
+      "Matched": "Matched",
+      "Cancelled": "Cancelled"
+    },
+    "desk": {
+      "title": "Shift & cash desk",
+      "subtitle": "Open your shift before collecting. Close it, then enter the cash you counted.",
+      "noEmployee": "Your account is not linked to an employee in service, so you cannot open a shift. Ask HR.",
+      "open": "Open a shift",
+      "opened": "Shift {{number}} opened",
+      "close": "Close the shift and count",
+      "closeConfirm": "Once shift {{number}} is closed nothing more can be collected on it. Close it now?",
+      "closed": "Shift {{number}} closed. Enter the cash you counted",
+      "count": "Count the till",
+      "countHint": "Count the cash actually there and enter its total. Card payments are not part of the count.",
+      "cash": "Cash counted (₪)",
+      "countSend": "Send the count",
+      "countConfirm": "The count of ₪{{amount}} goes to the accountant and cannot be changed afterwards. Continue?",
+      "counted": "The count of shift {{number}} was sent to the accountant",
+      "returned": "The accountant asks for another count: {{reason}}",
+      "past": "My earlier shifts",
+      "showReceipts": "Receipts of this shift",
+      "hideReceipts": "Hide receipts",
+      "noReceipts": "No receipts in this shift"
+    },
+    "shift": {
+      "title": "Shift reconciliation",
+      "subtitle": "Compare the cash counted with what the receipts add up to, then approve the shift or send it back.",
+      "number": "Shift no.",
+      "cashier": "Cashier",
+      "openedAt": "Opened",
+      "closedAt": "Closed",
+      "expected": "Expected cash",
+      "counted": "Counted",
+      "difference": "Difference",
+      "card": "Card total",
+      "receiptCount": "Receipts",
+      "countNo": "Count {{n}}",
+      "waiting": "Awaiting review",
+      "differences": "With a difference",
+      "mine": "This is your own shift: another accountant reviews it.",
+      "notCounted": "The figures appear once the cashier has entered the count.",
+      "recounting": "Sent back for another count: {{reason}}",
+      "approve": "Approve",
+      "approveConfirm": "Approve shift {{number}}? It cannot be changed afterwards.",
+      "approved": "Shift {{number}} approved",
+      "approvedBy": "Approved by",
+      "differenceReason": "Explanation of the difference",
+      "differenceReasonRequired": "Explain the difference",
+      "return": "Send back",
+      "returnReason": "Reason (the cashier reads it: do not mention the expected amount)",
+      "returnReasonRequired": "Give a reason",
+      "returned": "Shift {{number}} was sent back to the cashier"
+    },
+    "receipt": {
+      "title": "Receipts",
+      "subtitle": "A receipt is voided with a reason while its shift is open. Voiding adds an opposite movement; the original stays.",
+      "search": "Receipt, request or shift number",
+      "number": "Receipt no.",
+      "kind": "Fee",
+      "reference": "Request no.",
+      "method": "Paid by",
+      "issuedAt": "Time",
+      "quantity": "Qty",
+      "amount": "Amount",
+      "voided": "Voided",
+      "reversal": "Void: {{reason}}",
+      "void": "Void receipt",
+      "voidReason": "Reason",
+      "voidReasonRequired": "Give a reason",
+      "voidDone": "Receipt {{number}} voided"
+    },
+    "deposit": {
+      "title": "Bank deposits",
+      "subtitle": "Cash of approved shifts is deposited, the bank slip is attached, then the accountant matches the two.",
+      "number": "Deposit no.",
+      "date": "Deposit date",
+      "recordedBy": "Recorded by",
+      "new": "New deposit",
+      "create": "Record the deposit",
+      "created": "Deposit {{number}} recorded",
+      "shifts": "Approved shifts not deposited yet",
+      "noPending": "No approved shifts are waiting for a deposit at this crossing",
+      "total": "Deposit amount",
+      "slip": "Bank slip",
+      "noSlip": "Missing",
+      "attachSlip": "Attach the bank slip",
+      "replaceSlip": "Replace the slip",
+      "slipNumber": "Slip no.",
+      "slipAmount": "Slip amount (₪)",
+      "chooseFile": "Choose a file (PDF or image)",
+      "slipSaved": "Slip attached to deposit {{number}}",
+      "openSlip": "Open the slip",
+      "match": "Match",
+      "matchConfirm": "The slip equals the amount of deposit {{number}}. Confirm the match?",
+      "matched": "Deposit {{number}} matched",
+      "matchedBy": "Matched by",
+      "cancel": "Cancel the deposit",
+      "cancelReason": "Reason",
+      "cancelReasonRequired": "Give a reason",
+      "cancelled": "Deposit {{number}} cancelled; its shifts are waiting again"
+    },
+    "tariff": {
+      "title": "Tariffs",
+      "subtitle": "The price of each fee from the day it starts. To change a price add a new tariff; earlier receipts keep theirs.",
+      "new": "New tariff",
+      "amount": "Price (₪)",
+      "from": "In force from",
+      "decision": "Decision no.",
+      "decisionDate": "Decision date",
+      "noDecision": "No decision",
+      "inForce": "In force",
+      "upcoming": "Upcoming",
+      "past": "Ended",
+      "used": "Receipts were issued on it",
+      "missing": "Fees without a price in force, which cannot be collected: {{list}}"
+    }
   }
 }

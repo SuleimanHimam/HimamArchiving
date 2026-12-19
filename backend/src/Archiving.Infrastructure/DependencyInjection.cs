@@ -110,6 +110,12 @@ public static class DependencyInjection
         services.AddScoped<Archiving.Application.Features.Supply.ISupplyCountService, Services.Supply.SupplyCountService>();
         services.AddScoped<Archiving.Application.Features.Supply.IMaintenanceService, Services.Supply.MaintenanceService>();
         services.AddScoped<Archiving.Application.Features.Supply.IOpeningBalanceService, Services.Supply.OpeningBalanceService>();
+        // Finance: the shared cash desk. ICashDesk is what parking and taxis collect through.
+        services.AddScoped<Archiving.Application.Features.Finance.ITariffService, Services.Finance.TariffService>();
+        services.AddScoped<Archiving.Application.Features.Finance.ICashShiftService, Services.Finance.CashShiftService>();
+        services.AddScoped<Archiving.Application.Features.Finance.ICashDesk, Services.Finance.CashDesk>();
+        services.AddScoped<Archiving.Application.Features.Finance.IReceiptService, Services.Finance.ReceiptService>();
+        services.AddScoped<Archiving.Application.Features.Finance.IBankDepositService, Services.Finance.BankDepositService>();
         services.AddScoped<IReportTemplateService, Services.ReportTemplateService>();
         services.AddScoped<IGroupService, Services.GroupService>();
         services.AddScoped<IDiwanService, Services.DiwanService>();

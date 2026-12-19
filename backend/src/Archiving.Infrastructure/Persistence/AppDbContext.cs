@@ -169,6 +169,13 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Supply.WorkOrderPart> WorkOrderParts => Set<Archiving.Domain.Supply.WorkOrderPart>();
     public DbSet<Archiving.Domain.Supply.OpeningImport> OpeningImports => Set<Archiving.Domain.Supply.OpeningImport>();
 
+    // Finance: the shared cash desk (الصندوق المشترك)
+    public DbSet<Archiving.Domain.Finance.Tariff> Tariffs => Set<Archiving.Domain.Finance.Tariff>();
+    public DbSet<Archiving.Domain.Finance.CashShift> CashShifts => Set<Archiving.Domain.Finance.CashShift>();
+    public DbSet<Archiving.Domain.Finance.CashCount> CashCounts => Set<Archiving.Domain.Finance.CashCount>();
+    public DbSet<Archiving.Domain.Finance.Receipt> Receipts => Set<Archiving.Domain.Finance.Receipt>();
+    public DbSet<Archiving.Domain.Finance.BankDeposit> BankDeposits => Set<Archiving.Domain.Finance.BankDeposit>();
+
     // Workflow
     public DbSet<WorkflowDefinition> WorkflowDefinitions => Set<WorkflowDefinition>();
     public DbSet<WorkflowStage> WorkflowStages => Set<WorkflowStage>();

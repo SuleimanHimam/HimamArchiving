@@ -61,6 +61,11 @@ import MaintenancePage from './pages/supply/MaintenancePage'
 import OpeningPage from './pages/supply/OpeningPage'
 import SupplyReportsPage from './pages/supply/SupplyReportsPage'
 import SupplySettingsPage from './pages/supply/SupplySettingsPage'
+import CashDeskPage from './pages/finance/CashDeskPage'
+import CashShiftsPage from './pages/finance/CashShiftsPage'
+import ReceiptsPage from './pages/finance/ReceiptsPage'
+import BankDepositsPage from './pages/finance/BankDepositsPage'
+import TariffsPage from './pages/finance/TariffsPage'
 import UsersPage from './pages/users/UsersPage'
 import MonitoringPage from './pages/monitoring/MonitoringPage'
 import SettingsPage from './pages/settings/SettingsPage'
@@ -153,6 +158,11 @@ createRoot(document.getElementById('root')!).render(
               <Route path="supply-opening" element={<OpeningPage />} />
               <Route path="supply-reports" element={<SupplyReportsPage />} />
               <Route path="supply-settings" element={<SupplySettingsPage />} />
+              <Route path="cash-desk" element={<CashDeskPage />} />
+              <Route path="cash-shifts" element={<CashShiftsPage />} />
+              <Route path="cash-receipts" element={<ReceiptsPage />} />
+              <Route path="bank-deposits" element={<BankDepositsPage />} />
+              <Route path="tariffs" element={<TariffsPage />} />
               <Route path="me" element={<SelfServicePage />} />
               {/* the link inside an e-mail notification */}
               <Route path="open/:id" element={<OpenNotificationPage />} />

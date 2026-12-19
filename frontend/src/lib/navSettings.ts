@@ -4,6 +4,7 @@ import {
   Recycle, ScrollText, UsersRound, DatabaseBackup, Settings, ScanLine, LayoutTemplate, GitBranch,
   IdCard, FilePen, ClipboardCheck, SlidersHorizontal, Inbox, CalendarDays, CalendarRange, Fingerprint, Wallet, Calculator, UserRound,
   BarChart3, Tag, Barcode, ClipboardList, Users, ListChecks, Wrench, Upload, FileSpreadsheet, Settings2,
+  Banknote, Scale, ReceiptText, Landmark, Coins,
 } from 'lucide-react'
 import { api } from './api'
 
@@ -28,7 +29,7 @@ export interface NavItem {
   /** Enough to open one record of the section from a link, without the section itself in the sidebar: the page
       then shows only what the server lets this person see. */
   recordPerm?: string
-  group: 'workspace' | 'records' | 'supply' | 'hr' | 'oversight' | 'system'
+  group: 'workspace' | 'records' | 'finance' | 'supply' | 'hr' | 'oversight' | 'system'
 }
 
 /**
@@ -49,6 +50,12 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'documents',   to: '/app/documents',   labelKey: 'nav.documents',      Icon: FileText, perm: 'Documents.View',      group: 'records' },
   { key: 'external',    to: '/app/external',    labelKey: 'nav.external',       Icon: Building2, perm: 'Organization.View',   group: 'records' },
   { key: 'archive',     to: '/app/archive',     labelKey: 'nav.archive',        Icon: Archive, perm: 'Archive.View',        group: 'records' },
+  // The shared cash desk (الصندوق المشترك) parking and taxis collect through.
+  { key: 'cash-desk',     to: '/app/cash-desk',     labelKey: 'nav.finDesk',     Icon: Banknote, perm: 'FinShifts.Create', group: 'finance' },
+  { key: 'cash-shifts',   to: '/app/cash-shifts',   labelKey: 'nav.finShifts',   Icon: Scale, perm: 'FinShifts.View', group: 'finance' },
+  { key: 'cash-receipts', to: '/app/cash-receipts', labelKey: 'nav.finReceipts', Icon: ReceiptText, perm: 'FinReceipts.View', group: 'finance' },
+  { key: 'bank-deposits', to: '/app/bank-deposits', labelKey: 'nav.finDeposits', Icon: Landmark, perm: 'FinDeposits.View', group: 'finance' },
+  { key: 'tariffs',       to: '/app/tariffs',       labelKey: 'nav.finTariffs',  Icon: Coins, perm: 'FinTariffs.View', group: 'finance' },
   // Supply & warehouses (اللوازم والمخازن). Order follows the presentation's sidebar.
   { key: 'supply',             to: '/app/supply',             labelKey: 'nav.supplyDashboard',   Icon: BarChart3, perm: 'SupplyStock.View', group: 'supply' },
   { key: 'supply-items',       to: '/app/supply-items',       labelKey: 'nav.supplyItems',       Icon: Tag, perm: 'SupplyStock.View', group: 'supply' },

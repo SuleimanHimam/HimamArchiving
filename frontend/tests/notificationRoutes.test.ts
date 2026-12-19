@@ -23,6 +23,13 @@ test("an acting appointment opens the inbox its requests come to", () => {
   assert.equal(notificationRoute({ entityType: "ActingAppointment", entityId: 7 }, employee), "/app/approvals");
 });
 
+test("a cash shift opens the review for the accountant and the desk for its cashier", () => {
+  const accountant = (p: string) => p === "FinShifts.View";
+  assert.equal(notificationRoute({ entityType: "CashShift", entityId: 9 }, accountant), "/app/cash-shifts?open=9");
+  assert.equal(notificationRoute({ entityType: "CashShift", entityId: 9 }, employee), "/app/cash-desk");
+  assert.equal(notificationRoute({ entityType: "BankDeposit", entityId: 3 }, accountant), "/app/bank-deposits?open=3");
+});
+
 test("an approval task opens the inbox on that request", () => {
   assert.equal(notificationRoute({ entityType: "ApprovalRequest", entityId: 7 }, employee), "/app/approvals?request=7");
 });

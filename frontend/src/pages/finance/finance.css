@@ -1,0 +1,5 @@
+/* Cash desk screens. The rest of their look is the supply screens' (supply.css). */
+
+/* A number, an amount or a time broken over two lines is read wrong: the table scrolls instead. */
+.fin-table td.mono, .fin-table td.num, .fin-table td [dir="ltr"] { white-space: nowrap; }
+.fin-table td .btn { white-space: nowrap; }
