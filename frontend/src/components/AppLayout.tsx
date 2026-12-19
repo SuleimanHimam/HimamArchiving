@@ -100,6 +100,7 @@ export default function AppLayout() {
   const NAV_GROUPS = [
     { key: 'workspace', label: t('navgroup.workspace') },
     { key: 'records', label: t('navgroup.records') },
+    { key: 'finance', label: t('navgroup.finance') },
     { key: 'supply', label: t('navgroup.supply') },
     { key: 'hr', label: t('navgroup.hr') },
     { key: 'oversight', label: t('navgroup.oversight') },

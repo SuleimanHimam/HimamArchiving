@@ -78,6 +78,12 @@ public static class PermissionCatalog
         ("SupplyCount",       [V, C, E]),                // الجرد: C = plan, start, cancel. Counting to settling is the committee's, by membership; E opens nothing more
         ("SupplyMaintenance", [V, C, E]),                // الصيانة: C = report a fault; E = manage work orders; closing one is its technician's
         ("SupplyOpening",     [V, C, E]),                // الأرصدة الافتتاحية: C = upload for one's own warehouse (the keeper); E = lock a warehouse's
+
+        // ---- Finance: the shared cash desk (الصندوق المشترك) ----
+        ("FinShifts",      [V, C, Ap]),                  // C = my own shift: open, close, count (blind); V = every shift with its figures; Ap = approve or return
+        ("FinReceipts",    [V, D]),                      // receipts of the caller's site; D = void one, with a reason
+        ("FinDeposits",    [V, C, Ap]),                  // C = record a deposit and attach the slip; Ap = match it. Rows: my own, or all with FinShifts.View
+        ("FinTariffs",     [V, E]),                      // dated prices
         // Print designs (الترويسات) for documents — the block designer. Correspondence no longer
         // uses this: it moved to the slot-based Letterhead resource below.
         ("PrintDesign",    [V, C, E, D]),
@@ -188,11 +194,27 @@ public static class PermissionCatalog
                 || (p.Resource == "SupplyCount" && p.Action is PermissionAction.View or PermissionAction.Edit)
                 || (p.Resource == "SupplyMaintenance" && p.Action == PermissionAction.View)
                 || (p.Resource is "Employees" or "Organization" or "Approvals" && p.Action == PermissionAction.View)),
+
+        // The cash desk's roles (operations sequence §13). Nobody approves what they collected, whatever roles they hold:
+        // the services check that too.
+        ("Cashier", "أمين صندوق: التسليم والقبض والجرد الأعمى في ورديته",
+            p => p.Resource == "SelfService" || IsEveryoneSupply(p)
+                || (p.Resource == "Sites" && p.Action == PermissionAction.View)   // to pick the crossing
+                || (p.Resource == "FinShifts" && p.Action == PermissionAction.Create)
+                || (p.Resource == "FinDeposits" && p.Action is PermissionAction.View or PermissionAction.Create)),
+        ("Shift Supervisor", "مشرف مناوبة: الحالات الخاصة وإلغاء الوصولات في معبره",
+            p => p.Resource is "SelfService" or "FinReceipts" || IsEveryoneSupply(p)),
+        ("Chief Accountant", "المحاسب الرئيسي: مطابقة الورديات واعتماد الإيداعات والتعرفة",
+            p => p.Resource is "SelfService" or "FinTariffs" || IsEveryoneSupply(p)
+                || (p.Resource == "Sites" && p.Action == PermissionAction.View)
+                || (p.Resource is "FinShifts" or "FinDeposits" or "FinReceipts" && p.Action is PermissionAction.View or PermissionAction.Approve)),
     ];
 
     /// <summary>What a department manager starts with; the archive manager builds on it.</summary>
     private static bool ManagerPick(Permission p) =>
-        (p.Action == PermissionAction.View && p.Resource is not ("Settings" or "Archive" or "HrSensitive" or "HrPayroll" or "SupplyAdmin" or "SupplyOpening"))
+        (p.Action == PermissionAction.View && p.Resource is not ("Settings" or "Archive" or "HrSensitive" or "HrPayroll" or "SupplyAdmin" or "SupplyOpening")
+            // Takings and their differences are for the accountant; a cashier who also heads a section must not see them.
+            && !p.Resource.StartsWith("Fin", StringComparison.Ordinal))
             || p.Resource == "SelfService" || IsEveryoneSupply(p)
             || (p.Resource == "Correspondence" && p.Action is PermissionAction.Create or PermissionAction.Edit
                 or PermissionAction.Forward or PermissionAction.Print or PermissionAction.Archive)

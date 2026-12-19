@@ -48,6 +48,9 @@ const ROUTES: Record<string, Route> = {
   // A piece that entered or left the reader's custody.
   Custody: () => '/app/me',
   WorkOrder: (id) => `/app/supply-maintenance?open=${id}`,
+  // A shift to review for the accountant; for its cashier, one to count again.
+  CashShift: (id, can) => (can('FinShifts.View') ? `/app/cash-shifts?open=${id}` : '/app/cash-desk'),
+  BankDeposit: (id) => `/app/bank-deposits?open=${id}`,
   [`${APPROVAL_RESULT_PREFIX}hr.leave`]: leave,
   // One's own punch was not accepted, or a forgotten one was decided.
   AttendancePunch: () => '/app/me',

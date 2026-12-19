@@ -79,6 +79,10 @@ public static class DbSeeder
             ("SupplyWorkOrder", "WO-{YYYY}-{SEQ:5}", ResetFrequency.Yearly),
             ("SupplyAsset", "AST-{SEQ:5}", ResetFrequency.Never),
             ("SupplyBarcode", "{SEQ:8}", ResetFrequency.Never),
+            // The shift's format is the standards' own (§5.5). Receipts and deposits have none there yet: ours, until Finance says.
+            (Services.Finance.FinanceCommon.ShiftNumbering, "SH-{YYYY}-{SEQ:4}", ResetFrequency.Yearly),
+            (Services.Finance.FinanceCommon.ReceiptNumbering, "RCT-{YYYY}-{SEQ:6}", ResetFrequency.Yearly),
+            (Services.Finance.FinanceCommon.DepositNumbering, "DEP-{YYYY}-{SEQ:5}", ResetFrequency.Yearly),
         ];
         foreach (var (entity, pattern, reset) in numbering)
             if (!await db.NumberingTemplates.AnyAsync(t => t.EntityType == entity, ct))
