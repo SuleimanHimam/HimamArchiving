@@ -17,6 +17,13 @@ public sealed class CashDesk(AppDbContext db, ICurrentUser user, IAuditWriter au
     public async Task<decimal?> PriceAsync(string kind, DateOnly day, CancellationToken ct = default) =>
         Enum.TryParse<FeeKind>(kind, true, out var k) && Enum.IsDefined(k) ? (await TariffAsync(k, day, ct))?.Amount : null;
 
+    public async Task<OpenTillDto?> OpenTillAsync(string stream, CancellationToken ct = default)
+    {
+        if (!FinanceCommon.TryStream(stream, out var s) || await FinanceCommon.CashierAsync(db, user, ct) is not { } me) return null;
+        var till = await db.CashShifts.AsNoTracking().FirstOrDefaultAsync(x => x.CashierEmployeeId == me.Id && x.Stream == s && x.Status == CashShiftStatus.Open, ct);
+        return till is null ? null : new OpenTillDto(till.Number, till.SiteId, (await FinanceCommon.SiteNamesAsync(db, ct)).GetValueOrDefault(till.SiteId, "—"), till.OpenedAt);
+    }
+
     public Task<Result<CollectedDto>> CollectAsync(CollectRequest r, CancellationToken ct = default) =>
         db.InTransactionAsync(() => CollectCoreAsync(r, ct), x => x.Succeeded, ct);
 

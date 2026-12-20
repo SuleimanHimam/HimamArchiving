@@ -97,7 +97,7 @@ public sealed class FinanceTests
 
         public CashShiftService Shifts(long user, string[]? rights = null) { var (s, a, n) = As(user, rights); return new(Db, s, User, a, n); }
         public CashDesk Till(long user) { var (_, a, n) = As(user, null); return new(Db, User, a, n); }
-        public ReceiptService Receipts(long user, string[]? rights = null) { var (s, a, n) = As(user, rights); return new(Db, s, User, a, n); }
+        public ReceiptService Receipts(long user, string[]? rights = null) { var (s, a, n) = As(user, rights); return new(Db, s, User, a, n, []); }
         public BankDepositService Deposits(long user, string[]? rights = null) { var (s, a, n) = As(user, rights); return new(Db, s, User, a, n, new NoopFileStorage()); }
         public TariffService Tariffs() => new(Db, new NoopAuditWriter());
 

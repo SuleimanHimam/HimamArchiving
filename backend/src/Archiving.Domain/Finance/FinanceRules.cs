@@ -13,7 +13,8 @@ public static class Fees
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
-    private static readonly FeeKind[] Departures = [FeeKind.TaxiSevenSeat, FeeKind.TaxiFourSeatOutside, FeeKind.TaxiFourSeatInside, FeeKind.Bus];
+    /// <summary>The tickets a public vehicle leaves on.</summary>
+    public static IReadOnlyList<FeeKind> Departures { get; } = [FeeKind.TaxiSevenSeat, FeeKind.TaxiFourSeatOutside, FeeKind.TaxiFourSeatInside, FeeKind.Bus];
 
     /// <summary>The fees of which one record pays only one: a vehicle leaves once, on the ticket of its own kind, so a permit
     /// charged as a bus is not charged again as a taxi. Any other fee stands alone.</summary>

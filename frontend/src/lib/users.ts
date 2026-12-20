@@ -149,6 +149,7 @@ const BUILT_IN_ROLES: Record<string, string> = {
   'Supply Manager': 'supplyManager',
   'Warehouse Keeper': 'warehouseKeeper',
   Cashier: 'cashier',
+  'Gate Officer': 'gateOfficer',
   'Shift Supervisor': 'shiftSupervisor',
   'Chief Accountant': 'chiefAccountant',
 }
@@ -213,6 +214,11 @@ export const RESOURCE_LABELS: Record<string, string> = {
   FinReceipts:       'وصولات القبض',
   FinDeposits:       'الإيداعات البنكية',
   FinTariffs:        'التعرفة',
+  // التكاسي والعمومي
+  TaxiPermits:       'أذونات المغادرة',
+  TaxiGate:          'بوابة العمومي',
+  TaxiSensitive:     'كشف جوال السائق',
+  TaxiReports:       'تقارير العمومي',
 }
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -316,6 +322,16 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
       Forward: 'إحالة',
       Print:   'طباعة',
       Archive: 'أرشفة',
+    },
+  },
+  {
+    label: 'التكاسي والعمومي',
+    resources: ['TaxiPermits', 'TaxiGate', 'TaxiSensitive', 'TaxiReports'],
+    actionLabels: {
+      View:    'عرض',
+      Create:  'إصدار وقبض',
+      Edit:    'تأكيد المغادرة',
+      Delete:  'إلغاء',
     },
   },
   {

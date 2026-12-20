@@ -43,6 +43,27 @@ internal static class OfficialPdf
         })).ToPdf();
     }
 
+    /// <summary>A short paper on an 80 mm receipt roll, as long as what is on it.</summary>
+    public static byte[] RenderRoll(Action<IContainer> content)
+    {
+        QuestPDF.Settings.License = LicenseType.Community;
+        LetterheadRenderer.RegisterFonts();
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.ContinuousSize(80, Unit.Millimetre);
+            page.Margin(4, Unit.Millimetre);
+            page.ContentFromRightToLeft();
+            page.DefaultTextStyle(t => t.FontFamily(Font).FontSize(9).LineHeight(1.2f));
+            page.Content().Element(content);
+        })).ToPdf();
+    }
+
+    /// <summary>The institution's emblem alone, centred; nothing when there is none the printer reads.</summary>
+    public static void Logo(IContainer c, OfficialHead h, float height)
+    {
+        if (Picture(h.Logo) is { } logo) c.Height(height).AlignCenter().Image(logo).FitArea();
+    }
+
     /// <summary>The state and the institution on either side of its emblem.</summary>
     public static void Header(IContainer c, OfficialHead h) => c.BorderBottom(1.5f).PaddingBottom(5).Row(r =>
     {

@@ -4,7 +4,7 @@ import {
   Recycle, ScrollText, UsersRound, DatabaseBackup, Settings, ScanLine, LayoutTemplate, GitBranch,
   IdCard, FilePen, ClipboardCheck, SlidersHorizontal, Inbox, CalendarDays, CalendarRange, Fingerprint, Wallet, Calculator, UserRound,
   BarChart3, Tag, Barcode, ClipboardList, Users, ListChecks, Wrench, Upload, FileSpreadsheet, Settings2,
-  Banknote, Scale, ReceiptText, Landmark, Coins,
+  Banknote, Scale, ReceiptText, Landmark, Coins, CarTaxiFront, DoorOpen, Ticket, ChartColumn,
 } from 'lucide-react'
 import { api } from './api'
 
@@ -29,7 +29,7 @@ export interface NavItem {
   /** Enough to open one record of the section from a link, without the section itself in the sidebar: the page
       then shows only what the server lets this person see. */
   recordPerm?: string
-  group: 'workspace' | 'records' | 'finance' | 'supply' | 'hr' | 'oversight' | 'system'
+  group: 'workspace' | 'records' | 'taxi' | 'finance' | 'supply' | 'hr' | 'oversight' | 'system'
 }
 
 /**
@@ -50,6 +50,11 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'documents',   to: '/app/documents',   labelKey: 'nav.documents',      Icon: FileText, perm: 'Documents.View',      group: 'records' },
   { key: 'external',    to: '/app/external',    labelKey: 'nav.external',       Icon: Building2, perm: 'Organization.View',   group: 'records' },
   { key: 'archive',     to: '/app/archive',     labelKey: 'nav.archive',        Icon: Archive, perm: 'Archive.View',        group: 'records' },
+  // Taxis (التكاسي والعمومي): the yard, the gate, then those who follow up.
+  { key: 'taxi-desk',    to: '/app/taxi-desk',    labelKey: 'nav.taxiDesk',    Icon: CarTaxiFront, perm: 'TaxiPermits.Create', group: 'taxi' },
+  { key: 'taxi-gate',    to: '/app/taxi-gate',    labelKey: 'nav.taxiGate',    Icon: DoorOpen, perm: 'TaxiGate.Edit', group: 'taxi' },
+  { key: 'taxi-permits', to: '/app/taxi-permits', labelKey: 'nav.taxiPermits', Icon: Ticket, perm: 'TaxiPermits.View', group: 'taxi' },
+  { key: 'taxi-reports', to: '/app/taxi-reports', labelKey: 'nav.taxiReports', Icon: ChartColumn, perm: 'TaxiReports.View', group: 'taxi' },
   // The shared cash desk (الصندوق المشترك) parking and taxis collect through.
   { key: 'cash-desk',     to: '/app/cash-desk',     labelKey: 'nav.finDesk',     Icon: Banknote, perm: 'FinShifts.Create', group: 'finance' },
   { key: 'cash-shifts',   to: '/app/cash-shifts',   labelKey: 'nav.finShifts',   Icon: Scale, perm: 'FinShifts.View', group: 'finance' },

@@ -95,7 +95,11 @@
     "finShifts": "Shift reconciliation",
     "finReceipts": "Receipts",
     "finDeposits": "Bank deposits",
-    "finTariffs": "Tariffs"
+    "finTariffs": "Tariffs",
+    "taxiDesk": "Departure permit",
+    "taxiGate": "Taxi gate",
+    "taxiPermits": "Departure permits",
+    "taxiReports": "Taxi reports"
   },
   "session": {
     "expired": "Your session ended after a period of inactivity. Please sign in again.",
@@ -637,7 +641,8 @@
     "oversight": "Oversight",
     "system": "Administration & settings",
     "supply": "Supply",
-    "finance": "Cash desk"
+    "finance": "Cash desk",
+    "taxi": "Taxis"
   },
   "system": {
     "tenants": "Tenants",
@@ -893,7 +898,8 @@
       "Collected": "Collected",
       "Voided": "Voided",
       "SlipAttached": "Bank slip attached",
-      "Matched": "Matched"
+      "Matched": "Matched",
+      "Departed": "Departure confirmed"
     },
     "entity": {
       "Disposition": "Disposition request",
@@ -1012,7 +1018,9 @@
       "CashShift": "Cash shift",
       "Receipt": "Receipt",
       "BankDeposit": "Bank deposit",
-      "Tariff": "Tariff"
+      "Tariff": "Tariff",
+      "DeparturePermit": "Departure permit",
+      "TaxiReport": "Taxi report"
     },
     "matchCount": "{{count}} matching on this page"
   },
@@ -3232,7 +3240,8 @@
     "archiveManager": "Archive manager",
     "cashier": "Cashier",
     "shiftSupervisor": "Shift supervisor",
-    "chiefAccountant": "Chief accountant"
+    "chiefAccountant": "Chief accountant",
+    "gateOfficer": "Gate officer"
   },
   "datePicker": {
     "placeholder": "dd/mm/yyyy",
@@ -3500,6 +3509,88 @@
       "past": "Ended",
       "used": "Receipts were issued on it",
       "missing": "Fees without a price in force, which cannot be collected: {{list}}"
+    }
+  },
+  "taxi": {
+    "plate": "Plate number",
+    "driverPermit": "Driver permit no.",
+    "driver": "Driver",
+    "mobile": "Driver mobile",
+    "kind": "Vehicle",
+    "passengers": "Passengers",
+    "movementLabel": "Movement",
+    "departedAt": "Departure",
+    "late": "Not out since yesterday or before",
+    "kindName": {
+      "TaxiSevenSeat": "7 seats to the governorates",
+      "TaxiFourSeatOutside": "4 seats to the governorates",
+      "TaxiFourSeatInside": "4 seats to Jericho",
+      "Bus": "Bus to the governorates"
+    },
+    "movement": {
+      "Internal": "Internal transfer",
+      "Remaining": "Remaining load",
+      "Private": "Private taxi",
+      "FullLoad": "Closing the load"
+    },
+    "status": {
+      "Issued": "Waiting at the gate",
+      "Departed": "Departed",
+      "Cancelled": "Cancelled"
+    },
+    "desk": {
+      "title": "Departure permit",
+      "shift": "Shift",
+      "noShift": "You have no open taxi shift, so no permit can be issued.",
+      "openShift": "Open a shift",
+      "noPrice": "No price",
+      "waiting": "This vehicle has a paid permit it has not left on yet: {{number}}",
+      "overSeats": "More passengers than the vehicle seats ({{seats}}). Check its kind before collecting.",
+      "cardReference": "Terminal approval number",
+      "cardHint": "From the terminal's slip. Never the card number.",
+      "submit": "Collect and print",
+      "submitPrice": "Collect {{amount}} ₪ and print",
+      "issued": "Permit {{number}} issued",
+      "mine": "Permits of my shift",
+      "none": "No permits issued in this shift",
+      "reprint": "Print"
+    },
+    "gate": {
+      "title": "Taxi gate",
+      "subtitle": "Check the permit against the vehicle, count the passengers, then confirm the departure.",
+      "search": "Receipt or plate number, or scan the code",
+      "all": "All waiting",
+      "none": "No vehicles waiting at the gate",
+      "notFound": "No permit with this number at your crossing",
+      "count": "Passengers at the gate",
+      "confirm": "Confirm departure",
+      "done": "Vehicle {{plate}} departed"
+    },
+    "list": {
+      "title": "Departure permits",
+      "search": "Receipt, driver, permit or plate",
+      "details": "Details",
+      "issuedBy": "Issued by",
+      "cancelledBy": "Cancelled by",
+      "cancel": "Cancel permit and receipt",
+      "cancelled": "Permit {{number}} and its receipt cancelled"
+    },
+    "report": {
+      "title": "Taxi reports",
+      "tickets": "Departure tickets",
+      "summary": "Comprehensive report",
+      "gate": "Gate differences",
+      "count": "Permits",
+      "amount": "Total without cancelled",
+      "day": "Day",
+      "ownLeftOut": "The figures leave out the permits you issued yourself.",
+      "issue": "Remark",
+      "noIssues": "No differences in this period",
+      "issues": {
+        "Passengers": "Passenger count differs",
+        "NotLeft": "Not departed",
+        "Cancelled": "Cancelled"
+      }
     }
   }
 }

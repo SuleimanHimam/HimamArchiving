@@ -1,0 +1,26 @@
+/* Taxi screens: the yard and the gate work on a tablet, so what is pressed is big. Colours from theme tokens only. */
+.taxi-choices { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
+.taxi-choices legend { padding: 0; margin-bottom: .4rem; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.taxi-choices > div { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(var(--choice, 11rem), 1fr)); }
+.taxi-choices button { min-block-size: 3.1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: inherit;
+  font: inherit; padding: .45rem .7rem; cursor: pointer; display: grid; place-content: center; text-align: center; gap: .1rem; }
+.taxi-choices button:hover:not(:disabled, [aria-checked="true"]) { background: var(--parchment-2); }
+.taxi-choices button[aria-checked="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.taxi-choices button:disabled { opacity: .55; cursor: not-allowed; }
+.taxi-choices button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.taxi-choices small { font-size: .8rem; opacity: .85; }
+
+.taxi-form { display: grid; gap: 1.1rem; }
+.taxi-form .form-grid { margin: 0; }
+.taxi-submit { min-block-size: 3.2rem; font-size: 1.05rem; justify-content: center; }
+.taxi-warning { margin: 0; color: var(--seal); }
+
+.taxi-gate { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 1rem; margin-top: 1rem; }
+.taxi-gate__card { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 1rem; display: grid; gap: .8rem; align-content: start; }
+.taxi-gate__card.is-late { border-color: var(--seal); }
+.taxi-gate__plate { font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.taxi-gate__card form { display: flex; gap: .6rem; align-items: end; flex-wrap: wrap; }
+.taxi-gate__card form .grow { flex: 1; min-inline-size: 8rem; }
+.taxi-gate__card form .btn { min-block-size: 2.9rem; }
+
+@media (max-width: 700px) { .taxi-form .form-grid { grid-template-columns: 1fr; } }

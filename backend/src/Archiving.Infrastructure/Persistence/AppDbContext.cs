@@ -176,6 +176,9 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Finance.Receipt> Receipts => Set<Archiving.Domain.Finance.Receipt>();
     public DbSet<Archiving.Domain.Finance.BankDeposit> BankDeposits => Set<Archiving.Domain.Finance.BankDeposit>();
 
+    // Taxis (التكاسي والعمومي)
+    public DbSet<Archiving.Domain.Taxi.DeparturePermit> DeparturePermits => Set<Archiving.Domain.Taxi.DeparturePermit>();
+
     // Workflow
     public DbSet<WorkflowDefinition> WorkflowDefinitions => Set<WorkflowDefinition>();
     public DbSet<WorkflowStage> WorkflowStages => Set<WorkflowStage>();

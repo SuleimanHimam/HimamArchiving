@@ -14,7 +14,8 @@ namespace Archiving.Infrastructure.Services.Finance;
 /// reason, and only while the shift is still collecting: afterwards its count already answers for the money.
 /// </summary>
 public sealed class ReceiptService(
-    AppDbContext db, IAccessScope scope, ICurrentUser user, IAuditWriter audit, INumberingService numbering) : IReceiptService
+    AppDbContext db, IAccessScope scope, ICurrentUser user, IAuditWriter audit, INumberingService numbering,
+    IEnumerable<IReceiptSource> sources) : IReceiptService
 {
     private const string NotFound = "الوصل غير موجود";
     private const int MaxPageSize = 200;
@@ -34,6 +35,10 @@ public sealed class ReceiptService(
         return new PagedResult<ReceiptDto> { Items = await ToDtosAsync(rows, ct), Page = page, PageSize = size, TotalCount = total };
     }
 
+    public async Task<IReadOnlySet<long>> VoidableAsync(IReadOnlyCollection<long> ids, CancellationToken ct = default) =>
+        (await db.Receipts.AsNoTracking().Where(r => ids.Contains(r.Id) && !r.IsVoided && r.ReversesReceiptId == null && r.CashShift.Status == CashShiftStatus.Open)
+            .Select(r => r.Id).ToListAsync(ct)).ToHashSet();
+
     public Task<Result<ReceiptDto>> VoidAsync(long id, string reason, CancellationToken ct = default) =>
         db.InTransactionAsync(async () =>
         {
@@ -47,6 +52,9 @@ public sealed class ReceiptService(
             if (receipt.ReversesReceiptId is not null) return Fail("هذه حركة إلغاء، ولا تُلغى");
             if (receipt.IsVoided) return Fail("الوصل ملغى مسبقاً");
             if (receipt.CashShift.Status != CashShiftStatus.Open) return Fail("أُغلقت وردية هذا الوصل، فلا يُلغى بعدها");
+
+            if (sources.FirstOrDefault(s => s.SourceType == receipt.SourceType) is { } source
+                && await source.OnVoidingAsync(receipt.SourceId, why, ct) is { } refusal) return Fail(refusal);
 
             var reversal = new Receipt
             {

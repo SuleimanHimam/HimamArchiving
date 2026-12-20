@@ -95,6 +95,9 @@ public sealed record CollectRequest(string Kind, int Quantity, DateOnly PriceOn,
 /// <summary>What was collected, for the module that asked: it prints the amount on the customer's receipt.</summary>
 public sealed record CollectedDto(long ReceiptId, string Number, int Quantity, decimal UnitAmount, decimal Amount, DateTime IssuedAt);
 
+/// <summary>The caller's open shift of one system: which till, and where it stands.</summary>
+public sealed record OpenTillDto(string Number, long SiteId, string SiteName, DateTime OpenedAt);
+
 /// <summary>
 /// The only way in for money (standards §3.3: modules talk through declared interfaces). There is no endpoint for it:
 /// parking and taxis call it inside the transaction that delivers the car or issues the permit.
@@ -104,13 +107,31 @@ public interface ICashDesk
     /// <summary>The price in force on a day, to show before collecting; null = none was entered.</summary>
     Task<decimal?> PriceAsync(string kind, DateOnly day, CancellationToken ct = default);
 
+    /// <summary>The caller's open shift for a <c>RevenueStream</c>, or null.</summary>
+    Task<OpenTillDto?> OpenTillAsync(string stream, CancellationToken ct = default);
+
     /// <summary>Issues a receipt in the caller's open shift. Refused without one (golden rule 8).</summary>
     Task<Result<CollectedDto>> CollectAsync(CollectRequest r, CancellationToken ct = default);
+}
+
+/// <summary>
+/// A module whose records are paid for at the cash desk. Voiding a receipt takes its record along, in the same transaction
+/// and from whichever screen the void started: otherwise the record would stand unpaid.
+/// </summary>
+public interface IReceiptSource
+{
+    /// <summary>The <see cref="CollectRequest.SourceType"/> of its receipts.</summary>
+    string SourceType { get; }
+
+    /// <summary>Called with the shift held, before the money goes back. An answer is the reason the void is refused.</summary>
+    Task<string?> OnVoidingAsync(long sourceId, string reason, CancellationToken ct = default);
 }
 
 public interface IReceiptService
 {
     Task<PagedResult<ReceiptDto>> ListAsync(ReceiptQuery q, CancellationToken ct = default);
+    /// <summary>Which of these receipts still stand in a shift that is collecting, so a void is possible.</summary>
+    Task<IReadOnlySet<long>> VoidableAsync(IReadOnlyCollection<long> ids, CancellationToken ct = default);
     Task<Result<ReceiptDto>> VoidAsync(long id, string reason, CancellationToken ct = default);
 }
 
