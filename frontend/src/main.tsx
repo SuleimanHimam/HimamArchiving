@@ -66,6 +66,10 @@ import CashShiftsPage from './pages/finance/CashShiftsPage'
 import ReceiptsPage from './pages/finance/ReceiptsPage'
 import BankDepositsPage from './pages/finance/BankDepositsPage'
 import TariffsPage from './pages/finance/TariffsPage'
+import PermitDeskPage from './pages/taxi/PermitDeskPage'
+import GatePage from './pages/taxi/GatePage'
+import PermitsPage from './pages/taxi/PermitsPage'
+import TaxiReportsPage from './pages/taxi/TaxiReportsPage'
 import UsersPage from './pages/users/UsersPage'
 import MonitoringPage from './pages/monitoring/MonitoringPage'
 import SettingsPage from './pages/settings/SettingsPage'
@@ -158,6 +162,10 @@ createRoot(document.getElementById('root')!).render(
               <Route path="supply-opening" element={<OpeningPage />} />
               <Route path="supply-reports" element={<SupplyReportsPage />} />
               <Route path="supply-settings" element={<SupplySettingsPage />} />
+              <Route path="taxi-desk" element={<PermitDeskPage />} />
+              <Route path="taxi-gate" element={<GatePage />} />
+              <Route path="taxi-permits" element={<PermitsPage />} />
+              <Route path="taxi-reports" element={<TaxiReportsPage />} />
               <Route path="cash-desk" element={<CashDeskPage />} />
               <Route path="cash-shifts" element={<CashShiftsPage />} />
               <Route path="cash-receipts" element={<ReceiptsPage />} />

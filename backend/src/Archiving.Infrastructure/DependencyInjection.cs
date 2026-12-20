@@ -116,6 +116,12 @@ public static class DependencyInjection
         services.AddScoped<Archiving.Application.Features.Finance.ICashDesk, Services.Finance.CashDesk>();
         services.AddScoped<Archiving.Application.Features.Finance.IReceiptService, Services.Finance.ReceiptService>();
         services.AddScoped<Archiving.Application.Features.Finance.IBankDepositService, Services.Finance.BankDepositService>();
+        // Taxis (التكاسي والعمومي): the departure permit, paid for through ICashDesk. Voiding its receipt cancels it.
+        services.AddScoped<Archiving.Application.Features.Finance.IReceiptSource, Services.Taxi.PermitReceiptSource>();
+        services.AddScoped<Archiving.Application.Features.Taxi.IPermitDeskService, Services.Taxi.PermitDeskService>();
+        services.AddScoped<Archiving.Application.Features.Taxi.IGateService, Services.Taxi.GateService>();
+        services.AddScoped<Archiving.Application.Features.Taxi.IPermitService, Services.Taxi.PermitService>();
+        services.AddScoped<Archiving.Application.Features.Taxi.IPermitReportService, Services.Taxi.PermitReportService>();
         services.AddScoped<IReportTemplateService, Services.ReportTemplateService>();
         services.AddScoped<IGroupService, Services.GroupService>();
         services.AddScoped<IDiwanService, Services.DiwanService>();
