@@ -144,12 +144,12 @@ function Paths() {
         {v.technicianIds.length === 0 && <span className="muted">{t('sup.set.anyTechnician')}</span>}
         {v.technicianIds.map((id) => (
           <span key={id} className="status-pill s-new" style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem' }}>
-            {employees.find((e) => e.id === id)?.fullName ?? `#${id}`}
+            {((e) => (e ? `${e.fullName}${e.jobTitle ? ` · ${e.jobTitle}` : ''}` : `#${id}`))(employees.find((e) => e.id === id))}
             {canEdit && <button type="button" className="btn btn-ghost btn-sm" aria-label={t('hr.common.delete')} onClick={() => set({ technicianIds: v.technicianIds.filter((x) => x !== id) })}><X size={12} aria-hidden /></button>}
           </span>
         ))}
       </div>
-      {canEdit && <EmployeeSelect options={employees.filter((e) => !v.technicianIds.includes(e.id))} label={t('sup.set.addTechnician')} value={null}
+      {canEdit && <EmployeeSelect options={employees.filter((e) => !v.technicianIds.includes(e.id)).map((e) => ({ ...e, about: [e.jobTitle, e.orgUnitName].filter(Boolean).join(' · ') }))} label={t('sup.set.addTechnician')} value={null}
         onChange={(id) => { if (id) set({ technicianIds: [...v.technicianIds, id] }) }} />}
       {canEdit && <div className="form-actions"><button className="btn btn-primary">{t('hr.common.save')}</button></div>}
     </form>

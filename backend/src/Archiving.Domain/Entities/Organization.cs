@@ -29,6 +29,7 @@ public class Institution : BaseEntity
     // ---- Interface font ----
     public string? FontFamily { get; set; }           // a key of BrandingFonts; null = the design's own
     public int? FontScale { get; set; }               // percent of the normal size; null = 100
+    public int? RailGroupSize { get; set; }           // headings of the sidebar's groups, percent of their normal size; null = 100
 
     public string? Address { get; set; }
     public string? Phone { get; set; }

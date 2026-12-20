@@ -226,11 +226,14 @@ public sealed class ArchiveRulesTests
         var db = NewDb();
         var d = Seed(db);
         var docs = Docs(db, User(Keeper));
-        UpdateDocumentRequest Edit(DateOnly? ends, long? box = null) => new("وثيقة", null, null, null, ConfidentialityLevel.Internal, null, d.DocumentDate, ends, box);
+        UpdateDocumentRequest Edit(DateOnly? ends, long? box = null, string? why = "قضية منظورة") => new("وثيقة", null, null, null, ConfidentialityLevel.Internal, null, d.DocumentDate, ends, box, why);
         var by = d.ExpiryDate!.Value;
         Assert.False((await docs.UpdateAsync(d.Id, Edit(Today.AddDays(-1)))).Succeeded);
+        Assert.Equal("اكتب سبب تغيير نهاية مدة الحفظ", (await docs.UpdateAsync(d.Id, Edit(by.AddYears(2), why: " "))).Error);
+        Assert.Equal(by, db.Documents.AsNoTracking().Single().ExpiryDate);
         Assert.True((await docs.UpdateAsync(d.Id, Edit(by.AddYears(2)))).Succeeded);
-        Assert.True((await docs.UpdateAsync(d.Id, Edit(null, 1))).Succeeded);
+        Assert.Equal("قضية منظورة", db.Documents.AsNoTracking().Single().DateReason);
+        Assert.True((await docs.UpdateAsync(d.Id, Edit(null, 1, null))).Succeeded);
         Assert.Equal((by.AddYears(2), 1L), (db.Documents.Single().ExpiryDate!.Value, db.Documents.Single().BoxId!.Value));
     }
 

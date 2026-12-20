@@ -20,7 +20,8 @@ public sealed record DocumentTypeDto(
     long? OrgUnitId = null,        // owning الدائرة; null = عام (offered to every department)
     string? OrgUnitName = null,
     int? Number = null,            // الرقم — the department's own reference number
-    string? Note = null);          // ملاحظة
+    string? Note = null,           // ملاحظة
+    bool RequiresPhysicalArchiving = false);   // goes to the archive department to be filed
 
 public sealed record CreateDocumentTypeRequest(
     string Name,

@@ -26,7 +26,8 @@ public sealed record BrandingDto(
     string? ColorLoginBg,
     string? ColorLoginAccent,
     string? FontFamily = null,
-    int?    FontScale = null);
+    int?    FontScale = null,
+    int?    RailGroupSize = null);
 
 public sealed record UpdateBrandingRequest(
     string  NameAr,
@@ -48,7 +49,8 @@ public sealed record UpdateBrandingRequest(
     string? ColorLoginBg,
     string? ColorLoginAccent,
     string? FontFamily = null,
-    int?    FontScale = null);
+    int?    FontScale = null,
+    int?    RailGroupSize = null);
 
 /// <summary>The interface fonts and sizes an institution may choose. Keys, never CSS: the client writes what they
 /// stand for into its style sheet.</summary>
@@ -56,6 +58,7 @@ public static class BrandingFonts
 {
     public static readonly string[] Families = ["plex", "noto", "tahoma"];
     public static readonly int[] Scales = [90, 110, 125];
+    public static readonly int[] RailGroupSizes = [85, 120, 140];
 }
 
 [ApiController]
@@ -72,7 +75,7 @@ public sealed class BrandingController(AppDbContext db) : ControllerBase
         inst.LogoBase64, inst.ColorPrimary, inst.ColorAccent, inst.ColorSeal, inst.ColorBg,
         inst.ColorRailBg, inst.ColorRailText, inst.ColorRailAccent,
         inst.ColorNavBg, inst.ColorNavText, inst.ColorLoginBg, inst.ColorLoginAccent,
-        inst.FontFamily, inst.FontScale);
+        inst.FontFamily, inst.FontScale, inst.RailGroupSize);
 
     [HttpGet]
     [AllowAnonymous]
@@ -110,6 +113,8 @@ public sealed class BrandingController(AppDbContext db) : ControllerBase
             return BadRequest(new { error = "نوع الخط غير صالح" });
         if (req.FontScale is { } scale && !BrandingFonts.Scales.Contains(scale))
             return BadRequest(new { error = "حجم الخط غير صالح" });
+        if (req.RailGroupSize is { } heading && !BrandingFonts.RailGroupSizes.Contains(heading))
+            return BadRequest(new { error = "حجم عناوين القائمة غير صالح" });
 
         var inst = await db.Institutions.FirstOrDefaultAsync(ct);
         if (inst is null)
@@ -135,6 +140,7 @@ public sealed class BrandingController(AppDbContext db) : ControllerBase
         inst.ColorLoginAccent = req.ColorLoginAccent;
         inst.FontFamily = req.FontFamily;
         inst.FontScale  = req.FontScale;
+        inst.RailGroupSize = req.RailGroupSize;
         await db.SaveChangesAsync(ct);
 
         return Ok(ToDto(inst));

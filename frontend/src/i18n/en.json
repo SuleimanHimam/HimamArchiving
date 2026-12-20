@@ -1,5 +1,12 @@
 {
   "brandingFont": {
+    "railGroup": "Size of the sidebar group headings",
+    "railGroupSizes": {
+      "85": "Small",
+      "100": "Normal (default)",
+      "120": "Large",
+      "140": "Extra large"
+    },
     "title": "System font",
     "desc": "The font and its size on every screen, for all users. Printed letters and forms keep their own.",
     "family": "Font",
@@ -352,7 +359,8 @@
         "noTypesCanAdd": "This unit has no active document types — add one with the “New type” button.",
         "noTypes": "This unit has no active document types — pick another unit, or ask an administrator to add one under Settings → Document Types.",
         "failed": "Failed to upload document."
-      }
+      },
+      "noArchive": "Documents of this type are not filed by the archive department."
     },
     "scan": {
       "title": "Scan Document",
@@ -364,7 +372,9 @@
       "scanning": "Scanning...",
       "attach": "Attach",
       "preview": "Preview"
-    }
+    },
+    "endChangeReason": "Why the end of retention changes",
+    "endMoved": "the end was put later than this period"
   },
   "workflow": {
     "title": "My Worklist",
@@ -659,7 +669,10 @@
     "external": "External Organization"
   },
   "audit": {
-    "coverage": {"Department": "This log shows you and the staff of the units you manage only. The system administrator reads all of it.", "Own": "This log shows what you did yourself only. The system administrator reads all of it."},
+    "coverage": {
+      "Department": "This log shows you and the staff of the units you manage only. The system administrator reads all of it.",
+      "Own": "This log shows what you did yourself only. The system administrator reads all of it."
+    },
     "export": "Export CSV",
     "exporting": "Exporting…",
     "chain": {
@@ -1801,7 +1814,8 @@
       "notes": "Notes",
       "site": "Workplace",
       "monthDepartures": "Departures this month / limit (hours)",
-      "overMonthLimit": "Over the monthly limit (hours)"
+      "overMonthLimit": "Over the monthly limit (hours)",
+      "daysLate": "Asked for after it began (days)"
     },
     "columns": {
       "alreadyHeld": "Already holds",
@@ -2072,7 +2086,8 @@
       "confirmRecount": "Recount the approved leaves of {{year}} by working days? Days off that were taken go back to the balances as recorded movements.",
       "recounted": "{{corrected}} leaves corrected, {{daysReturned}} days returned",
       "recountNone": "No leave needed correcting",
-      "recountSkipped": "{{skipped}} leaves of staff on a shift roster were left as they are"
+      "recountSkipped": "{{skipped}} leaves of staff on a shift roster were left as they are",
+      "late": "This began {{count}} day(s) ago. It is accepted, and the approver sees how late it is."
     },
     "self": {
       "title": "Self-service",
@@ -2123,7 +2138,9 @@
       "close": "Close month",
       "departures": "Departures",
       "awayNow": "Only those out now ({{n}})",
-      "awaySince": "Out since {{time}}"
+      "awaySince": "Out since {{time}}",
+      "importNext": "Process these days to see their exceptions.",
+      "noShift": "{{n}} employee-days have neither a roster nor a default shift, so lateness and absence were not checked. Set the default shift in HR settings › Week and holidays."
     },
     "dayState": {
       "Present": "Present",
@@ -2318,7 +2335,8 @@
       "workingDays": "Count working days only",
       "substitute": "Substitute required",
       "monthly": "Monthly limit (hours)",
-      "perMonth": "Monthly limit: {{hours}} hours"
+      "perMonth": "Monthly limit: {{hours}} hours",
+      "yearTooSmall": "The yearly balance is {{year}} hours, while the monthly limit comes to {{months}} a year. The employee will be refused before the year is over. Enter {{months}}, or untick “deducts from the balance”."
     },
     "cal": {
       "allDays": "Until the shift roster is published, every day of leave counts for military and shift staff",
@@ -2505,7 +2523,8 @@
       "rows": "Rows",
       "scanHint": "Scan the barcode or type the number",
       "view": "View",
-      "myCustody": "My custody"
+      "myCustody": "My custody",
+      "frozen": "Movements of “{{warehouse}}” are frozen until count {{count}} is approved. No document on it will be approved before that."
     },
     "kind": {
       "FixedAsset": "Fixed asset",
@@ -2606,7 +2625,8 @@
       "DSP": "Written off",
       "ADJ": "Count adjustment",
       "OPN": "Opening balance",
-      "WO": "Fault report"
+      "WO": "Fault report",
+      "FIX": "Details corrected"
     },
     "alert": {
       "PendingCustody": "Pending custody",
@@ -2905,7 +2925,8 @@
       "waiting": {
         "Counting": "The committee counts: {{names}}. Entries so far: {{count}}.",
         "Reconciled": "Waiting for the committee to justify the differences and submit the adjustment: {{names}}."
-      }
+      },
+      "recorded": "Count recorded"
     },
     "wo": {
       "showAll": "All orders",
@@ -2963,7 +2984,8 @@
       "cancel": "Cancel report",
       "cancelReason": "Reason (required)",
       "cancelReasonRequired": "A reason is required",
-      "cancelled": "Report cancelled"
+      "cancelled": "Report cancelled",
+      "fillFirst": "Choose the item in the empty line first"
     },
     "open": {
       "part": "Warehouse and department",
@@ -3023,7 +3045,7 @@
     "set": {
       "technicians": "Maintenance technicians",
       "techniciansHelp": "Who work orders are given to. Each has a login: only they close the order given to them.",
-      "anyTechnician": "Nobody chosen: the list shows every employee with a login.",
+      "anyTechnician": "Nobody chosen, so no work order can be given to a technician.",
       "addTechnician": "Add a technician",
       "stagnantDefault": "Empty = 180 days",
       "title": "Supply settings",
@@ -3056,7 +3078,7 @@
     "waiting": "Waiting on",
     "since": "since {{date}}",
     "none": "Not sent for approval yet",
-    "noApprover": "No approver for this stage right now. The administrator has been told, and the request moves by itself once one is set",
+    "noApprover": "The seat is vacant or its account is off, and nobody is above it. The administrator has been told; the request moves on once the seat is filled",
     "loading": "Loading…",
     "steps": {
       "Cancelled": "cancelled it after its approval",

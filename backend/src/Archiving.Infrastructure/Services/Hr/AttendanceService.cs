@@ -206,11 +206,11 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
 
         var employees = await (await EmployeeService.ScopedQueryAsync(db, scope, ct))
             .Where(e => e.Status == EmployeeStatus.Active).Select(e => e.Id).ToListAsync(ct);
-        var (days, found) = await MatchAsync(db, employees, r.From, to, ct);
+        var (days, found, noShift) = await MatchAsync(db, employees, r.From, to, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Processed", "Attendance", 0, $"{r.From:yyyy-MM-dd}..{to:yyyy-MM-dd}",
-            newValues: $"days={days}, exceptions={found}", ct: ct);
-        return Result<ProcessAttendanceResult>.Ok(new ProcessAttendanceResult(days, found));
+            newValues: $"days={days}, exceptions={found}, noShift={noShift}", ct: ct);
+        return Result<ProcessAttendanceResult>.Ok(new ProcessAttendanceResult(days, found, noShift));
     }
 
     /// <summary>The day a punch belongs to again, after it was added or set aside: its own, or the day before when that day's
@@ -225,7 +225,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
 
     /// <summary>Compares the days with what was expected of each employee. Does not save.</summary>
     /// <param name="touched">Only the days whose shift a punch at this local time would be matched to.</param>
-    private static async Task<(int Days, int Found)> MatchAsync(AppDbContext db, IReadOnlyList<long> employees, DateOnly from, DateOnly to, CancellationToken ct,
+    private static async Task<(int Days, int Found, int NoShift)> MatchAsync(AppDbContext db, IReadOnlyList<long> employees, DateOnly from, DateOnly to, CancellationToken ct,
         DateTime? touched = null)
     {
         var closed = await ClosedMonthsAsync(db, ct);
@@ -234,7 +234,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             .Where(x => employees.Contains(x.EmployeeId) && x.Date >= from && x.Date <= to).ToListAsync(ct);
 
         var now = HrCommon.ToLocal(DateTime.UtcNow);
-        int days = 0, found = 0;
+        int days = 0, found = 0, noShift = 0;
         foreach (var emp in employees)
         for (var d = from; d <= to; d = d.AddDays(1))
         {
@@ -244,6 +244,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
             if (touched is { } at && (window is null ? d != DateOnly.FromDateTime(at)
                     : at < window.StartLocal - AttendanceClassifier.EarlyWindow || at >= window.EndLocal + AttendanceClassifier.LateWindow)) continue;
             days++;
+            if (expectation.State == "NoShift") noShift++;
             // An approved departure covers the time it was asked for, and not the rest of the day.
             var findings = window is null ? [] : ctx.Read(emp, d, expectation, now).Findings;
 
@@ -266,7 +267,7 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
                 }
             }
         }
-        return (days, found);
+        return (days, found, noShift);
     }
 
     // ---- reads ----
@@ -440,6 +441,8 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
     }
 
     private const int MaxReviewDays = 93;
+    /// <summary>Shorter than from one morning to the next: three punches within it belong to the same day of work.</summary>
+    private static readonly TimeSpan OneDay = TimeSpan.FromHours(20);
 
     public async Task<Result<PunchReviewDto>> DoubtfulAsync(DateOnly from, DateOnly to, CancellationToken ct = default)
     {
@@ -499,9 +502,12 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
     /// <summary>Punches of these employees that do not follow from the ones before them, on any device.</summary>
     private async Task<List<AttendancePunch>> OutOfOrderAsync(IReadOnlyList<long> staff, DateOnly from, DateOnly to, DateTime start, DateTime end, CancellationToken ct)
     {
-        // Only where somebody said «departure» or «back» is there an order to be out of.
-        var ids = await db.AttendancePunches.AsNoTracking().Where(p => staff.Contains(p.EmployeeId) && p.PunchedAt >= start && p.PunchedAt < end
-            && (p.Kind == PunchKind.Departure || p.Kind == PunchKind.Return)).Select(p => p.EmployeeId).Distinct().ToListAsync(ct);
+        // Coming and leaving are always in order. It takes a «departure», a «back», or a third punch in one day to be out of it.
+        var taken = await db.AttendancePunches.AsNoTracking().Where(p => staff.Contains(p.EmployeeId) && p.PunchedAt >= start && p.PunchedAt < end)
+            .OrderBy(p => p.PunchedAt).Select(p => new { p.EmployeeId, p.PunchedAt, p.Kind }).ToListAsync(ct);
+        var ids = taken.GroupBy(p => p.EmployeeId)
+            .Where(g => g.Any(p => p.Kind is PunchKind.Departure or PunchKind.Return) || g.Zip(g.Skip(2)).Any(x => x.Second.PunchedAt - x.First.PunchedAt < OneDay))
+            .Select(g => g.Key).ToList();
         if (ids.Count == 0) return [];
         var ctx = await ContextAsync(db, ids, from, to, ct);
         var now = HrCommon.ToLocal(DateTime.UtcNow);
@@ -586,8 +592,9 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
 
     /// <summary>The month's departures against each type that has a limit: the time really out where the punches show it, what was
     /// asked for otherwise. Time out that nobody asked for goes with the first of the types.</summary>
+    /// <param name="asking">A request being written or decided, which the caller counts itself: the time out it is for is not counted again.</param>
     internal static async Task<IReadOnlyList<DepartureUsageDto>> DepartureUsageAsync(AppDbContext db, Employee employee, int year, int month, CancellationToken ct,
-        long? exclude = null)
+        long? exclude = null, LeaveRequest? asking = null)
     {
         var types = (await db.LeaveTypes.AsNoTracking().Where(t => t.IsActive && t.Kind == LeaveKind.Departure && t.MonthlyLimitHours != null).OrderBy(t => t.Name).ToListAsync(ct))
             .Where(t => t.AppliesTo(employee.Category)).ToList();
@@ -599,11 +606,25 @@ public sealed class AttendanceService(AppDbContext db, IAccessScope scope, ICurr
         var ctx = await ContextAsync(db, [employee.Id], first, last, ct);
         var now = HrCommon.ToLocal(DateTime.UtcNow);
         var today = DateOnly.FromDateTime(now);
+        // Out already, and asked for since: until it is decided the hour stands with the pending ones, once (QA 19/12).
+        var waiting = await db.LeaveRequests.AsNoTracking().Where(l => l.EmployeeId == employee.Id && l.LeaveType.Kind == LeaveKind.Departure && l.Id != (exclude ?? 0)
+            && l.FromDate >= first && l.FromDate <= last.AddDays(1) && l.Status == LeaveRequestStatus.Submitted).ToListAsync(ct);
+        if (asking is not null) waiting.Add(asking);
         var taken = new Dictionary<long, int>();
         var unasked = 0;
         for (var d = first; d <= last && d <= today; d = d.AddDays(1))
-            foreach (var s in ctx.Read(employee.Id, d, ctx.Expect(employee.Id, d), now).Departures)
-                if (s.RequestId is { } id) taken[id] = taken.GetValueOrDefault(id) + s.Minutes; else unasked += s.Minutes;
+        {
+            var expected = ctx.Expect(employee.Id, d);
+            var window = DayContext.Window(expected, d);
+            foreach (var s in ctx.Read(employee.Id, d, expected, now).Departures)
+            {
+                if (s.RequestId is { } id) { taken[id] = taken.GetValueOrDefault(id) + s.Minutes; continue; }
+                var until = s.From.AddMinutes(s.Minutes);
+                var asked = waiting.Select(l => Place(l, d, window)).OfType<(DateTime From, DateTime To)>()
+                    .Sum(x => Math.Max(0, ((x.To < until ? x.To : until) - (x.From > s.From ? x.From : s.From)).TotalMinutes));
+                unasked += Math.Max(0, s.Minutes - (int)asked);
+            }
+        }
         static decimal Hours(int minutes) => Math.Round(minutes / 60m, 2, MidpointRounding.AwayFromZero);
         return types.Select((t, i) => new DepartureUsageDto(t.Id, t.Name, year, month, t.MonthlyLimitHours!.Value,
             requests.Where(r => r.LeaveTypeId == t.Id && r.Status == LeaveRequestStatus.Approved).Sum(r => taken.TryGetValue(r.Id, out var m) ? Hours(m) : r.Quantity),

@@ -414,7 +414,7 @@ export default function UsersAdmin() {
         </div>
 
         {/* ── Job title ── */}
-        <LabeledInput label="المسمى الوظيفي" value={form.jobTitle} onChange={(e) => setForm((p) => ({ ...p, jobTitle: e.target.value }))} />
+        <LabeledInput label="المسمى الوظيفي" name="job-title" autoComplete="off" value={form.jobTitle} onChange={(e) => setForm((p) => ({ ...p, jobTitle: e.target.value }))} />
 
         {/* ── Row 3: credentials & access — password + confirm side by side ── */}
         <LabeledPassword label="كلمة المرور" required dir="ltr" value={form.password}

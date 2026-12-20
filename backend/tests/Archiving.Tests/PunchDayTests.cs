@@ -30,7 +30,7 @@ public sealed class PunchDayTests
     [InlineData("08:00, 08:01, 15:00", "In -In Out", "")]                                        // pressed twice
     [InlineData("08:00 in, 08:03 in, 15:00 out", "In -In Out", "")]
     [InlineData("08:00 in, 08:20 in, *10:00 departure, *11:00 return, 15:00 in", "In -In Departure Return Out", "Departure:60")]
-    [InlineData("08:00, 12:00, 15:00", "In -In Out", "")]                                        // one in the middle says nothing certain
+    [InlineData("08:00, 12:00, 15:00", "In -In! Out", "")]                                       // one in the middle says nothing certain
     [InlineData("08:00 in, 10:00 in, 11:00 in, 15:00 in", "In Departure Return Out", "Departure:60")]   // a device left on one key
     [InlineData("08:00 in, 15:00 in", "In Out", "")]
     [InlineData("08:00 out, 15:00 out", "In Out", "")]

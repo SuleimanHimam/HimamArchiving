@@ -747,7 +747,7 @@ public partial class SupplyTests
         await ReceiveAsync(f);
         // Move parts into the maintenance store first.
         f.Db.Warehouses.Find(WM)!.KeeperEmployeeId = f.Keeper.Id;
-        await f.Db.SaveChangesAsync();
+        Technicians(f, f.Keeper.Id);
         var docs = Documents(f.Db);
         var mov = (await docs.CreateAsync(Doc(DocumentType.MOV, [L(f.Fuse.Id, 10)], wh: W1, target: WM))).Value!;
         await docs.SubmitAsync(mov.Id);

@@ -203,7 +203,8 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
         if (r.MaxCarryOver is < 0 or > 1000) return "حد الترحيل خارج النطاق";
         if (r.MonthlyLimitHours is <= 0 or > 300) return "الحد الشهري خارج النطاق";
         if (!r.AppliesToMilitary && !r.AppliesToCivil && !r.AppliesToContract && !r.AppliesToDailyWage) return "اختر فئة واحدة على الأقل";
-        if (r.WorkflowDefinitionId is { } wf && !await db.WorkflowDefinitions.AnyAsync(d => d.Id == wf && d.IsActive, ct))
+        // The path it already has may have been switched off since: that does not stop the rest of it from being changed.
+        if (r.WorkflowDefinitionId is { } wf && wf != t.WorkflowDefinitionId && !await db.WorkflowDefinitions.AnyAsync(d => d.Id == wf && d.IsActive, ct))
             return "مسار الموافقة غير موجود أو غير مفعّل";
         if (await db.LeaveTypes.IgnoreQueryFilters().AnyAsync(x => x.Code == code && x.Id != (id ?? 0), ct)) return "الرمز مستخدم";
 

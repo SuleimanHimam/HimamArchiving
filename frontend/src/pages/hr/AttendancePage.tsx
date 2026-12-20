@@ -253,6 +253,7 @@ function ImportAndClose() {
   const { confirm } = useConfirmDialog()
   const [csv, setCsv] = useState('')
   const [result, setResult] = useState<ImportResult | null>(null)
+  const [noShift, setNoShift] = useState(0)
   const [range, setRange] = useState({ from: todayHebron().slice(0, 8) + '01', to: todayHebron() })
   const [{ year, month }, setMonth] = useState(thisMonth())
   const period = useQuery({ queryKey: ['hr', 'attPeriod', year, month], queryFn: () => hrTime.period(year, month) })
@@ -266,6 +267,8 @@ function ImportAndClose() {
       const r = await hrTime.importPunches('Import', lines)
       setResult(r)
       toast.success(t('hrt.att.imported', { count: r.imported }))
+      if (r.errors.length === 0) setCsv('')
+      await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
 
@@ -274,6 +277,7 @@ function ImportAndClose() {
     try {
       const r = await hrTime.process(range.from, range.to)
       toast.success(t('hrt.att.processed', r))
+      setNoShift(r.noShift)
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
@@ -295,8 +299,9 @@ function ImportAndClose() {
         <LabeledTextarea label={t('hrt.att.csv')} dir="ltr" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} containerClassName="field--wide" />
         <div className="form-actions"><button className="btn btn-primary" disabled={!csv.trim()}>{t('hrt.att.import')}</button></div>
         {result && (
-          <div className="field--wide" role="status">
+          <div className="field--wide" role="status" style={{ border: '1px solid var(--line)', borderInlineStart: '4px solid var(--ok)', borderRadius: 8, padding: '.6rem .8rem' }}>
             {t('hrt.att.importResult', { imported: result.imported, duplicates: result.duplicates, errors: result.errors.length })}
+            {result.imported > 0 && <div className="muted">{t('hrt.att.importNext')}</div>}
             {result.errors.length > 0 && <ul>{result.errors.map((x) => <li key={x} style={{ color: 'var(--seal)' }}>{x}</li>)}</ul>}
           </div>
         )}
@@ -306,6 +311,7 @@ function ImportAndClose() {
         <LabeledInput label={t('hrt.leave.from')} type="date" dir="ltr" required value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
         <LabeledInput label={t('hrt.leave.to')} type="date" dir="ltr" required value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
         <div className="form-actions"><button className="btn btn-primary">{t('hrt.att.process')}</button></div>
+        {noShift > 0 && <p className="field--wide" role="status" style={{ margin: 0, color: 'var(--seal)' }}>{t('hrt.att.noShift', { n: noShift })}</p>}
       </form>
       <section className="doc-card form-grid">
         <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}>{t('hrt.att.closeTitle')}</h4>

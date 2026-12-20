@@ -55,6 +55,7 @@ public partial class SupplyTests
         // The piece is free again. Once assigned it is for maintenance to cancel, and the reporter is told.
         wo = (await reporter.ReportAsync(new ReportFaultRequest(laptop.Barcode, null, null, "بلاغ ثانٍ"))).Value!;
         var technician = Maintenance(f, 5, "SupplyMaintenance.Edit");
+        Technicians(f, f.Keeper.Id);
         wo = (await technician.UpdateAsync(wo.Id, new UpdateWorkOrderRequest(f.Keeper.Id, "InProgress", null, wo.RowVersion))).Value!;
         Assert.False((await reporter.GetAsync(wo.Id)).Value!.CanCancel);
         Assert.False((await reporter.CancelAsync(wo.Id, new CancelWorkOrderRequest("سبب", wo.RowVersion))).Succeeded);

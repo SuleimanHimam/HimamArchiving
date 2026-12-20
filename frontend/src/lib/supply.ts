@@ -52,6 +52,8 @@ export interface ItemStockDto { item: ItemDto; byWarehouse: Record<string, numbe
 export interface WarehouseDto {
   id: number; code: string; name: string; kind: (typeof WAREHOUSE_KINDS)[number]; siteId: number | null; siteName: string | null
   keeperEmployeeId: number | null; keeperName: string | null; isActive: boolean; isMine: boolean; rowVersion: string
+  /** The count that holds its movements until it is approved. */
+  frozenBy: string | null
 }
 export interface SaveWarehouse { code: string; name: string; kind: string; siteId: number | null; keeperEmployeeId: number | null; isActive: boolean; rowVersion?: string | null }
 export interface QuotaDto { id: number; orgUnitId: number; orgUnitName: string; itemId: number; itemName: string; unit: string; warehouseId: number; warehouseName: string; quantity: number; isActive: boolean }
@@ -118,7 +120,7 @@ export interface SaveDocument {
 export type ReportName = 'balances' | 'item-card' | 'consumption' | 'maintenance' | 'stagnant' | 'custody'
 
 /** An employee as the supply lists pick one. */
-export interface SupplyEmployeeDto { id: number; employeeNumber: string; fullName: string }
+export interface SupplyEmployeeDto { id: number; employeeNumber: string; fullName: string; jobTitle: string | null; orgUnitName: string | null }
 
 // ---- requests ----
 export interface IssueRequestDto {
@@ -316,7 +318,7 @@ export const supply = {
   workOrders: (p: { folder: string; search?: string; page: number; pageSize: number }) =>
     d(api.get<Paged<WorkOrderDto>>(`${base}/maintenance`, { params: p })),
   workOrder: (id: number) => d(api.get<WorkOrderDto>(`${base}/maintenance/${id}`)),
-  technicians: () => d(api.get<{ id: number; employeeNumber: string; fullName: string }[]>(`${base}/maintenance/technicians`)),
+  technicians: () => d(api.get<SupplyEmployeeDto[]>(`${base}/maintenance/technicians`)),
   requestParts: (id: number, b: { lines: { itemId: number; quantity: number }[]; rowVersion: string }) =>
     d(api.put<WorkOrderDto>(`${base}/maintenance/${id}/needs`, b)),
   reportShortage: (id: number, b: { note: string; rowVersion: string }) => d(api.post<WorkOrderDto>(`${base}/maintenance/${id}/shortage`, b)),

@@ -23,6 +23,7 @@ export interface DocumentTypeDto {
   note: string | null         // ملاحظة
   retentionValue: number      // مدة الحفظ as entered
   retentionUnit: RetentionUnitName
+  requiresPhysicalArchiving: boolean
 }
 
 /** Unit a retention period is expressed in. retentionMonths stays as the derived value. */

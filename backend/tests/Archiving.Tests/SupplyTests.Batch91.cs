@@ -17,6 +17,13 @@ public sealed partial class SupplyTests
     private static SupplyCountService Counts(Fixture f) =>
         new(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), new StubApprovals(), Numbering(f.Db));
 
+    /// <summary>Whom the supply manager named as technicians: nobody else is given an order.</summary>
+    private static void Technicians(Fixture f, params long[] staff)
+    {
+        f.Db.SupplySettings.Add(new SupplySetting { Key = SupplySettingKeys.Technicians, Value = string.Join(',', staff) });
+        f.Db.SaveChanges();
+    }
+
     private static Employee AddTechnician(Fixture f)
     {
         f.Db.Users.Add(new User { Id = 7, FullName = "فني تجريبي", Email = "t@test.invalid" });
@@ -24,6 +31,32 @@ public sealed partial class SupplyTests
         f.Db.Employees.Add(t);
         f.Db.SaveChanges();
         return t;
+    }
+
+    [Fact]
+    public async Task One_place_has_one_open_count_and_other_places_go_on()
+    {
+        var f = NewDb();
+        f.Db.Users.Add(new User { Id = 8, FullName = "عضو لجنة", Email = "c@test.invalid" });
+        var member = new Employee { EmployeeNumber = "T-9", FullName = "عضو", OrgUnitId = Unit, JobTitle = "عضو", UserId = 8 };
+        f.Db.Employees.Add(member);
+        f.Db.SaveChanges();
+        var counts = Counts(f);
+        async Task<long> Plan(string scope, long? store) =>
+            (await counts.CreateAsync(new SaveCountCycleRequest("جرد", scope, store, null, null, new(2026, 12, 20), true, [member.Id], CustodianEmployeeId: f.Keeper.Id))).Value!.Id;
+        var (first, second, elsewhere, all) = (await Plan("Warehouse", W1), await Plan("Warehouse", W1), await Plan("Warehouse", W2), await Plan("All", null));
+        Assert.True((await counts.StartAsync(first)).Succeeded);
+        Assert.Contains("ما زال مفتوحاً", (await counts.StartAsync(second)).Error);
+        Assert.Contains("ما زال مفتوحاً", (await counts.StartAsync(all)).Error);
+        Assert.True((await counts.StartAsync(elsewhere)).Succeeded);
+
+        // The store says so to whoever writes a document for it.
+        var stores = await new SupplyCatalogService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter()).WarehousesAsync();
+        var number = (await counts.GetAsync(first)).Value!.Number;
+        Assert.Equal((number, null), (stores.Single(w => w.Id == W1).FrozenBy, stores.Single(w => w.Id == WM).FrozenBy));
+
+        Assert.True((await counts.CancelAsync(first)).Succeeded);
+        Assert.True((await counts.StartAsync(second)).Succeeded);
     }
 
     private static Task<List<string>> ToldAsync(Fixture f, long user) =>
@@ -41,6 +74,7 @@ public sealed partial class SupplyTests
         var catalog = new SupplyCatalogService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter());
         var settings = await catalog.GetSettingsAsync();
         SaveSupplySettingsRequest With(params long[] staff) => new(settings.Workflows, null, null, null, null, null, staff);
+        Assert.Empty(await Maintenance(f, 9, "SupplyMaintenance.Edit").TechniciansAsync());   // nobody named: nobody offered
         Assert.Contains("حساب دخول", (await catalog.SaveSettingsAsync(With(999))).Error);
         Assert.True((await catalog.SaveSettingsAsync(With(technician.Id))).Succeeded);
 
@@ -84,6 +118,7 @@ public sealed partial class SupplyTests
     {
         var f = NewDb();
         var technician = AddTechnician(f);
+        Technicians(f, technician.Id);
         f.Db.Users.Add(new User { Id = 9, FullName = "مدير تجريبي", Email = "m@test.invalid" });
         f.Db.Permissions.Add(new Permission { Id = 1, Resource = "SupplyAdmin", Action = Archiving.Domain.Enums.PermissionAction.View, Code = "SupplyAdmin.View" });
         f.Db.UserPermissionGrants.Add(new UserPermissionGrant { UserId = 9, PermissionId = 1 });

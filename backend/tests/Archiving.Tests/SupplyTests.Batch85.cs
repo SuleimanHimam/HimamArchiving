@@ -62,6 +62,7 @@ public partial class SupplyTests
         await ApproveAsync(f.Db, rcv.Id);
         var (reporter, manager, keeper) = (Maintenance(f, 6), Maintenance(f, 9, ManagerRights), Maintenance(f, 5, "SupplyIssue.Edit"));
         var wo = (await reporter.ReportAsync(new ReportFaultRequest(null, "قاعة", null, "عطل"))).Value!;
+        Technicians(f, f.Staff.Id);
         wo = (await manager.UpdateAsync(wo.Id, new UpdateWorkOrderRequest(f.Staff.Id, "AwaitingParts", null, wo.RowVersion))).Value!;
         Assert.False(wo.CanIssueParts);
 
@@ -80,6 +81,7 @@ public partial class SupplyTests
         var noLogin = new Employee { EmployeeNumber = "T-8", FullName = "فني د", OrgUnitId = Unit, JobTitle = "فني" };
         f.Db.Employees.Add(noLogin);
         await f.Db.SaveChangesAsync();
+        Technicians(f, noLogin.Id);
         var admin = Maintenance(f, 5, "SupplyMaintenance.Edit");
         var wo = (await admin.ReportAsync(new ReportFaultRequest(null, "قاعة", null, "عطل"))).Value!;
         Assert.Contains("كلّف فنياً", (await admin.CloseAsync(wo.Id, new CloseWorkOrderRequest(true, null, 0, "تم", wo.RowVersion))).Error);

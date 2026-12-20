@@ -302,6 +302,9 @@ public sealed class LeaveService(
                 }
             }
 
+            // What is left of a year moves on, or lapses, once that year is over: opening the next one in December took the rest
+            // of this one away from everybody (QA 93). Run again in January, it carries.
+            if (year > HrCommon.TodayLocal().Year) continue;
             var last = mine.Where(m => m.Year == year - 1).ToList();
             if (last.Count == 0 || mine.Any(m => m.Year == year && m.Kind == LeaveMovementKind.CarryOver)) continue;
             var remaining = last.Sum(m => m.Quantity);
@@ -384,7 +387,7 @@ public sealed class LeaveService(
         if (employee.Status != EmployeeStatus.Active) problems.Add("الموظف ليس على رأس عمله");
         if (!type.AppliesTo(employee.Category)) problems.Add("هذا النوع لا ينطبق على فئة الموظف");
         if (r.FromDate == default || r.ToDate == default || r.ToDate < r.FromDate) problems.Add("تاريخ البداية والنهاية غير صالحين");
-        else if (r.FromDate.Year != r.ToDate.Year) problems.Add("قسّم الطلب على سنتين: الرصيد سنوي");
+        else if (r.FromDate.Year != r.ToDate.Year) problems.Add($"الفترة تمتد على سنتين، والرصيد سنوي. قدّم طلباً حتى 31/12/{r.FromDate.Year} وآخر من 1/1/{r.ToDate.Year}");
         var reason = CoreGuards.Clean(r.Reason);
         if (reason.Length > 1000) problems.Add("السبب أطول من 1000 حرف");
 
@@ -444,13 +447,18 @@ public sealed class LeaveService(
             if (!sufficient) problems.Add("الرصيد لا يكفي");
         }
         return new LeaveCheckDto(qty, balance, after, sufficient, problems,
-            qty > 0 && type.MonthlyLimitHours is not null ? await MonthAsync(db, employee, type, r.FromDate, excludeId, qty, ct) : null, allDays);
+            qty > 0 && type.MonthlyLimitHours is not null ? await MonthAsync(db, employee, type, r.FromDate, excludeId, qty, ct,
+                new LeaveRequest { FromDate = r.FromDate, ToDate = r.ToDate, FromTime = fromTime, ToTime = toTime }) : null, allDays,
+            r.FromDate == default ? 0 : DaysLate(r.FromDate, HrCommon.TodayLocal()));
     }
 
+    /// <summary>How long after its first day a request was made.</summary>
+    internal static int DaysLate(DateOnly from, DateOnly asked) => Math.Max(0, asked.DayNumber - from.DayNumber);
+
     /// <summary>The month of <paramref name="day"/> for one departure type. <paramref name="adding"/> is a request not yet
-    /// counted: it goes with the pending ones.</summary>
-    internal static async Task<DepartureUsageDto?> MonthAsync(AppDbContext db, Employee employee, LeaveType type, DateOnly day, long? excludeId, decimal adding, CancellationToken ct) =>
-        (await AttendanceService.DepartureUsageAsync(db, employee, day.Year, day.Month, ct, excludeId)).FirstOrDefault(u => u.LeaveTypeId == type.Id) is { } usage
+    /// counted, <paramref name="asking"/> when it is for: it goes with the pending ones.</summary>
+    internal static async Task<DepartureUsageDto?> MonthAsync(AppDbContext db, Employee employee, LeaveType type, DateOnly day, long? excludeId, decimal adding, CancellationToken ct, LeaveRequest asking) =>
+        (await AttendanceService.DepartureUsageAsync(db, employee, day.Year, day.Month, ct, excludeId, asking)).FirstOrDefault(u => u.LeaveTypeId == type.Id) is { } usage
             ? usage with { Pending = usage.Pending + adding } : null;
 
     internal static Task<bool> OverlapsAsync(AppDbContext db, long employeeId, DateOnly from, DateOnly to, long? excludeId, CancellationToken ct) =>
@@ -596,11 +604,12 @@ public sealed class LeaveEffectHandler(AppDbContext db, INumberingService number
             : await db.LeaveBalanceMovements.Where(m => m.EmployeeId == l.EmployeeId && m.LeaveTypeId == l.LeaveTypeId && m.Year == l.FromDate.Year).SumAsync(m => m.Quantity, ct);
         // With this request, whether still waiting or already approved.
         var month = l.LeaveType is { Kind: LeaveKind.Departure, MonthlyLimitHours: not null }
-            ? await LeaveService.MonthAsync(db, await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct), l.LeaveType, l.FromDate, l.Id, l.Quantity, ct) : null;
+            ? await LeaveService.MonthAsync(db, await db.Employees.AsNoTracking().FirstAsync(x => x.Id == l.EmployeeId, ct), l.LeaveType, l.FromDate, l.Id, l.Quantity, ct, l) : null;
+        var late = LeaveService.DaysLate(l.FromDate, DateOnly.FromDateTime(HrCommon.ToLocal(request.CreatedAt)));
         return new ApprovalDescription(ApprovalDescription.Facts(
             ("employee", e.FullName), ("orgUnit", unit), ("leaveType", l.LeaveType.Name),
             ("from", $"{l.FromDate:yyyy-MM-dd}"), ("to", $"{l.ToDate:yyyy-MM-dd}"),
-            ("time", l.FromTime is { } f && l.ToTime is { } t ? $"{f:HH:mm} – {t:HH:mm}" : null),
+            ("time", l.FromTime is { } f && l.ToTime is { } t ? $"{f:HH:mm} – {t:HH:mm}" : null), ("daysLate", late > 0 ? $"{late}" : null),
             (l.LeaveType.Unit == LeaveUnit.Hours ? "hours" : "days", $"{l.Quantity:0.##}"), ("balance", balance is { } b ? $"{b:0.##}" : null),
             ("monthDepartures", month is null ? null : $"{month.Used + month.Pending + month.Unasked:0.##} / {month.LimitHours:0.##}"),
             ("overMonthLimit", month is { Over: > 0 } ? $"{month.Over:0.##}" : null),

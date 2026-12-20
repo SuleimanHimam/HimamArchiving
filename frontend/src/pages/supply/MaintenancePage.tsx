@@ -299,7 +299,8 @@ function NeedsForm({ w, items, onSave }: { w: WorkOrderDto; items: { id: number;
         </div>
       ))}
       <div className="form-actions">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLines((all) => [...all, { itemId: 0, quantity: 1 }])}><Plus size={14} aria-hidden /> {t('hr.common.add')}</button>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={lines.some((l) => l.itemId === 0)} title={lines.some((l) => l.itemId === 0) ? t('sup.wo.fillFirst') : undefined}
+          onClick={() => setLines((all) => [...all, { itemId: 0, quantity: 1 }])}><Plus size={14} aria-hidden /> {t('hr.common.add')}</button>
         <button className="btn btn-primary btn-sm" disabled={!lines.some((l) => l.itemId > 0)}>{t('sup.wo.sendNeeds')}</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>{t('hr.common.cancel')}</button>
       </div>

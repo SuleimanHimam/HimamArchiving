@@ -171,6 +171,7 @@ public partial class SupplyTests
         f.Db.Employees.Add(other);
         await f.Db.SaveChangesAsync();
         var (reporter, manager, technician) = (Maintenance(f, 6), Maintenance(f, 5, "SupplyMaintenance.Edit"), Maintenance(f, 7));
+        Technicians(f, other.Id);
 
         var wo = (await reporter.ReportAsync(new ReportFaultRequest(null, "قاعة تجريبية", null, "عطل"))).Value!;
         Assert.False((await technician.GetAsync(wo.Id)).Succeeded);

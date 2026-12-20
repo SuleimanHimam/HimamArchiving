@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { RotateCcw, X, Landmark, User } from 'lucide-react'
 import {
   brandingApi, applyBranding, getBranding, shiftHue,
-  BRANDING_DEFAULTS, BRANDING_FONTS, BRANDING_SCALES, DEFAULT_FONT, type BrandingData,
+  BRANDING_DEFAULTS, BRANDING_FONTS, BRANDING_SCALES, DEFAULT_FONT, RAIL_GROUP_SIZES, type BrandingData,
 } from '../lib/branding'
 import { contrastRatio, grade, isHex, readableOn } from '../lib/color'
 import { auth } from '../lib/auth'
@@ -399,7 +399,7 @@ export default function BrandingSettings() {
 
         {/* ── Font ── */}
         <Section title={t('brandingFont.title')} desc={t('brandingFont.desc')}
-          onReset={canEdit ? () => set({ fontFamily: null, fontScale: null }) : undefined}>
+          onReset={canEdit ? () => set({ fontFamily: null, fontScale: null, railGroupSize: null }) : undefined}>
           <div className="form-grid">
             <LabeledSelect label={t('brandingFont.family')} searchable={false} disabled={!canEdit} value={form.fontFamily ?? DEFAULT_FONT}
               onChange={(e) => set({ fontFamily: e.target.value === DEFAULT_FONT ? null : e.target.value })}>
@@ -408,6 +408,10 @@ export default function BrandingSettings() {
             <LabeledSelect label={t('brandingFont.size')} searchable={false} disabled={!canEdit} value={form.fontScale ?? 100}
               onChange={(e) => set({ fontScale: Number(e.target.value) === 100 ? null : Number(e.target.value) })}>
               {BRANDING_SCALES.map((s) => <option key={s} value={s}>{t(`brandingFont.sizes.${s}`)}</option>)}
+            </LabeledSelect>
+            <LabeledSelect label={t('brandingFont.railGroup')} searchable={false} disabled={!canEdit} value={form.railGroupSize ?? 100}
+              onChange={(e) => set({ railGroupSize: Number(e.target.value) === 100 ? null : Number(e.target.value) })}>
+              {RAIL_GROUP_SIZES.map((s) => <option key={s} value={s}>{t(`brandingFont.railGroupSizes.${s}`)}</option>)}
             </LabeledSelect>
           </div>
           <p className="bset-font" style={{ fontFamily: BRANDING_FONTS[form.fontFamily ?? DEFAULT_FONT], fontSize: `${(14 * (form.fontScale ?? 100)) / 100}px` }}>

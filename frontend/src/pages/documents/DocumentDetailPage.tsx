@@ -28,6 +28,14 @@ import '../../styles/forms.css'
 import '../../styles/file-browser.css'
 import './documents.css'
 
+/** The end of retention was put later than the type's own period gives. */
+function retentionMoved(d: { documentDate: string | null; expiryDate: string | null; retentionMonths: number }) {
+  if (!d.documentDate || !d.expiryDate || d.retentionMonths <= 0) return false
+  const [y, m, day] = d.documentDate.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m - 1 + d.retentionMonths + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(y, m - 1 + d.retentionMonths, Math.min(day, last))).toISOString().slice(0, 10) < d.expiryDate
+}
+
 export default function DocumentDetailPage() {
   const { t } = useTranslation()
   const { id } = useParams()
@@ -480,7 +488,8 @@ export default function DocumentDetailPage() {
             <dt>تاريخ الوثيقة</dt><dd className="mono">{doc.documentDate ?? '—'}</dd>
             {doc.dateReason && <><dt>{t('documents.dateReason')}</dt><dd>{doc.dateReason}</dd></>}
             <dt>تاريخ الانتهاء</dt><dd className="mono">{doc.expiryDate ?? '—'}</dd>
-            <dt>مدة الحفظ (شهر)</dt><dd className="mono">{doc.retentionMonths}</dd>
+            <dt>مدة الحفظ (شهر)</dt><dd><span className="mono">{doc.retentionMonths}</span>
+              {retentionMoved(doc) && <span className="muted"> · {t('documents.endMoved')}</span>}</dd>
             <dt>الكلمات المفتاحية</dt><dd>{doc.keywords ?? '—'}</dd>
             <dt>مكان الحفظ الفيزيائي</dt>
             <dd>{doc.boxCode
@@ -497,7 +506,7 @@ export default function DocumentDetailPage() {
                 const f = folders.find((x) => x.id === doc.folderId)
                 return <FolderGlyph className="detail-folder__art" color={f?.color} icon={f?.icon} />
               })()}
-              <select value={doc.folderId ?? ''} onChange={(e) => moveToFolder(e.target.value ? Number(e.target.value) : null)}
+              <select value={doc.folderId ?? ''} disabled={!doc.canEdit} onChange={(e) => moveToFolder(e.target.value ? Number(e.target.value) : null)}
                 style={{ maxWidth: 220 }}>
                 <option value="">— بدون مجلد —</option>
                 {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
