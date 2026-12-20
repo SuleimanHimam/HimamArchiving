@@ -815,14 +815,42 @@ public partial class HrPhase2Tests
         var db = NewDb();
         var e = AddEmployee(db, "T-1");
         var (svc, type) = LeaveSetup(db);
-        await svc.GrantYearAsync(2026);                                         // 14 in 2026, none taken
-        await svc.GrantYearAsync(2027);
-        var y2027 = await db.LeaveBalanceMovements.Where(m => m.Year == 2027).ToListAsync();
-        Assert.Equal(5m, y2027.Single(m => m.Kind == LeaveMovementKind.CarryOver).Quantity);
+        var year = HrCommon.TodayLocal().Year;
+        await svc.GrantYearAsync(year - 1);                                     // 14 last year, none taken
+        await svc.GrantYearAsync(year);
+        var now = await db.LeaveBalanceMovements.Where(m => m.Year == year).ToListAsync();
+        Assert.Equal(5m, now.Single(m => m.Kind == LeaveMovementKind.CarryOver).Quantity);
         Assert.Equal(-9m, (await db.LeaveBalanceMovements.SingleAsync(m => m.Kind == LeaveMovementKind.Expiry)).Quantity);
-        Assert.Equal(19m, (await svc.BalancesAsync(e.Id, 2027)).Value!.Single().Balance);
-        await svc.GrantYearAsync(2027);                                         // second run changes nothing
+        Assert.Equal(19m, (await svc.BalancesAsync(e.Id, year)).Value!.Single().Balance);
+        await svc.GrantYearAsync(year);                                         // second run changes nothing
         Assert.Equal(1, await db.LeaveBalanceMovements.CountAsync(m => m.Kind == LeaveMovementKind.Expiry));
+    }
+
+    [Fact]
+    public async Task Opening_next_year_early_takes_nothing_from_this_one()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, _) = LeaveSetup(db);
+        var year = HrCommon.TodayLocal().Year;
+        await svc.GrantYearAsync(year);
+        await svc.GrantYearAsync(year + 1);
+        Assert.Equal(14m, (await svc.BalancesAsync(e.Id, year)).Value!.Single().Balance);
+        Assert.Equal(14m, (await svc.BalancesAsync(e.Id, year + 1)).Value!.Single().Balance);
+        Assert.DoesNotContain(db.LeaveBalanceMovements, m => m.Kind == LeaveMovementKind.Expiry || m.Kind == LeaveMovementKind.CarryOver);
+    }
+
+    [Fact]
+    public async Task A_day_already_past_is_accepted_and_said_to_be_late()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, type) = LeaveSetup(db);
+        var today = HrCommon.TodayLocal();
+        foreach (var y in new[] { today.Year, today.Year - 1 }.Distinct()) await svc.GrantYearAsync(y);
+        async Task<LeaveCheckDto> Check(int ago) => (await svc.CheckAsync(new SaveLeaveRequest(e.Id, type.Id, today.AddDays(-ago), today.AddDays(-ago), null, null, null, "ظرف"), null)).Value!;
+        Assert.Equal((9, 0), ((await Check(9)).DaysLate, (await Check(0)).DaysLate));
+        Assert.DoesNotContain((await Check(9)).Problems, p => p.Contains("تاريخ"));
     }
 
     [Fact]

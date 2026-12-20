@@ -28,7 +28,9 @@ public sealed record SaveItemRequest(string Code, string Name, long CategoryId, 
 public sealed record ItemStockDto(ItemDto Item, IReadOnlyDictionary<long, decimal> ByWarehouse, decimal Total, bool Low);
 
 public sealed record WarehouseDto(long Id, string Code, string Name, string Kind, long? SiteId, string? SiteName,
-    long? KeeperEmployeeId, string? KeeperName, bool IsActive, bool IsMine, string RowVersion);
+    long? KeeperEmployeeId, string? KeeperName, bool IsActive, bool IsMine, string RowVersion,
+    /// <summary>The count that holds its movements until it is approved; null when none does.</summary>
+    string? FrozenBy = null);
 public sealed record SaveWarehouseRequest(string Code, string Name, string Kind, long? SiteId, long? KeeperEmployeeId, bool IsActive,
     string? RowVersion = null);
 
@@ -128,7 +130,7 @@ public sealed record ReportFileQuery(string? Format = null, long? WarehouseId = 
     long? EmployeeId = null, long? OrgUnitId = null, int? Days = null);
 
 /// <summary>An employee as the supply screens pick one: a name and a number, nothing from the employee file.</summary>
-public sealed record SupplyEmployeeDto(long Id, string EmployeeNumber, string FullName);
+public sealed record SupplyEmployeeDto(long Id, string EmployeeNumber, string FullName, string? JobTitle = null, string? OrgUnitName = null);
 
 public interface ISupplyStockService
 {

@@ -173,9 +173,14 @@ public sealed class SupplyCatalogService(AppDbContext db, IAccessScope scope, IC
         var rows = await db.Warehouses.AsNoTracking().OrderBy(w => w.Kind).ThenBy(w => w.Code).ToListAsync(ct);
         var sites = await db.Sites.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name, ct);
         var keepers = await HrCommon.NamesAsync(db, rows.Where(w => w.KeeperEmployeeId != null).Select(w => w.KeeperEmployeeId!.Value), ct);
+        var frozen = new Dictionary<long, string>();
+        foreach (var c in await db.CountCycles.AsNoTracking().Where(c => c.FreezeMovements
+                     && (c.Status == CountStatus.Counting || c.Status == CountStatus.Reconciled || c.Status == CountStatus.Settling)).OrderBy(c => c.Id).ToListAsync(ct))
+            foreach (var id in (await SupplyCommon.CountScopeAsync(db, c, ct)).Warehouses) frozen.TryAdd(id, c.Number ?? c.Name);
         return rows.Select(w => new WarehouseDto(w.Id, w.Code, w.Name, w.Kind.ToString(), w.SiteId,
             w.SiteId is { } s ? sites.GetValueOrDefault(s) : null, w.KeeperEmployeeId,
-            w.KeeperEmployeeId is { } k ? keepers.GetValueOrDefault(k) : null, w.IsActive, mine.Contains(w.Id), HrCommon.B64(w.RowVersion))).ToList();
+            w.KeeperEmployeeId is { } k ? keepers.GetValueOrDefault(k) : null, w.IsActive, mine.Contains(w.Id), HrCommon.B64(w.RowVersion),
+            frozen.GetValueOrDefault(w.Id))).ToList();
     }
 
     public async Task<Result<WarehouseDto>> SaveWarehouseAsync(long? id, SaveWarehouseRequest r, CancellationToken ct = default)

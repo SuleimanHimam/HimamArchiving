@@ -43,7 +43,7 @@ export default function DocumentCreatePage() {
   const [dateReason, setDateReason] = useState('')
   /* A document is registered here and handed to the archive, which puts it in a box when it receives it. No box is chosen
      here, by the archive's own staff either (QA 90). The API enforces the same rule. */
-  const [sendToArchive, setSendToArchive] = useState(true)
+  const [wantsArchive, setWantsArchive] = useState(true)
   /* Maintaining the type catalogue is a classification privilege, so the inline "new type" row is
      offered only to those who already have it — everyone else is pointed at an administrator rather
      than shown a button that would come back 403. */
@@ -137,8 +137,13 @@ export default function DocumentCreatePage() {
     return t('documents.create.errors.missing', { fields: missing.join('، ') })
   }
 
+  const type = types.find((x) => String(x.id) === form.documentTypeId)
+  // A type that is not filed on paper is refused by the archive: not offered for it (QA 19/12).
+  const noArchive = type?.requiresPhysicalArchiving === false
+  const sendToArchive = wantsArchive && !noArchive
+
   // The date of an old paper may mean that its retention is over the day it is registered: said here, and why.
-  const months = types.find((x) => String(x.id) === form.documentTypeId)?.retentionMonths ?? 0
+  const months = type?.retentionMonths ?? 0
   const retentionOver = (() => {
     if (!form.documentDate || months <= 0) return false
     const end = new Date(`${form.documentDate}T00:00:00Z`)
@@ -383,12 +388,12 @@ export default function DocumentCreatePage() {
 
           <div className="field--wide archive-handover">
               <label className="archive-handover__opt">
-                <input type="checkbox" checked={sendToArchive}
-                  onChange={(e) => setSendToArchive(e.target.checked)} />
+                <input type="checkbox" checked={sendToArchive} disabled={noArchive}
+                  onChange={(e) => setWantsArchive(e.target.checked)} />
                 <span>إرسال الوثيقة إلى قسم الأرشيف بعد التسجيل</span>
               </label>
               <p className="archive-handover__hint">
-                تحديد مكان الحفظ الفعلي (المبنى والغرفة والصندوق) من اختصاص قسم الأرشيف — يتولاه عند استلام الوثيقة.
+                {noArchive ? t('documents.create.noArchive') : 'تحديد مكان الحفظ الفعلي (المبنى والغرفة والصندوق) من اختصاص قسم الأرشيف — يتولاه عند استلام الوثيقة.'}
               </p>
             </div>
 

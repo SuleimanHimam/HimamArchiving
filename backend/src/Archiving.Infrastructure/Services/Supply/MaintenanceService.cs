@@ -110,7 +110,7 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
         {
             var technician = await db.Employees.Where(e => e.Id == a).Select(e => new { e.UserId }).FirstOrDefaultAsync(ct);
             if (technician is null) return Result<WorkOrderDto>.Fail("الفني غير موجود");
-            if (SupplyCommon.Technicians(await SupplyCommon.SettingsAsync(db, ct)) is { Count: > 0 } staff && !staff.Contains(a))
+            if (!SupplyCommon.Technicians(await SupplyCommon.SettingsAsync(db, ct)).Contains(a))
                 return Result<WorkOrderDto>.Fail("يُكلَّف أحد فنيي الصيانة. يحددهم مدير اللوازم من إعدادات اللوازم");
             // Only they close the order: given to somebody who cannot sign in, it would never end.
             if (technician.UserId is null) return Result<WorkOrderDto>.Fail("الفني بلا حساب دخول، والأمر لا يغلقه غيره. اختر فنياً له حساب");
@@ -317,8 +317,9 @@ public sealed class MaintenanceService(AppDbContext db, IAccessScope scope, ICur
     public async Task<IReadOnlyList<SupplyEmployeeDto>> TechniciansAsync(CancellationToken ct = default)
     {
         var staff = SupplyCommon.Technicians(await SupplyCommon.SettingsAsync(db, ct));
-        return await db.Employees.AsNoTracking().Where(e => e.Status == EmployeeStatus.Active && e.UserId != null && (staff.Count == 0 || staff.Contains(e.Id)))
-            .OrderBy(e => e.FullName).Select(e => new SupplyEmployeeDto(e.Id, e.EmployeeNumber, e.FullName)).ToListAsync(ct);
+        return await db.Employees.AsNoTracking().Where(e => e.Status == EmployeeStatus.Active && e.UserId != null && staff.Contains(e.Id))
+            .OrderBy(e => e.FullName).Select(e => new SupplyEmployeeDto(e.Id, e.EmployeeNumber, e.FullName, e.JobTitle,
+                db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefault())).ToListAsync(ct);
     }
 
     public async Task<Result<WorkOrderDto>> CancelAsync(long id, CancelWorkOrderRequest r, CancellationToken ct = default)

@@ -71,7 +71,10 @@ public sealed record LeaveCheckDto(decimal Quantity, decimal? Balance, decimal? 
     /// <summary>The departures of the month with this request, when the type has a monthly limit.</summary>
     DepartureUsageDto? Month = null,
     /// <summary>Weekly days off and holidays were counted too: the employee works by a roster that is not out yet.</summary>
-    bool AllDaysCounted = false);
+    bool AllDaysCounted = false,
+    /// <summary>How many days ago it began; 0 when it has not. Said to whoever asks and whoever decides, and refused to nobody:
+    /// the Authority has still to say until when a past day may be asked for.</summary>
+    int DaysLate = 0);
 
 /// <summary>A month's departures of one type against its limit. Used are approved: the time really taken where the punches show
 /// it, otherwise what was asked for. Pending are still with the approvers. Unasked: hours out that no request covers.</summary>
@@ -250,7 +253,8 @@ public interface IPunchCorrectionService
 public sealed record MyPunchStatusDto(bool Enabled, int MaxAccuracyMeters, IReadOnlyList<PunchSiteDto> Sites, IReadOnlyList<MyPunchDto> Today,
     string State = "None", DateTime? AwaySince = null, string? ShiftStart = null, string? ShiftEnd = null,
     IReadOnlyList<TodayDepartureDto>? Departures = null, IReadOnlyList<DepartureUsageDto>? Month = null);
-public sealed record ProcessAttendanceResult(int Days, int Exceptions);
+/// <param name="NoShift">Employee-days with neither a roster nor a default shift: there was nothing to compare their punches with.</param>
+public sealed record ProcessAttendanceResult(int Days, int Exceptions, int NoShift = 0);
 
 public sealed record AttendanceDayDto(long EmployeeId, string EmployeeNumber, string EmployeeName, DateOnly Date,
     string? ShiftName, string? FirstIn, string? LastOut, IReadOnlyList<string> Sources, string State,

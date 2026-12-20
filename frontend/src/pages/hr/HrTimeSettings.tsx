@@ -22,6 +22,7 @@ export function LeaveTypesSettings() {
   const canEdit = auth.hasPermission('HrLeave.Edit')
   const types = useQuery({ queryKey: ['hr', 'leaveTypes', 'all'], queryFn: () => hrTime.leaveTypes(false) })
   const workflows = useQuery({ queryKey: ['workflow', 'definitions'], queryFn: workflow.definitions, enabled: canEdit }).data ?? []
+  const paths = workflows.filter((w) => w.isActive && w.triggerModule === 'ApprovalRequest')
   const empty: SaveLeaveType = {
     code: '', name: '', kind: 'Leave', unit: 'Days', deductsBalance: true, countWorkingDaysOnly: true, requiresSubstitute: false,
     annualEntitlement: 0, maxCarryOver: null, appliesToMilitary: true, appliesToCivil: true, appliesToContract: true, appliesToDailyWage: false,
@@ -93,8 +94,14 @@ export function LeaveTypesSettings() {
           <LabeledSelect label={t('hr.settings.workflow')} value={f.workflowDefinitionId ?? ''}
             onChange={(e) => set({ workflowDefinitionId: e.target.value ? Number(e.target.value) : null })}>
             <option value="">{t('hr.actions.noPath')}</option>
-            {workflows.filter((w) => w.isActive && w.triggerModule === 'ApprovalRequest').map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            {editing?.workflowDefinitionId != null && !paths.some((w) => w.id === editing.workflowDefinitionId)
+              && <option value={editing.workflowDefinitionId}>{editing.workflowDefinitionName ?? `#${editing.workflowDefinitionId}`}</option>}
+            {paths.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </LabeledSelect>
+          {f.kind === 'Departure' && f.deductsBalance && f.monthlyLimitHours != null && f.annualEntitlement < f.monthlyLimitHours * 12 && (
+            <p className="field--wide" role="status" style={{ margin: 0, color: 'var(--seal)' }}>
+              {t('hrt.leaveSet.yearTooSmall', { year: f.annualEntitlement, months: f.monthlyLimitHours * 12 })}</p>
+          )}
           {f.kind !== 'Mission' && <Check label={t('hrt.leaveSet.deducts')} checked={f.deductsBalance} onChange={(v) => set({ deductsBalance: v })} />}
           {f.kind !== 'Departure' && <Check label={t('hrt.leaveSet.workingDays')} checked={f.countWorkingDaysOnly} onChange={(v) => set({ countWorkingDaysOnly: v })} />}
           <Check label={t('hrt.leaveSet.substitute')} checked={f.requiresSubstitute} onChange={(v) => set({ requiresSubstitute: v })} />

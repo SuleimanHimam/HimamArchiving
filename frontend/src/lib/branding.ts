@@ -26,6 +26,8 @@ export interface BrandingData {
   fontFamily: string | null
   /** Percent of the normal size (BRANDING_SCALES); null is 100. */
   fontScale: number | null
+  /** Headings of the sidebar's groups, percent of their normal size (RAIL_GROUP_SIZES); null is 100. */
+  railGroupSize: number | null
 }
 
 /** The interface fonts to choose from. The keys match the server's list; every face but Tahoma, which is
@@ -38,6 +40,7 @@ export const BRANDING_FONTS: Record<string, string> = {
 }
 export const DEFAULT_FONT = 'cairo'
 export const BRANDING_SCALES = [90, 100, 110, 125]
+export const RAIL_GROUP_SIZES = [85, 100, 120, 140]
 
 /** The design system's own values — what each picker shows, and reverts to, when unset. */
 export const BRANDING_DEFAULTS = {
@@ -59,7 +62,7 @@ export const EMPTY_BRANDING: BrandingData = {
   logoBase64: null, colorPrimary: null, colorAccent: null, colorSeal: null, colorBg: null,
   colorRailBg: null, colorRailText: null, colorRailAccent: null,
   colorNavBg: null, colorNavText: null, colorLoginBg: null, colorLoginAccent: null,
-  fontFamily: null, fontScale: null,
+  fontFamily: null, fontScale: null, railGroupSize: null,
 }
 
 export const brandingApi = {
@@ -141,6 +144,7 @@ export function applyBranding(b: BrandingData) {
   setVar('--font-body', font)
   setVar('--font-display', font)
   setVar('--font-scale', b.fontScale && BRANDING_SCALES.includes(b.fontScale) ? String(b.fontScale / 100) : null)
+  setVar('--rail-group-scale', b.railGroupSize && RAIL_GROUP_SIZES.includes(b.railGroupSize) ? String(b.railGroupSize / 100) : null)
 
   _listeners.forEach((fn) => fn())
 }

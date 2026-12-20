@@ -8,7 +8,7 @@ import { LabeledSelect } from '../../components/ui/labeled-input'
 export function EmployeeSelect({ label, value, onChange, required, allowEmpty = true, exclude, options }: {
   label: string; value: number | null; onChange: (v: number | null) => void; required?: boolean; allowEmpty?: boolean; exclude?: number | null
   /** The employees to choose from; left out, those in the caller's HR scope. */
-  options?: { id: number; employeeNumber: string; fullName: string }[]
+  options?: { id: number; employeeNumber: string; fullName: string; /** Said after the name, and found by the search. */ about?: string }[]
 }) {
   const { t } = useTranslation()
   const inScope = useEmployeeOptions(!options)
@@ -16,7 +16,7 @@ export function EmployeeSelect({ label, value, onChange, required, allowEmpty = 
   return (
     <LabeledSelect label={label} required={required} value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
       {allowEmpty && <option value="">{t('hrt.common.pickEmployee')}</option>}
-      {employees.filter((x) => x.id !== exclude).map((x) => <option key={x.id} value={x.id}>{x.employeeNumber} · {x.fullName}</option>)}
+      {employees.filter((x) => x.id !== exclude).map((x) => <option key={x.id} value={x.id}>{`${x.employeeNumber} · ${x.fullName}${'about' in x && x.about ? ` — ${x.about}` : ''}`}</option>)}
     </LabeledSelect>
   )
 }

@@ -32,6 +32,15 @@ const WO_PILL: Record<WorkOrderStatus, string> = {
 export const DocStatusPill = ({ status }: { status: DocStatus }) => <Pill cls={DOC_PILL[status]} k={`sup.docStatus.${status}`} />
 export const RequestStatusPill = ({ status }: { status: RequestStatus }) => <Pill cls={REQ_PILL[status]} k={`sup.reqStatus.${status}`} />
 export const AssetStatusPill = ({ status }: { status: AssetStatus }) => <Pill cls={ASSET_PILL[status]} k={`sup.assetStatus.${status}`} />
+/** Said while the document is still being written, not when it comes to be approved (QA 19/12). */
+export function FrozenNote({ warehouses, ids }: { warehouses: { id: number; name: string; frozenBy: string | null }[]; ids: (number | null | undefined)[] }) {
+  const { t } = useTranslation()
+  const held = warehouses.filter((w) => w.frozenBy && ids.includes(w.id))
+  return held.map((w) => (
+    <p key={w.id} className="field--wide" role="status" style={{ margin: 0, color: 'var(--seal)' }}>{t('sup.common.frozen', { warehouse: w.name, count: w.frozenBy })}</p>
+  ))
+}
+
 export const CountStatusPill = ({ status }: { status: CountStatus }) => <Pill cls={COUNT_PILL[status]} k={`sup.countStatus.${status}`} />
 export const WorkOrderStatusPill = ({ status }: { status: WorkOrderStatus }) => <Pill cls={WO_PILL[status]} k={`sup.woStatus.${status}`} />
 

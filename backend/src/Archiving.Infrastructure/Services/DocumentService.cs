@@ -34,7 +34,7 @@ public sealed class DocumentService(
                 t.DefaultConfidentiality.ToString(), t.RetentionMonths, t.RequiresApproval,
                 t.AllowedUploadSources.ToString(), t.IsActive,
                 t.RetentionValue, t.RetentionUnit.ToString(),
-                t.OrgUnitId, t.OrgUnit != null ? t.OrgUnit.Name : null, t.Number, t.Note))
+                t.OrgUnitId, t.OrgUnit != null ? t.OrgUnit.Name : null, t.Number, t.Note, t.RequiresPhysicalArchiving))
             .ToListAsync(ct);
     }
 
@@ -665,9 +665,11 @@ public sealed class DocumentService(
             : doc.ExpiryDate == ComputeExpiry(doc.DocumentDate, doc.RetentionMonths) ? byDate
             : doc.ExpiryDate > byDate ? doc.ExpiryDate : byDate;
 
+        if (!untouched && doc.ExpiryDate is not null && dateReason is null)
+            return Result<DocumentDetail>.Fail("اكتب سبب تغيير نهاية مدة الحفظ");
         if (r.DocumentDate != doc.DocumentDate && dateReason is null && expiry is { } over && over <= Hr.HrCommon.TodayLocal())
             return Result<DocumentDetail>.Fail($"بهذا التاريخ تكون مدة الحفظ قد انتهت في {over:yyyy-MM-dd}. اكتب السبب");
-        if (r.DocumentDate != doc.DocumentDate && dateReason is not null) doc.DateReason = dateReason;
+        if ((r.DocumentDate != doc.DocumentDate || !untouched) && dateReason is not null) doc.DateReason = dateReason;
 
         var (dateBefore, endBefore) = (doc.DocumentDate, doc.ExpiryDate);
         doc.Title = r.Title;

@@ -27,6 +27,7 @@ export default function DocumentEditPage() {
   const [locked, setLocked] = useState(false)
   const [canMoveBox, setCanMoveBox] = useState(false)
   const [dateBefore, setDateBefore] = useState('')
+  const [endBefore, setEndBefore] = useState('')
   const [dateReason, setDateReason] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -41,6 +42,7 @@ export default function DocumentEditPage() {
         setLocked(!!d.isLocked)
         setCanMoveBox(!!d.canMoveBox)
         setDateBefore(d.documentDate ?? '')
+        setEndBefore(d.expiryDate ?? '')
         setForm({
           title: d.title,
           description: d.description ?? '',
@@ -58,6 +60,8 @@ export default function DocumentEditPage() {
     setForm((f) => ({ ...f, [k]: e.target.value }))
 
   const dateChanged = form.documentDate !== dateBefore && dateBefore !== ''
+  // Left empty it is worked out again from the date, so that is not a change of its own.
+  const endChanged = form.expiryDate !== endBefore && endBefore !== '' && form.expiryDate !== ''
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -74,7 +78,7 @@ export default function DocumentEditPage() {
         expiryDate: form.expiryDate || null,
         ownerPositionId,
         boxId,
-        dateReason: dateChanged ? dateReason.trim() || null : null,
+        dateReason: dateChanged || endChanged ? dateReason.trim() || null : null,
       })
       navigate(`/app/documents/${docId}`, { replace: true })
     } catch (err) {
@@ -105,12 +109,12 @@ export default function DocumentEditPage() {
           </LabeledSelect>
           <LabeledInput label="تاريخ الوثيقة" type="date" dir="ltr" value={form.documentDate} onChange={set('documentDate')}
             disabled={locked} hint={locked ? t('documents.lockedDate') : undefined} />
-          {dateChanged && (
-            <LabeledInput label={t('documents.dateChangeReason')} required containerClassName="field--wide" maxLength={500}
-              value={dateReason} onChange={(e) => setDateReason(e.target.value)} />
-          )}
           <LabeledInput label="تاريخ انتهاء الحفظ" type="date" dir="ltr" value={form.expiryDate} onChange={set('expiryDate')}
             hint={locked ? t('documents.lockedRetention') : 'اتركه فارغًا ليُحتسب تلقائيًا من مدة الحفظ'} />
+          {(dateChanged || endChanged) && (
+            <LabeledInput label={t(dateChanged ? 'documents.dateChangeReason' : 'documents.endChangeReason')} required containerClassName="field--wide" maxLength={500}
+              value={dateReason} onChange={(e) => setDateReason(e.target.value)} />
+          )}
           <LabeledInput label="الكلمات المفتاحية" containerClassName="field--wide" value={form.keywords} onChange={set('keywords')} />
           <LabeledTextarea label="الوصف" containerClassName="field--wide" rows={4} value={form.description} onChange={set('description')} />
           {/* Only the archive may move a paper original between places; everyone else edits the

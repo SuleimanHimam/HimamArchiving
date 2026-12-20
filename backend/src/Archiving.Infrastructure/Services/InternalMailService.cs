@@ -351,7 +351,8 @@ public sealed class InternalMailService(
     {
         var allowed = await Cleared(await MineAsync(db.InternalMails.AsNoTracking(), ct)).AnyAsync(x => x.Id == id, ct);
         if (!allowed) return [];
-        var reads = await db.InternalReads.AsNoTracking().Where(r => r.InternalMailId == id).ToListAsync(ct);
+        var sender = await db.InternalMails.Where(x => x.Id == id).Select(x => x.SenderUserId).FirstOrDefaultAsync(ct);
+        var reads = await db.InternalReads.AsNoTracking().Where(r => r.InternalMailId == id && r.UserId != sender).ToListAsync(ct);
         var userIds = reads.Select(r => r.UserId).Distinct().ToList();
         var names = await db.Users.AsNoTracking().Where(u => userIds.Contains(u.Id))
             .Select(u => new { u.Id, u.FullName }).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);

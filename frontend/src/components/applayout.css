@@ -115,9 +115,11 @@
 .rail__nav { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 26px 10px 12px; }
 .rail__section { display: flex; flex-direction: column; }
 .rail__group {
-  font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .18em;
-  /* 62% — at 45% this computes to ~3.8:1 on the rail, under the 4.5:1 AA floor.
-     9.5px uppercase is "normal text" for WCAG, not large text. */
+  /* Was a fixed 9.5px in the mono face: too small to read in Arabic, and spaced letters break its joins. The size follows
+     the interface's, times the one chosen for these headings in the identity settings (lib/branding.ts). */
+  font-family: var(--rail-font, var(--brand-rail-font, var(--font-body))); font-weight: 600;
+  font-size: calc(.8rem * var(--rail-group-scale, 1));
+  /* 62% — at 45% this computes to ~3.8:1 on the rail, under the 4.5:1 AA floor. */
   text-transform: uppercase; color: color-mix(in srgb, var(--rail-fg) 62%, transparent);
   padding: 10px 10px 6px; white-space: nowrap;
   transition: opacity .3s, width .3s;

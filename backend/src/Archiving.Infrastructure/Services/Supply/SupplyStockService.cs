@@ -20,7 +20,8 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
     {
         var q = await KeepsStockAsync(ct) ? db.Employees.AsNoTracking() : await EmployeeService.ScopedQueryAsync(db, scope, ct);
         return await q.Where(e => e.Status == EmployeeStatus.Active).OrderBy(e => e.FullName)
-            .Select(e => new SupplyEmployeeDto(e.Id, e.EmployeeNumber, e.FullName)).ToListAsync(ct);
+            .Select(e => new SupplyEmployeeDto(e.Id, e.EmployeeNumber, e.FullName, e.JobTitle,
+                db.OrgUnits.Where(u => u.Id == e.OrgUnitId).Select(u => u.Name).FirstOrDefault())).ToListAsync(ct);
     }
 
     /// <summary>The supply manager, or the keeper of a warehouse: custody passes through their hands whatever the unit.</summary>
@@ -116,12 +117,27 @@ public sealed class SupplyStockService(AppDbContext db, IAccessScope scope, ICur
                              select new { c.Id, c.Number, c.Name, e.CreatedAt, e.Condition }).ToListAsync(ct);
         history.AddRange(counted.GroupBy(c => c.Id).Select(g => g.OrderBy(c => c.CreatedAt).Last())
             .Select(c => new AssetEventDto(c.CreatedAt, "CNT", c.Number, null, c.Condition is { } k ? $"{c.Name} — {SupplyCommon.ConditionName(k.ToString())}" : c.Name)));
+        // Put right by hand: who reads the card sees that its value is not the one it came with, and why (QA 19/12).
+        var fixes = await db.AuditLogs.AsNoTracking().Where(x => x.EntityType == "Asset" && x.EntityId == id && x.Action == "Updated")
+            .Select(x => new { x.CreatedAt, x.NewValues }).ToListAsync(ct);
+        history.AddRange(fixes.Select(x => new AssetEventDto(x.CreatedAt, "FIX", null, null, ReasonOf(x.NewValues) ?? "—")));
         history = history.OrderBy(h => h.At).ToList();
         var cost = orders.Sum(w => w.LaborCost + w.PartsCost);
         var pct = SupplyCommon.Dec(await SupplyCommon.SettingsAsync(db, ct), SupplySettingKeys.ReplacementCostPercent);
         return Result<AssetCardDto>.Ok(new AssetCardDto(dto, history,
             orders.Select(w => new AssetWorkOrderDto(w.Id, w.Number, w.Description, w.Status.ToString(), w.LaborCost + w.PartsCost, w.CreatedAt)).ToList(),
             orders.Count, cost, ReplacementAdvisor.Suggest(cost, a.Value, pct)));
+    }
+
+    private static string? ReasonOf(string? values)
+    {
+        if (string.IsNullOrWhiteSpace(values)) return null;
+        try
+        {
+            using var d = System.Text.Json.JsonDocument.Parse(values);
+            return d.RootElement.TryGetProperty("reason", out var r) ? r.GetString() : null;
+        }
+        catch (System.Text.Json.JsonException) { return null; }
     }
 
     public async Task<Result<AssetDto>> UpdateAssetAsync(long id, SaveAssetRequest r, CancellationToken ct = default)

@@ -109,6 +109,39 @@ public partial class HrPhase2Tests
     }
 
     [Fact]
+    public async Task An_hour_already_out_is_counted_once_while_its_request_waits()
+    {
+        var (db, me, day) = ShiftRig();
+        var type = DepartureType(db);
+        var employee = await db.Employees.SingleAsync(e => e.Id == me.Id);
+        foreach (var (time, kind) in new (TimeOnly, PunchKind)[] { (new(8, 0), PunchKind.In), (new(10, 0), PunchKind.Departure), (new(11, 0), PunchKind.Return), (new(15, 0), PunchKind.Out) })
+            db.AttendancePunches.Add(new AttendancePunch { EmployeeId = me.Id, Source = PunchSource.Device, Kind = kind, PunchedAt = HrCommon.ToUtc(day.ToDateTime(time)) });
+        db.SaveChanges();
+        async Task<DepartureUsageDto> Month() => Assert.Single(await AttendanceService.DepartureUsageAsync(db, employee, day.Year, day.Month, default));
+        Assert.Equal((0m, 0m, 1m), ((await Month()).Used, (await Month()).Pending, (await Month()).Unasked));
+
+        // While it is being written, and once it is sent.
+        var check = await LeaveService.EvaluateAsync(db, employee, type, new SaveLeaveRequest(me.Id, type.Id, day, day, "10:00", "11:00", null, "سبب"), null, default);
+        Assert.Equal((1m, 0m), (check.Month!.Pending, check.Month.Unasked));
+        var asked = Asked(db, me, type, day, new(10, 0), new(11, 0), LeaveRequestStatus.Submitted);
+        Assert.Equal((1m, 0m), ((await Month()).Pending, (await Month()).Unasked));
+        // Half of it asked for: the other half is still out with no request.
+        (asked.ToTime, asked.Quantity) = (new TimeOnly(10, 30), 0.5m);
+        db.SaveChanges();
+        Assert.Equal((0.5m, 0.5m), ((await Month()).Pending, (await Month()).Unasked));
+    }
+
+    [Fact]
+    public async Task A_punch_between_coming_and_leaving_with_nothing_said_of_it_is_put_before_hr()
+    {
+        var (db, me, day) = ShiftRig();
+        PunchImportLine L(DateOnly d, string time) => new("T-1", $"{d:yyyy-MM-dd}T{time}", null, null);
+        await HrDesk(db).ImportAsync(new ImportPunchesRequest("Import", [L(day, "08:00"), L(day, "10:00"), L(day, "15:00"), L(day.AddDays(-1), "08:00"), L(day.AddDays(-1), "15:00")]));
+        var only = Assert.Single((await HrDesk(db).DoubtfulAsync(day.AddDays(-1), day)).Value!.Punches);
+        Assert.Equal((new TimeOnly(10, 0), "OutOfOrder"), (TimeOnly.FromDateTime(HrCommon.ToLocal(only.At)), only.Doubts.Single()));
+    }
+
+    [Fact]
     public async Task Device_punches_come_with_or_without_a_kind_and_none_is_turned_away()
     {
         var (db, me, day) = ShiftRig();

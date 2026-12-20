@@ -166,7 +166,9 @@ public sealed class PunchDay
             var next = i + run < kept.Count ? Said(kept[i + run]) : null;
             var goes = next is { } n && !Arrives(n) ? run % 2 == 0 : run % 2 == 1;
             if (goes) Take(m, i == kept.Count - 1 ? PunchKind.Out : PunchKind.Departure, true);
-            else read.Add(new PunchRead(m, PunchKind.In, true, Counted: false));
+            // A «departure» after it shows they were still there: pressed again, no more. With nothing said to the end of the day it
+            // is neither out nor in, and somebody asks rather than it being passed over in silence (QA 19/12).
+            else read.Add(new PunchRead(m, PunchKind.In, true, Counted: false, OutOfOrder: next is null));
         }
         read.AddRange(marks.Where(m => repeated.Contains(m.Id)).Select(m => new PunchRead(m, Said(m) ?? PunchKind.In, true, Counted: false)));
         return read.OrderBy(r => r.Mark.At).ThenBy(r => r.Mark.Id).ToList();

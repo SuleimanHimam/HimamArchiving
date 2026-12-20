@@ -62,11 +62,17 @@ public sealed class SupplyCountService(
         return await GetAsync(c.Id, ct);
     }
 
-    public async Task<Result<CountCycleDto>> StartAsync(long id, CancellationToken ct = default)
+    public Task<Result<CountCycleDto>> StartAsync(long id, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => StartCoreAsync(id, ct), x => x.Succeeded, ct);
+
+    private async Task<Result<CountCycleDto>> StartCoreAsync(long id, CancellationToken ct)
     {
+        await db.LockAsync("supply.count-start", ct);   // two started at once would not see each other
         var c = await db.CountCycles.Include(x => x.Committee).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c is null) return Result<CountCycleDto>.Fail(NotFound);
         if (c.Status != CountStatus.Planning) return Result<CountCycleDto>.Fail("الدورة بدأت مسبقاً");
+        if (await SamePlaceAsync(c, ct) is { } open)
+            return Result<CountCycleDto>.Fail($"الجرد {open.Number} ({open.Name}) ما زال مفتوحاً على المكان نفسه. أغلقه أو ألغِه أولاً، وإلا سُجّل الفرق نفسه مرتين");
         if (c.Committee.Count == 0) return Result<CountCycleDto>.Fail("شكّل اللجنة أولاً");
         if (c.CustodianEmployeeId is null) return Result<CountCycleDto>.Fail("حدّد صاحب العهدة الحاضر للجرد (أمين المستودع) من «تعديل»");
         // Only the committee can end the count, so one nobody on it can sign in to would keep the warehouse frozen.
@@ -335,6 +341,20 @@ public sealed class SupplyCountService(
     }
 
     // ---- helpers ----
+
+    /// <summary>A count under way that covers a store or a unit this one covers too. Both would find the same difference, and
+    /// each would book it. Counts of other places go on side by side.</summary>
+    private async Task<CountCycle?> SamePlaceAsync(CountCycle c, CancellationToken ct)
+    {
+        var (stores, units) = await SupplyCommon.CountScopeAsync(db, c, ct);
+        foreach (var other in await db.CountCycles.AsNoTracking().Where(x => x.Id != c.Id
+                     && (x.Status == CountStatus.Counting || x.Status == CountStatus.Reconciled || x.Status == CountStatus.Settling)).OrderBy(x => x.Id).ToListAsync(ct))
+        {
+            var (s, u) = await SupplyCommon.CountScopeAsync(db, other, ct);
+            if (s.Intersect(stores).Any() || u.Intersect(units).Any()) return other;
+        }
+        return null;
+    }
 
     private const int MinJustification = 10;
     private const string FoundAgain = "مفقود سابقاً — وُجد";

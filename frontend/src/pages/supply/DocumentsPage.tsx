@@ -18,7 +18,7 @@ import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { canWithdraw } from '../../lib/withdraw'
 import { ApprovalTrail, PageHead } from '../hr/hrShared'
 import { EmployeeSelect } from '../hr/hrtShared'
-import { BarcodeInput, DocStatusPill, Folders, KindPill, Pager } from './supplyShared'
+import { BarcodeInput, DocStatusPill, Folders, FrozenNote, KindPill, Pager } from './supplyShared'
 import { useItems, useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
 import { focusParam } from '../../lib/notificationRoutes'
 import { blobError, printPdf } from '../../lib/printPdf'
@@ -379,6 +379,7 @@ function DocumentForm({ existing, type, presetAssetId, onDone, onCancel }: {
             {warehouses.filter((w) => w.id !== f.warehouseId).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </LabeledSelect>
         )}
+        <FrozenNote warehouses={warehouses} ids={[needsWarehouse ? f.warehouseId : null, type === 'MOV' ? f.targetWarehouseId : null]} />
         {type === 'RCV' && (
           <>
             <LabeledInput label={t('sup.doc.supplier')} required value={f.supplier ?? ''} onChange={(e) => set({ supplier: e.target.value })} />

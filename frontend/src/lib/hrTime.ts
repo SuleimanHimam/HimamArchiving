@@ -87,6 +87,8 @@ export interface LeaveCheckDto {
   month: DepartureUsageDto | null
   /** Days off were counted too: the employee works by a roster that is not out yet. */
   allDaysCounted: boolean
+  /** How many days ago it began; 0 when it has not. Not refused: the approver is told. */
+  daysLate: number
 }
 /** A month's departures of one type against its limit: used are approved (the time really taken, where the punches show it), pending
     still with the approvers, unasked out with no request. */
@@ -250,7 +252,7 @@ export const hrTime = {
   // attendance
   importPunches: (source: 'Device' | 'Import', lines: { employeeNumber: string; punchedAt: string; deviceCode: string | null; kind: string | null }[]) =>
     d(api.post<ImportResult>('/hr/attendance/punches/import', { source, lines })),
-  process: (from: string, to: string) => d(api.post<{ days: number; exceptions: number }>('/hr/attendance/process', { from, to })),
+  process: (from: string, to: string) => d(api.post<{ days: number; exceptions: number; noShift: number }>('/hr/attendance/process', { from, to })),
   day: (date: string, siteId?: number) => d(api.get<AttendanceDayDto[]>('/hr/attendance/day', { params: { date, siteId } })),
   myAttendance: (y: number, m: number) => d(api.get<AttendanceDayDto[]>(`/hr/attendance/mine/${y}/${m}`)),
   doubtfulPunches: (from: string, to: string) => d(api.get<PunchReviewDto>('/hr/attendance/punches/doubtful', { params: { from, to } })),

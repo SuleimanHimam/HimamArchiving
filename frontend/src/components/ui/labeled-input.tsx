@@ -1,5 +1,6 @@
 import DatePicker from "@/components/DatePicker";
 import { Input, INPUT_CLASS } from "@/components/ui/input";
+import { fullTime, timeText } from "@/lib/timeText";
 import { cn } from "@/lib/utils";
 import { Check, Eye, EyeOff, Plus, SearchX } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -97,6 +98,8 @@ export function LabeledInput({
       </div>
     );
   }
+  // The native time input shows AM/PM in the browser's own language, and 11:00 was saved as 23:00 for it (QA 19/12).
+  const native = props.type === "time" ? timeProps(props) : props;
   return (
     <div className={cn("space-y-1", containerClassName)}>
       <div className="group relative">
@@ -114,12 +117,31 @@ export function LabeledInput({
             error && "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/20",
             className,
           )}
-          {...props}
+          {...native}
         />
       </div>
-      <FieldMessages id={id} error={error} hint={hint} />
+      <FieldMessages id={id} error={error} hint={hint ?? (props.type === "time" ? "HH:MM (00:00 – 23:59)" : undefined)} />
     </div>
   );
+}
+
+/** A time typed as it is read: digits, the colon put in for them. Callers keep the native contract: `HH:MM`, or "" when empty. */
+function timeProps({ min, max, onChange, onBlur, ...rest }: React.ComponentProps<"input">): React.ComponentProps<"input"> {
+  const check = (el: HTMLInputElement) => {
+    const v = el.value;
+    el.setCustomValidity(v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) && ((min && v < String(min)) || (max && v > String(max)))
+      ? `${min ? `≥ ${min}` : ""} ${max ? `≤ ${max}` : ""}`.trim() : "");
+  };
+  return {
+    ...rest, type: "text", inputMode: "numeric", autoComplete: "off", maxLength: 5, pattern: "([01][0-9]|2[0-3]):[0-5][0-9]",
+    onChange: (e) => { e.target.value = timeText(e.target.value); check(e.target); onChange?.(e); },
+    onBlur: (e) => {
+      const full = fullTime(e.target.value);
+      if (full !== e.target.value) { e.target.value = full; onChange?.(e as unknown as React.ChangeEvent<HTMLInputElement>); }
+      check(e.target);
+      onBlur?.(e);
+    },
+  };
 }
 
 /* ── Textarea ───────────────────────────────────────────────────────────────── */

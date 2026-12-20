@@ -270,7 +270,7 @@ public partial class SupplyTests
         var f = NewDb();
         await ReceiveAsync(f);
         f.Db.SupplySettings.Add(new SupplySetting { Key = SupplySettingKeys.ReplacementCostPercent, Value = "50" });
-        await f.Db.SaveChangesAsync();
+        Technicians(f, f.Keeper.Id);
         var laptops = await f.Db.Assets.OrderBy(a => a.Id).ToListAsync();
         await IssueAsync(f, laptops[0].Id, employee: f.Staff.Id);
         var svc = new MaintenanceService(f.Db, new Scope(), new TestCurrentUser(), new NoopAuditWriter(), Numbering(f.Db));

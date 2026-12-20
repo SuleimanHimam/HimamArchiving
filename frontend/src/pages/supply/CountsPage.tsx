@@ -13,7 +13,7 @@ import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
 import { Check } from '../hr/hrtShared'
-import { BarcodeInput, CountStatusPill } from './supplyShared'
+import { BarcodeInput, CountStatusPill, FrozenNote } from './supplyShared'
 import { useSupplyEmployees, useWarehouses } from '../../lib/supplyHooks'
 
 const STEPS: CountStatus[] = ['Planning', 'Counting', 'Reconciled', 'Settling', 'Closed']
@@ -98,6 +98,7 @@ function CycleForm({ existing, onDone, onCancel }: { existing: CountCycleDto | n
           <option value="" />{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         </LabeledSelect>
       )}
+      {f.scope === 'Warehouse' && <FrozenNote warehouses={warehouses} ids={[f.warehouseId]} />}
       {f.scope === 'OrgUnit' && (
         <LabeledSelect label={t('sup.req.unit')} required value={f.orgUnitId ?? ''} onChange={(e) => set({ orgUnitId: Number(e.target.value) || null })}>
           <option value="" />{units.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
@@ -219,6 +220,7 @@ function CountEntry({ cycle }: { cycle: CountCycleDto }) {
   async function enter(body: Parameters<typeof supply.enter>[1]) {
     try {
       await supply.enter(cycle.id, body)
+      toast.success(t('sup.count.recorded'))
       await refresh()
     } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
   }
