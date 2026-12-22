@@ -89,7 +89,7 @@ function Tickets({ period }: { period: ReportPeriod }) {
               {q.data.items.map((p) => (
                 <tr key={p.id}>
                   <td><Plate value={p.number} /></td><td><At value={p.issuedAt} /></td><td>{p.siteName}</td><td>{p.driverName}</td><td><Plate value={p.driverPermitNumber} /></td><td><Plate value={p.plateNumber} /></td>
-                  <td>{t(`taxi.kindName.${p.kind}`)}</td><td>{t(`taxi.movement.${p.movement}`)}</td><td className="num"><Passengers permit={p} /></td><td className="num"><Shekels value={p.amount} /></td>
+                  <td>{t(`fin.fee.${p.kind}`)}</td><td>{t(`taxi.movement.${p.movement}`)}</td><td className="num"><Passengers permit={p} /></td><td className="num"><Shekels value={p.amount} /></td>
                   <td><PermitStatusPill status={p.status} late={p.isLate} /></td>
                 </tr>
               ))}
@@ -116,7 +116,7 @@ function Summary({ period }: { period: ReportPeriod }) {
           {s.ownLeftOut && <p className="muted" role="note">{t('taxi.report.ownLeftOut')}</p>}
           <div className="sup-grid2">
             <Totals title={t('hr.common.status')} rows={s.byStatus} name={(k) => t(`taxi.status.${k}`)} />
-            <Totals title={t('taxi.kind')} rows={s.byKind} name={(k) => t(`taxi.kindName.${k}`)} />
+            <Totals title={t('taxi.kind')} rows={s.byKind} name={(k) => t(`fin.fee.${k}`)} />
             <Totals title={t('taxi.movementLabel')} rows={s.byMovement} name={(k) => t(`taxi.movement.${k}`)} />
             <Totals title={t('taxi.report.day')} rows={s.byDay} name={(k) => <span dir="ltr">{k}</span>} />
           </div>

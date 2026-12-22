@@ -114,6 +114,33 @@ public class DepartmentScopeTests
         return new UserAdminService(db, new FakePasswordHasher(), new NoopAuditWriter(), scope, me);
     }
 
+    private static UpdateUserRequest Details(string email, string? title = "موظف ساحة", string? first = "سليم", string? family = "التجريبي") =>
+        new(first, " ", null, family, email, title);
+
+    [Fact]
+    public async Task The_administrator_corrects_a_name_an_email_and_a_job_title()
+    {
+        var db = NewDb();
+        var r = await Users(db, Admin).UpdateUserAsync(StaffA, Details(" New@x.test "));
+        Assert.True(r.Succeeded, r.Error);
+        Assert.Equal(("سليم التجريبي", "new@x.test", "موظف ساحة"), (r.Value!.FullName, r.Value.Email, r.Value.JobTitle));
+
+        Assert.Contains("مستخدم مسبقًا", (await Users(db, Admin).UpdateUserAsync(StaffA, Details("a@x"))).Error);
+        Assert.Contains("غير صالح", (await Users(db, Admin).UpdateUserAsync(StaffA, Details("not an address"))).Error);
+        Assert.Contains("بريداً", (await Users(db, Admin).UpdateUserAsync(StaffA, Details("new@x.test", "admin@x"))).Error);
+        Assert.Contains("مطلوبان", (await Users(db, Admin).UpdateUserAsync(StaffA, Details("new@x.test", family: " "))).Error);
+    }
+
+    [Fact]
+    public async Task A_head_corrects_their_staffs_name_but_neither_their_email_nor_another_department()
+    {
+        var db = NewDb();
+        Assert.True((await Users(db, HeadA).UpdateUserAsync(StaffA, Details("s@x"))).Succeeded);
+        Assert.Contains("لمدير النظام", (await Users(db, HeadA).UpdateUserAsync(StaffA, Details("mine@x.test"))).Error);
+        Assert.False((await Users(db, HeadB).UpdateUserAsync(StaffA, Details("s@x"))).Succeeded);
+        Assert.Equal("s@x", (await db.Users.AsNoTracking().SingleAsync(u => u.Id == StaffA)).Email);
+    }
+
     [Fact]
     public async Task A_head_sees_their_own_department_and_a_grant_extends_that_to_the_other()
     {

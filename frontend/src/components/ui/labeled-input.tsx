@@ -69,10 +69,13 @@ interface LabeledFieldBase {
 }
 
 /* ── Text input ─────────────────────────────────────────────────────────────── */
-interface LabeledInputProps extends React.ComponentProps<"input">, LabeledFieldBase {}
+interface LabeledInputProps extends React.ComponentProps<"input">, LabeledFieldBase {
+  /** Said when the browser refuses the value, instead of its own message in its own language. */
+  invalid?: string;
+}
 
 export function LabeledInput({
-  label, required, className, containerClassName, error, hint, ...props
+  label, required, className, containerClassName, error, hint, invalid, ...props
 }: LabeledInputProps) {
   const id = useId();
   // The native date input follows the browser's locale (English month names, LTR icon in the Arabic
@@ -99,7 +102,7 @@ export function LabeledInput({
     );
   }
   // The native time input shows AM/PM in the browser's own language, and 11:00 was saved as 23:00 for it (QA 19/12).
-  const native = props.type === "time" ? timeProps(props) : props;
+  const native = props.type === "time" ? timeProps(props) : invalid ? { ...props, ...ownMessage(invalid) } : props;
   return (
     <div className={cn("space-y-1", containerClassName)}>
       <div className="group relative">
@@ -124,6 +127,12 @@ export function LabeledInput({
     </div>
   );
 }
+
+/** A refused value keeps its message until it is changed. */
+const ownMessage = (text: string): React.ComponentProps<"input"> => ({
+  onInvalid: (e) => e.currentTarget.setCustomValidity(text),
+  onInput: (e) => e.currentTarget.setCustomValidity(""),
+});
 
 /** A time typed as it is read: digits, the colon put in for them. Callers keep the native contract: `HH:MM`, or "" when empty. */
 function timeProps({ min, max, onChange, onBlur, ...rest }: React.ComponentProps<"input">): React.ComponentProps<"input"> {

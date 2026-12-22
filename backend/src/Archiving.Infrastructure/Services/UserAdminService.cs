@@ -141,6 +141,7 @@ public sealed class UserAdminService(
         if (string.IsNullOrWhiteSpace(email)) return Result<AdminUserListItem>.Fail("البريد الإلكتروني مطلوب");
         // Arabic wording addressed to the user, and gender-bound leave types, both need it.
         if (r.Gender is not (Gender.Male or Gender.Female)) return Result<AdminUserListItem>.Fail("الجنس مطلوب");
+        if (IsEmail(r.JobTitle)) return Result<AdminUserListItem>.Fail(JobTitleIsEmail);
         if (!PasswordPolicy.IsStrong(r.Password, out var pwError))
             return Result<AdminUserListItem>.Fail(pwError!);
         if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct))
@@ -191,6 +192,50 @@ public sealed class UserAdminService(
         await audit.WriteAsync("Created", "User", user.Id, user.FullName, ct: ct);
 
         return Result<AdminUserListItem>.Ok(await LoadDtoAsync(user.Id, ct));
+    }
+
+    private const string JobTitleIsEmail = "المسمى الوظيفي لا يكون بريداً إلكترونياً";
+    private const int MaxNamePart = 60, MaxEmail = 200, MaxJobTitle = 150;
+
+    /// <summary>Browsers fill a saved sign-in into the field above a password, and four accounts were stored with somebody
+    /// else's e-mail as their job title (QA 20/12).</summary>
+    private static bool IsEmail(string? text) => text?.Contains('@') == true;
+
+    public async Task<Result<AdminUserListItem>> UpdateUserAsync(long userId, UpdateUserRequest r, CancellationToken ct = default)
+    {
+        static Result<AdminUserListItem> Fail(string error) => Result<AdminUserListItem>.Fail(error);
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null) return Fail("المستخدم غير موجود");
+        if (await DenyReasonAsync(user, ct) is { } denied) return Fail(denied);
+
+        static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        string?[] name = [Clean(r.FirstName), Clean(r.SecondName), Clean(r.ThirdName), Clean(r.FamilyName)];
+        if (name[0] is null || name[3] is null) return Fail("الاسم الأول واسم العائلة مطلوبان");
+        if (name.Any(n => n?.Length > MaxNamePart)) return Fail($"كل جزء من الاسم {MaxNamePart} حرفاً على الأكثر");
+        var title = Clean(r.JobTitle) ?? string.Empty;
+        if (IsEmail(title)) return Fail(JobTitleIsEmail);
+        if (title.Length > MaxJobTitle) return Fail($"المسمى الوظيفي {MaxJobTitle} حرفاً على الأكثر");
+
+        var email = r.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (email != user.Email)
+        {
+            // It is what the person signs in with, and what a password reset would then open.
+            if (!await scope.IsSystemAdminAsync(ct)) return Fail("تغيير البريد الإلكتروني لمدير النظام فقط");
+            if (email.Length > MaxEmail || !System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email)
+                return Fail("البريد الإلكتروني غير صالح");
+            if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Id != userId && u.Email == email, ct))
+                return Fail("البريد الإلكتروني مستخدم مسبقًا");
+        }
+
+        static string Json(User u) => System.Text.Json.JsonSerializer.Serialize(new { u.FullName, u.Email, u.JobTitle },
+            new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        var before = Json(user);
+        (user.FirstName, user.SecondName, user.ThirdName, user.FamilyName) = (name[0], name[1], name[2], name[3]);
+        (user.FullName, user.Email, user.JobTitle) = (string.Join(' ', name.OfType<string>()), email, title);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("Updated", "User", userId, user.FullName, before, Json(user), ct);
+        return Result<AdminUserListItem>.Ok(await LoadDtoAsync(userId, ct));
     }
 
     public async Task<Result<AdminUserListItem>> SetRolesAsync(long userId, SetUserRolesRequest r, CancellationToken ct = default)

@@ -8,6 +8,7 @@ public interface IUserAdminService
     Task<IReadOnlyList<AdminRoleDto>> ListRolesAsync(CancellationToken ct = default);
     Task<IReadOnlyList<AdminUserListItem>> ListUsersAsync(CancellationToken ct = default);
     Task<Result<AdminUserListItem>> CreateUserAsync(CreateUserRequest request, CancellationToken ct = default);
+    Task<Result<AdminUserListItem>> UpdateUserAsync(long userId, UpdateUserRequest request, CancellationToken ct = default);
     Task<Result<AdminUserListItem>> SetRolesAsync(long userId, SetUserRolesRequest request, CancellationToken ct = default);
     Task<Result<AdminUserListItem>> SetActiveAsync(long userId, bool isActive, CancellationToken ct = default);
     Task<Result<bool>> ResetPasswordAsync(long userId, string newPassword, CancellationToken ct = default);

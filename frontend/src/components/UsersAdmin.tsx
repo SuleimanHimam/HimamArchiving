@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo, Fragment } from 'react'
 import { ArrowRight, RefreshCw, Check, X, Search } from 'lucide-react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'motion/react'
 import { usersApi, type AdminUser, type AdminRole, roleLabel } from '../lib/users'
 import { auth } from '../lib/auth'
@@ -12,6 +13,7 @@ import { groups as groupsApi, type Group } from '../lib/groups'
 import { type Confidentiality, clearanceLabel, clearanceClass } from '../lib/shared'
 import { isStrongPassword } from '../lib/passwordStrength'
 import PasswordStrengthMeter from './PasswordStrengthMeter'
+import UserDetailsDialog from './UserDetailsDialog'
 import UserPermissionsDialog from './UserPermissionsDialog'
 import UserSectionsDialog from './UserSectionsDialog'
 import {
@@ -102,6 +104,7 @@ const EMPTY: FormState = {
 }
 
 export default function UsersAdmin() {
+  const { t } = useTranslation()
   const { toggle, isExpanded } = useExpandedRow<number>()
   const toast = useToast()
   const [tab, setTab]           = useState<'list' | 'add'>('list')
@@ -161,6 +164,7 @@ export default function UsersAdmin() {
   /* Per-person permissions. Unlike roles, this one IS a head's to operate: the server lets them
      pass on only what they hold themselves, inside their own department. */
   const [permTarget, setPermTarget] = useState<AdminUser | null>(null)
+  const [detailsTarget, setDetailsTarget] = useState<AdminUser | null>(null)
   /* Which sidebar sections one person sees. Presentation only, so a head may set it for anyone in
      their department without the ceiling the permission dialog applies. */
   const [sectionTarget, setSectionTarget] = useState<AdminUser | null>(null)
@@ -417,11 +421,11 @@ export default function UsersAdmin() {
         <LabeledInput label="المسمى الوظيفي" name="job-title" autoComplete="off" value={form.jobTitle} onChange={(e) => setForm((p) => ({ ...p, jobTitle: e.target.value }))} />
 
         {/* ── Row 3: credentials & access — password + confirm side by side ── */}
-        <LabeledPassword label="كلمة المرور" required dir="ltr" value={form.password}
+        <LabeledPassword label="كلمة المرور" required dir="ltr" autoComplete="new-password" value={form.password}
           onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}>
           <PasswordStrengthMeter password={form.password} />
         </LabeledPassword>
-        <LabeledPassword label="تأكيد كلمة المرور" required dir="ltr" value={form.confirmPassword}
+        <LabeledPassword label="تأكيد كلمة المرور" required dir="ltr" autoComplete="new-password" value={form.confirmPassword}
           onChange={(e) => setForm((p) => ({ ...p, confirmPassword: e.target.value }))}>
           {form.confirmPassword.length > 0 && (
             <div className="pw-match-bar">
@@ -630,6 +634,7 @@ export default function UsersAdmin() {
                 <DetailFields>
                   <DetailField label="الاسم الكامل" wide><span className="u-wrap">{u.fullName}</span></DetailField>
                   <DetailField label="البريد"><span className="mono" dir="ltr">{u.email}</span></DetailField>
+                  <DetailField label="المسمى الوظيفي">{u.jobTitle || '—'}</DetailField>
                   <DetailField label="الجنس">{GENDER_LABELS[u.gender] ?? '—'}</DetailField>
                   <DetailField label="رقم الهوية"><span className="mono">{u.nationalId ?? '—'}</span></DetailField>
                   <DetailField label="التصنيف"><span className={`badge ${clearanceClass(u.clearance)}`}>{clearanceLabel(u.clearance)}</span></DetailField>
@@ -662,6 +667,7 @@ export default function UsersAdmin() {
                   </DetailField>
                 </DetailFields>
                 <DetailActions>
+                  <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setDetailsTarget(u)}>{t('users.details.title')}</button>
                   {canAssignAnyRole && (
                     <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => startEdit(u)}>تعديل الدور</button>
                   )}
@@ -681,6 +687,10 @@ export default function UsersAdmin() {
       </div>
         </TabsContent>
       </Tabs>
+
+      {detailsTarget && (
+        <UserDetailsDialog user={detailsTarget} onClose={() => setDetailsTarget(null)} onSaved={() => { setDetailsTarget(null); void load() }} />
+      )}
 
       {permTarget && (
         <UserPermissionsDialog user={permTarget} onClose={() => { setPermTarget(null); void load() }} />
@@ -712,11 +722,11 @@ export default function UsersAdmin() {
                 <p className="pwdlg__sub">للمستخدم «{resetTarget.fullName}»</p>
 
                 <form className="form-grid" onSubmit={submitResetPassword}>
-                  <LabeledPassword label="كلمة المرور الجديدة" required dir="ltr" autoFocus
+                  <LabeledPassword label="كلمة المرور الجديدة" required dir="ltr" autoComplete="new-password" autoFocus
                     value={resetPw} onChange={(e) => setResetPw(e.target.value)}>
                     <PasswordStrengthMeter password={resetPw} />
                   </LabeledPassword>
-                  <LabeledPassword label="تأكيد كلمة المرور" required dir="ltr"
+                  <LabeledPassword label="تأكيد كلمة المرور" required dir="ltr" autoComplete="new-password"
                     value={resetConfirmPw} onChange={(e) => setResetConfirmPw(e.target.value)}>
                     {resetConfirmPw.length > 0 && (
                       <div className="pw-match-bar">

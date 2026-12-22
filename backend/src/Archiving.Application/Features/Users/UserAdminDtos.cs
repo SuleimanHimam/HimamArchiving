@@ -46,6 +46,10 @@ public sealed record CreateUserRequest(
     long? OrgUnitId,
     IReadOnlyList<long> RoleIds);
 
+/// <summary>The account's name, sign-in e-mail and job title. The e-mail is the System Administrator's to change.</summary>
+public sealed record UpdateUserRequest(
+    string? FirstName, string? SecondName, string? ThirdName, string? FamilyName, string Email, string? JobTitle);
+
 public sealed record SetUserRolesRequest(IReadOnlyList<long> RoleIds);
 
 public sealed record SetUserActiveRequest(bool IsActive);

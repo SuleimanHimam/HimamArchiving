@@ -642,7 +642,8 @@
     "remove": "Remove",
     "close": "Close",
     "filters": "Filters",
-    "clear": "Clear"
+    "clear": "Clear",
+    "listSeparator": ", "
   },
   "navgroup": {
     "hr": "Human resources",
@@ -1157,7 +1158,88 @@
       "DispositionVerified": "approved a disposition request",
       "DispositionRejected": "refused a disposition request",
       "Destroyed": "destroyed",
-      "Renewed": "renewed the retention of"
+      "Renewed": "renewed the retention of",
+      "Approved": "approved",
+      "Rejected": "rejected",
+      "Returned": "returned",
+      "Cancelled": "cancelled",
+      "Withdrawn": "withdrew",
+      "Submitted": "submitted",
+      "Resubmitted": "submitted again",
+      "Opened": "opened",
+      "Closed": "closed",
+      "Issued": "issued",
+      "Departed": "confirmed the departure of",
+      "Collected": "collected",
+      "Voided": "voided",
+      "Counted": "entered the count of",
+      "SlipAttached": "attached the slip of",
+      "Matched": "matched",
+      "Exported": "exported",
+      "SensitiveRevealed": "revealed hidden data in",
+      "Viewed": "viewed",
+      "Imported": "imported",
+      "ImportChecked": "checked an import file",
+      "Started": "started",
+      "Reconciled": "reconciled",
+      "Settling": "started settling",
+      "Justified": "justified a variance in",
+      "Reported": "reported",
+      "Suspended": "suspended",
+      "PartsRequested": "asked for parts for",
+      "PartsIssued": "issued parts for",
+      "ReceiptConfirmed": "confirmed receipt of",
+      "Executed": "executed",
+      "Granted": "granted",
+      "Adjusted": "adjusted",
+      "Recounted": "recounted",
+      "Recalculated": "recalculated",
+      "Advanced": "advanced",
+      "Disbursed": "disbursed",
+      "Published": "published",
+      "Processed": "processed",
+      "Resolved": "resolved",
+      "Registered": "registered",
+      "Forwarded": "forwarded",
+      "Replied": "replied to",
+      "ConvertedToInternal": "made internal",
+      "EditStatus": "changed the status of",
+      "EditAccess": "changed who sees",
+      "Shared": "shared",
+      "SharedWithAll": "shared with everybody",
+      "Unshared": "stopped sharing",
+      "UnsharedFromAll": "stopped sharing",
+      "Moved": "moved",
+      "MovedToFolder": "moved to a folder",
+      "Removed": "removed",
+      "Released": "released",
+      "Locked": "locked",
+      "DisposalRequested": "asked for the disposal of",
+      "DisposalApproved": "approved the disposal of",
+      "DisposalRejected": "refused the disposal of",
+      "DisposalExecuted": "disposed of",
+      "FileUploaded": "uploaded",
+      "FileUpdated": "edited",
+      "FileDeleted": "deleted",
+      "FilePurged": "deleted for good",
+      "FileRestored": "restored",
+      "FileShared": "shared",
+      "FileSharedWithAll": "shared with everybody",
+      "FileUnshared": "stopped sharing",
+      "FileUnsharedFromAll": "stopped sharing",
+      "FolderCreated": "created",
+      "FolderUpdated": "edited",
+      "FolderDeleted": "deleted",
+      "FolderShared": "shared",
+      "FolderSharedWithAll": "shared with everybody",
+      "FolderUnshared": "stopped sharing",
+      "FolderUnsharedFromAll": "stopped sharing",
+      "DepartmentsUpdated": "changed the departments of",
+      "NavSectionsUpdated": "changed the visible sections of",
+      "AccountLinked": "linked an account to",
+      "AccountUnlinked": "unlinked the account of",
+      "OccupantAssigned": "filled",
+      "ActingChanged": "changed who acts for"
     },
     "entity": {
       "Document": "document",
@@ -1211,9 +1293,38 @@
       "PayElement": "Pay element",
       "HrPayroll": "Payroll",
       "HrShifts": "Shifts",
-      "HrAttendance": "Attendance"
+      "HrAttendance": "Attendance",
+      "CashShift": "shift",
+      "Receipt": "receipt",
+      "BankDeposit": "bank deposit",
+      "Tariff": "tariff",
+      "DeparturePermit": "departure permit",
+      "TaxiReport": "taxi report",
+      "UserFile": "file",
+      "Folder": "folder",
+      "Clearance": "clearance",
+      "PayrollPeriod": "payroll month",
+      "DestructionRequest": "destruction request",
+      "PunchCorrection": "punch correction",
+      "ApprovalRequest": "request",
+      "LeaveBalance": "leave balance",
+      "SupplyReport": "supply report"
     },
-    "hero": "{{greeting}}, {{name}}"
+    "hero": "{{greeting}}, {{name}}",
+    "actionOf": {
+      "CashShift": {
+        "Opened": "opened",
+        "Closed": "closed",
+        "Counted": "entered the count of",
+        "Approved": "approved",
+        "Returned": "sent back for a count"
+      },
+      "Tariff": {
+        "Create": "added",
+        "Edit": "edited",
+        "Delete": "deleted"
+      }
+    }
   },
   "corr": {
     "kicker": "CORRESPONDENCE",
@@ -3388,7 +3499,9 @@
   "fin": {
     "common": {
       "stream": "System",
-      "site": "Crossing"
+      "site": "Crossing",
+      "amountInvalid": "Enter an amount above zero, with two decimals at most",
+      "countInvalid": "Enter the counted amount: zero or more, with two decimals at most"
     },
     "stream": {
       "Parking": "Overnight parking",
@@ -3397,10 +3510,10 @@
     "fee": {
       "ParkingDay": "Overnight parking (per day)",
       "ParkingViolationDay": "Parking violation (per day)",
-      "TaxiSevenSeat": "Taxi, 7 passengers",
+      "TaxiSevenSeat": "Taxi, 7 passengers (governorates)",
       "TaxiFourSeatOutside": "Taxi, 4 passengers, outside (governorates)",
       "TaxiFourSeatInside": "Taxi, 4 passengers, inside (Jericho)",
-      "Bus": "Bus",
+      "Bus": "Bus (governorates)",
       "PassengerReception": "Passenger reception ticket"
     },
     "method": {
@@ -3543,12 +3656,6 @@
     "movementLabel": "Movement",
     "departedAt": "Departure",
     "late": "Not out since yesterday or before",
-    "kindName": {
-      "TaxiSevenSeat": "7 seats to the governorates",
-      "TaxiFourSeatOutside": "4 seats to the governorates",
-      "TaxiFourSeatInside": "4 seats to Jericho",
-      "Bus": "Bus to the governorates"
-    },
     "movement": {
       "Internal": "Internal transfer",
       "Remaining": "Remaining load",
@@ -3566,7 +3673,7 @@
       "noShift": "You have no open taxi shift, so no permit can be issued.",
       "openShift": "Open a shift",
       "noPrice": "No price",
-      "waiting": "This vehicle has a paid permit it has not left on yet: {{number}}",
+      "waiting": "No new permit can be issued: this vehicle has a paid permit it has not left on ({{number}}). It leaves on that one, or ask the shift supervisor to cancel it if it is wrong.",
       "overSeats": "More passengers than the vehicle seats ({{seats}}). Check its kind before collecting.",
       "cardReference": "Terminal approval number",
       "cardHint": "From the terminal's slip. Never the card number.",
@@ -3575,7 +3682,8 @@
       "issued": "Permit {{number}} issued",
       "mine": "Permits of my shift",
       "none": "No permits issued in this shift",
-      "reprint": "Print"
+      "reprint": "Print",
+      "missing": "Still needed: {{list}}"
     },
     "gate": {
       "title": "Taxi gate",
@@ -3613,6 +3721,21 @@
         "NotLeft": "Not departed",
         "Cancelled": "Cancelled"
       }
+    }
+  },
+  "users": {
+    "details": {
+      "title": "Edit details",
+      "saved": "User details saved",
+      "failed": "Could not save the details",
+      "firstName": "First name",
+      "secondName": "Father's name",
+      "thirdName": "Grandfather's name",
+      "familyName": "Family name",
+      "jobTitle": "Job title",
+      "email": "E-mail",
+      "emailHint": "The user signs in with it: tell them if you change it",
+      "emailLocked": "Only the system administrator changes it"
     }
   }
 }

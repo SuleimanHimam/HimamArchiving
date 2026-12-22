@@ -100,7 +100,7 @@ function TariffForm({ existing, onClose }: { existing: TariffDto | null; onClose
       <LabeledSelect label={t('fin.receipt.kind')} required value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as FeeKind })}>
         <option value="" />{FEE_KINDS.map((k) => <option key={k} value={k}>{t(`fin.fee.${k}`)}</option>)}
       </LabeledSelect>
-      <LabeledInput label={t('fin.tariff.amount')} type="number" inputMode="decimal" min={0.01} step="0.01" dir="ltr" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
+      <LabeledInput label={t('fin.tariff.amount')} type="number" inputMode="decimal" min={0.01} step="0.01" invalid={t('fin.common.amountInvalid')} dir="ltr" required value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} />
       <LabeledInput label={t('fin.tariff.from')} type="date" dir="ltr" required value={f.fromDate} onChange={(e) => setF({ ...f, fromDate: e.target.value })} />
       <LabeledInput label={t('fin.tariff.decision')} maxLength={64} value={f.decisionNumber} onChange={(e) => setF({ ...f, decisionNumber: e.target.value })} />
       <LabeledInput label={t('fin.tariff.decisionDate')} type="date" dir="ltr" value={f.decisionDate} onChange={(e) => setF({ ...f, decisionDate: e.target.value })} />

@@ -90,9 +90,18 @@ public sealed class ReceiptService(
         var sites = await FinanceCommon.SiteNamesAsync(db, ct);
         var names = await HrCommon.NamesAsync(db, rows.Select(r => r.CashShift.CashierEmployeeId), ct);
         var mayVoid = !await scope.IsSystemAdminAsync(ct) && await scope.HasPermissionAsync("FinReceipts.Delete", ct);
+        var settled = new HashSet<long>();
+        if (mayVoid)
+            foreach (var source in sources)
+            {
+                var ofSource = rows.Where(r => r.SourceType == source.SourceType).ToList();
+                if (ofSource.Count == 0) continue;
+                var ids = await source.SettledAsync(ofSource.Select(r => r.SourceId).Distinct().ToList(), ct);
+                settled.UnionWith(ofSource.Where(r => ids.Contains(r.SourceId)).Select(r => r.Id));
+            }
         return rows.Select(r => ToDto(r, r.CashShift, sites.GetValueOrDefault(r.CashShift.SiteId, "—"),
             names.GetValueOrDefault(r.CashShift.CashierEmployeeId, "—"),
-            mayVoid && !r.IsVoided && r.ReversesReceiptId is null && r.CashShift.Status == CashShiftStatus.Open)).ToList();
+            mayVoid && !r.IsVoided && !settled.Contains(r.Id) && r.ReversesReceiptId is null && r.CashShift.Status == CashShiftStatus.Open)).ToList();
     }
 
     private static Result<ReceiptDto> Fail(string error) => Result<ReceiptDto>.Fail(error);

@@ -69,7 +69,7 @@ function GateCard({ permit: p, onDone }: { permit: GatePermitDto; onDone: () => 
         <dt>{t('fin.receipt.issuedAt')}</dt><dd><At value={p.issuedAt} /></dd>
         <dt>{t('taxi.driver')}</dt><dd>{p.driverName}</dd>
         <dt>{t('taxi.driverPermit')}</dt><dd><Plate value={p.driverPermitNumber} /></dd>
-        <dt>{t('taxi.kind')}</dt><dd>{t(`taxi.kindName.${p.kind}`)}</dd>
+        <dt>{t('taxi.kind')}</dt><dd>{t(`fin.fee.${p.kind}`)}</dd>
         <dt>{t('taxi.movementLabel')}</dt><dd>{t(`taxi.movement.${p.movement}`)}</dd>
         <dt>{t('taxi.passengers')}</dt><dd><strong>{p.passengerCount}</strong></dd>
         {p.departedAt && <><dt>{t('taxi.departedAt')}</dt><dd><At value={p.departedAt} /></dd></>}

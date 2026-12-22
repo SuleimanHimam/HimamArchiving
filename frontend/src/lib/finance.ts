@@ -7,6 +7,8 @@ const d = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data)
 
 export const STREAMS = ['Parking', 'Taxi'] as const
 export type RevenueStream = (typeof STREAMS)[number]
+/** What a shift can be opened for. Parking joins it with its collecting screen; until then its till could take nothing. */
+export const OPEN_STREAMS: readonly RevenueStream[] = ['Taxi']
 export const FEE_KINDS = [
   'ParkingDay', 'ParkingViolationDay', 'TaxiSevenSeat', 'TaxiFourSeatOutside', 'TaxiFourSeatInside', 'Bus', 'PassengerReception',
 ] as const

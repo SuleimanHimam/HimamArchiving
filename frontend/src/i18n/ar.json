@@ -641,7 +641,8 @@
     "remove": "إزالة",
     "close": "إغلاق",
     "filters": "المرشحات",
-    "clear": "مسح"
+    "clear": "مسح",
+    "listSeparator": "، "
   },
   "navgroup": {
     "hr": "الموارد البشرية",
@@ -1156,7 +1157,88 @@
       "DispositionVerified": "وُوفق على طلب تصرّف",
       "DispositionRejected": "رُفض طلب تصرّف",
       "Destroyed": "أُتلف",
-      "Renewed": "جُدّد حفظ"
+      "Renewed": "جُدّد حفظ",
+      "Approved": "اعتُمد",
+      "Rejected": "رُفض",
+      "Returned": "أُعيد",
+      "Cancelled": "أُلغي",
+      "Withdrawn": "سُحب",
+      "Submitted": "قُدِّم",
+      "Resubmitted": "أُعيد تقديم",
+      "Opened": "فُتح",
+      "Closed": "أُغلق",
+      "Issued": "صدر",
+      "Departed": "غادر بإذن",
+      "Collected": "قُبض",
+      "Voided": "أُلغي",
+      "Counted": "أُدخل جرد",
+      "SlipAttached": "أُرفق إشعار",
+      "Matched": "طُوبق",
+      "Exported": "صُدِّر",
+      "SensitiveRevealed": "كُشفت بيانات محجوبة في",
+      "Viewed": "اطُّلع على",
+      "Imported": "استُورد",
+      "ImportChecked": "فُحص ملف استيراد",
+      "Started": "بدأ",
+      "Reconciled": "سُوّي",
+      "Settling": "بدأت تسوية",
+      "Justified": "بُرّر فرق",
+      "Reported": "أُبلغ عن",
+      "Suspended": "عُلّق",
+      "PartsRequested": "طُلبت قطع لـ",
+      "PartsIssued": "صُرفت قطع لـ",
+      "ReceiptConfirmed": "أُكّد استلام",
+      "Executed": "نُفّذ",
+      "Granted": "مُنح",
+      "Adjusted": "سُوّي",
+      "Recounted": "أُعيد احتساب",
+      "Recalculated": "أُعيد احتساب",
+      "Advanced": "نُقل للمرحلة التالية",
+      "Disbursed": "صُرف",
+      "Published": "نُشر",
+      "Processed": "عولج",
+      "Resolved": "عولج",
+      "Registered": "سُجِّل",
+      "Forwarded": "أُحيل",
+      "Replied": "رُدّ على",
+      "ConvertedToInternal": "حُوّل إلى داخلي",
+      "EditStatus": "عُدّلت حالة",
+      "EditAccess": "عُدّل المطّلعون على",
+      "Shared": "شُورك",
+      "SharedWithAll": "شُورك مع الجميع",
+      "Unshared": "أُلغيت مشاركة",
+      "UnsharedFromAll": "أُلغيت مشاركة",
+      "Moved": "نُقل",
+      "MovedToFolder": "نُقل إلى مجلد",
+      "Removed": "أُزيل",
+      "Released": "أُفرج عن",
+      "Locked": "أُقفل",
+      "DisposalRequested": "طُلب إتلاف",
+      "DisposalApproved": "اعتُمد إتلاف",
+      "DisposalRejected": "رُفض إتلاف",
+      "DisposalExecuted": "أُتلف",
+      "FileUploaded": "رُفع",
+      "FileUpdated": "عُدِّل",
+      "FileDeleted": "حُذف",
+      "FilePurged": "حُذف نهائياً",
+      "FileRestored": "استُرجع",
+      "FileShared": "شُورك",
+      "FileSharedWithAll": "شُورك مع الجميع",
+      "FileUnshared": "أُلغيت مشاركة",
+      "FileUnsharedFromAll": "أُلغيت مشاركة",
+      "FolderCreated": "أُنشئ",
+      "FolderUpdated": "عُدِّل",
+      "FolderDeleted": "حُذف",
+      "FolderShared": "شُورك",
+      "FolderSharedWithAll": "شُورك مع الجميع",
+      "FolderUnshared": "أُلغيت مشاركة",
+      "FolderUnsharedFromAll": "أُلغيت مشاركة",
+      "DepartmentsUpdated": "عُدّلت أقسام",
+      "NavSectionsUpdated": "عُدّلت الأقسام الظاهرة لـ",
+      "AccountLinked": "رُبط حساب",
+      "AccountUnlinked": "فُكّ ربط حساب",
+      "OccupantAssigned": "عُيّن شاغل",
+      "ActingChanged": "عُدّل القائم بأعمال"
     },
     "entity": {
       "Document": "وثيقة",
@@ -1210,9 +1292,38 @@
       "PayElement": "عنصر راتب",
       "HrPayroll": "الرواتب",
       "HrShifts": "المناوبات",
-      "HrAttendance": "الدوام"
+      "HrAttendance": "الدوام",
+      "CashShift": "وردية",
+      "Receipt": "وصل",
+      "BankDeposit": "إيداع بنكي",
+      "Tariff": "تعرفة",
+      "DeparturePermit": "إذن مغادرة",
+      "TaxiReport": "تقرير العمومي",
+      "UserFile": "ملف",
+      "Folder": "مجلد",
+      "Clearance": "براءة ذمة",
+      "PayrollPeriod": "شهر رواتب",
+      "DestructionRequest": "طلب إتلاف",
+      "PunchCorrection": "تصحيح بصمة",
+      "ApprovalRequest": "طلب",
+      "LeaveBalance": "رصيد إجازات",
+      "SupplyReport": "تقرير لوازم"
     },
-    "hero": "{{greeting}}، {{name}}"
+    "hero": "{{greeting}}، {{name}}",
+    "actionOf": {
+      "CashShift": {
+        "Opened": "فُتحت",
+        "Closed": "أُغلقت",
+        "Counted": "أُدخل جرد",
+        "Approved": "اعتُمدت",
+        "Returned": "أُعيدت للعدّ"
+      },
+      "Tariff": {
+        "Create": "أُضيفت",
+        "Edit": "عُدّلت",
+        "Delete": "حُذفت"
+      }
+    }
   },
   "corr": {
     "kicker": "المراسلات",
@@ -3391,7 +3502,9 @@
   "fin": {
     "common": {
       "stream": "النظام",
-      "site": "المعبر"
+      "site": "المعبر",
+      "amountInvalid": "أدخل مبلغاً أكبر من صفر، بمنزلتين عشريتين على الأكثر",
+      "countInvalid": "أدخل المبلغ المعدود: صفر أو أكثر، بمنزلتين عشريتين على الأكثر"
     },
     "stream": {
       "Parking": "المبيت",
@@ -3400,10 +3513,10 @@
     "fee": {
       "ParkingDay": "مبيت (لليوم)",
       "ParkingViolationDay": "مخالفة اصطفاف (لليوم)",
-      "TaxiSevenSeat": "عمومي 7 ركاب",
+      "TaxiSevenSeat": "عمومي 7 ركاب (المحافظات)",
       "TaxiFourSeatOutside": "عمومي 4 ركاب خارجي (المحافظات)",
       "TaxiFourSeatInside": "عمومي 4 ركاب داخلي (أريحا)",
-      "Bus": "حافلة",
+      "Bus": "حافلة (المحافظات)",
       "PassengerReception": "تذكرة استقبال مسافر"
     },
     "method": {
@@ -3546,12 +3659,6 @@
     "movementLabel": "نوع الحركة",
     "departedAt": "المغادرة",
     "late": "لم تغادر منذ أمس أو قبله",
-    "kindName": {
-      "TaxiSevenSeat": "7 ركاب إلى المحافظات",
-      "TaxiFourSeatOutside": "4 ركاب إلى المحافظات",
-      "TaxiFourSeatInside": "4 ركاب إلى أريحا",
-      "Bus": "حافلة إلى المحافظات"
-    },
     "movement": {
       "Internal": "نقل داخلي",
       "Remaining": "باقي حمل",
@@ -3569,7 +3676,7 @@
       "noShift": "لا توجد لك وردية عمومي مفتوحة، فلا يصدر إذن.",
       "openShift": "افتح وردية",
       "noPrice": "بلا سعر",
-      "waiting": "لهذه السيارة إذن مدفوع لم تغادر به بعد: {{number}}",
+      "waiting": "لا يمكن إصدار إذن جديد: لهذه السيارة إذن مدفوع لم تغادر به ({{number}}). تغادر به، أو اطلب من مشرف المناوبة إلغاءه إن كان خاطئاً.",
       "overSeats": "العدد أكبر من مقاعد المركبة ({{seats}}). تأكد من نوعها قبل القبض.",
       "cardReference": "رقم موافقة جهاز الدفع",
       "cardHint": "من ورقة الجهاز. لا تكتب رقم البطاقة.",
@@ -3578,7 +3685,8 @@
       "issued": "صدر الإذن {{number}}",
       "mine": "أذونات ورديتي",
       "none": "لم تصدر أذوناً في هذه الوردية",
-      "reprint": "طباعة"
+      "reprint": "طباعة",
+      "missing": "بقي لإصدار الإذن: {{list}}"
     },
     "gate": {
       "title": "بوابة العمومي",
@@ -3616,6 +3724,21 @@
         "NotLeft": "لم تغادر",
         "Cancelled": "ملغى"
       }
+    }
+  },
+  "users": {
+    "details": {
+      "title": "تعديل البيانات",
+      "saved": "حُفظت بيانات المستخدم",
+      "failed": "تعذّر حفظ البيانات",
+      "firstName": "الاسم الأول",
+      "secondName": "اسم الأب",
+      "thirdName": "اسم الجد",
+      "familyName": "اسم العائلة",
+      "jobTitle": "المسمى الوظيفي",
+      "email": "البريد الإلكتروني",
+      "emailHint": "يدخل به المستخدم إلى النظام: أبلغه إن غيّرته",
+      "emailLocked": "يغيّره مدير النظام فقط"
     }
   }
 }

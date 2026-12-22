@@ -10,6 +10,7 @@ import { todayHebron } from '../../lib/hrtUtils'
 import { finance, STREAMS, type BankDepositDto } from '../../lib/finance'
 import { useAct } from '../../lib/financeHooks'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
+import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog'
 import { useToast } from '../../components/toast'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
 import { PageHead } from '../hr/hrShared'
@@ -133,6 +134,7 @@ function Deposit({ d }: { d: BankDepositDto }) {
   const { busy, act } = useAct()
   const [slip, setSlip] = useState({ number: d.slipNumber ?? '', amount: d.slipAmount == null ? '' : String(d.slipAmount) })
   const [file, setFile] = useState<File | null>(null)
+  const [shown, setShown] = useState<Slip | null>(null)
 
   async function match() {
     let reason: string | null = null
@@ -152,14 +154,15 @@ function Deposit({ d }: { d: BankDepositDto }) {
   }
   async function openSlip() {
     try {
-      const url = URL.createObjectURL(await finance.slip(d.id))
-      window.open(url, '_blank', 'noopener')
-      setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    } catch (err) { toast.error(apiError(err, t('hr.common.loadFailed'))) }
+      const slip = await finance.slip(d.id)
+      setShown({ url: URL.createObjectURL(slip), isImage: slip.type.startsWith('image/') })
+    }
+    catch (err) { toast.error(apiError(err, t('hr.common.loadFailed'))) }
   }
 
   return (
     <div className="sup-card" style={{ margin: '.25rem 0 .75rem' }}>
+      {shown && <SlipView slip={shown} title={`${t('fin.deposit.slip')}: ${d.number}`} onClose={() => { URL.revokeObjectURL(shown.url); setShown(null) }} />}
       <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
         {d.hasSlip && <button className="btn btn-ghost btn-sm" onClick={() => void openSlip()}><FileText size={14} aria-hidden /> {t('fin.deposit.openSlip')}</button>}
         {d.canEdit && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void cancel()}><Ban size={14} aria-hidden /> {t('fin.deposit.cancel')}</button>}
@@ -183,7 +186,7 @@ function Deposit({ d }: { d: BankDepositDto }) {
         <form className="form-grid" onSubmit={saveSlip}>
           <h4 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><Paperclip size={15} aria-hidden /> {t(d.hasSlip ? 'fin.deposit.replaceSlip' : 'fin.deposit.attachSlip')}</h4>
           <LabeledInput label={t('fin.deposit.slipNumber')} dir="ltr" required maxLength={64} value={slip.number} onChange={(e) => setSlip({ ...slip, number: e.target.value })} />
-          <LabeledInput label={t('fin.deposit.slipAmount')} type="number" inputMode="decimal" min={0.01} step="0.01" dir="ltr" required value={slip.amount} onChange={(e) => setSlip({ ...slip, amount: e.target.value })} />
+          <LabeledInput label={t('fin.deposit.slipAmount')} type="number" inputMode="decimal" min={0.01} step="0.01" invalid={t('fin.common.amountInvalid')} dir="ltr" required value={slip.amount} onChange={(e) => setSlip({ ...slip, amount: e.target.value })} />
           <div className="form-actions">
             <label className="btn btn-ghost btn-sm">
               <Paperclip size={14} aria-hidden /> {file?.name ?? t('fin.deposit.chooseFile')}
@@ -194,5 +197,21 @@ function Deposit({ d }: { d: BankDepositDto }) {
         </form>
       )}
     </div>
+  )
+}
+
+type Slip = { url: string; isImage: boolean }
+
+/** The bank's slip over the page. The server accepts a PDF, a JPG or a PNG only. */
+function SlipView({ slip, title, onClose }: { slip: Slip; title: string; onClose: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="fin-slip" aria-describedby={undefined}>
+        <DialogTitle className="ps-10">{title}</DialogTitle>
+        {slip.isImage ? <img src={slip.url} alt={title} /> : <iframe src={slip.url} title={title} />}
+        <div className="form-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>{t('common.close')}</button></div>
+      </DialogContent>
+    </Dialog>
   )
 }

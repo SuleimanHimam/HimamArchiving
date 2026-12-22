@@ -20,6 +20,8 @@ internal static class TaxiCommon
     public const string NotFound = "الإذن غير موجود";
     public const string AdminRefusal = "مدير النظام يدير الصلاحيات ولا ينفّذ حركات تشغيلية";
     public const string DepartedRefusal = "غادرت المركبة بهذا الإذن، فلا يُلغى";
+    public static string WaitingRefusal(string number) =>
+        $"لا يمكن إصدار إذن جديد: لهذه السيارة إذن مدفوع لم تغادر به ({number}). تغادر به، أو اطلب من مشرف المناوبة إلغاءه إن كان خاطئاً";
 
     /// <summary>Holds one permit until the transaction ends, so it cannot be let out and cancelled at the same moment.
     /// Whoever takes it reads the permit afterwards.</summary>
@@ -62,14 +64,14 @@ internal static class TaxiCommon
         return list;
     }
 
-    // What the printed papers call things. The screens use their own translations.
+    // What the printed papers call things. A fee's name is the same in the screens (fin.fee), so the gate matches the paper by it.
 
     public static string Name(FeeKind kind) => kind switch
     {
-        FeeKind.TaxiSevenSeat => "عمومي 7 ركاب",
-        FeeKind.TaxiFourSeatOutside => "عمومي 4 ركاب خارجي",
-        FeeKind.TaxiFourSeatInside => "عمومي 4 ركاب داخلي",
-        FeeKind.Bus => "حافلة",
+        FeeKind.TaxiSevenSeat => "عمومي 7 ركاب (المحافظات)",
+        FeeKind.TaxiFourSeatOutside => "عمومي 4 ركاب خارجي (المحافظات)",
+        FeeKind.TaxiFourSeatInside => "عمومي 4 ركاب داخلي (أريحا)",
+        FeeKind.Bus => "حافلة (المحافظات)",
         _ => kind.ToString(),
     };
 
@@ -98,6 +100,10 @@ internal static class TaxiCommon
 public sealed class PermitReceiptSource(AppDbContext db, ICurrentUser user, IAuditWriter audit) : IReceiptSource
 {
     public string SourceType => TaxiCommon.SourceType;
+
+    public async Task<IReadOnlySet<long>> SettledAsync(IReadOnlyCollection<long> sourceIds, CancellationToken ct = default) =>
+        (await db.DeparturePermits.AsNoTracking().Where(p => sourceIds.Contains(p.Id) && p.Status == PermitStatus.Departed)
+            .Select(p => p.Id).ToListAsync(ct)).ToHashSet();
 
     public async Task<string?> OnVoidingAsync(long sourceId, string reason, CancellationToken ct = default)
     {
