@@ -45,6 +45,16 @@ export interface CreateUser {
   roleIds: number[]
 }
 
+/** What an administrator corrects on an account. The server lets only the system administrator change the e-mail. */
+export interface UpdateUser {
+  firstName: string | null
+  secondName: string | null
+  thirdName: string | null
+  familyName: string | null
+  email: string
+  jobTitle: string | null
+}
+
 export interface PermissionInfo {
   code: string
   resource: string
@@ -88,6 +98,8 @@ export const usersApi = {
   permissions: () => api.get<PermissionInfo[]>('/users/permissions').then((r) => r.data),
 
   create: (body: CreateUser) => api.post<AdminUser>('/users', body).then((r) => r.data),
+
+  update: (id: number, body: UpdateUser) => api.put<AdminUser>(`/users/${id}`, body).then((r) => r.data),
 
   // Single role — pass array of one
   setRole: (id: number, roleId: number) =>

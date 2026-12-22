@@ -16,8 +16,8 @@ export function PermitStatusPill({ status, late }: { status: PermitStatus; late?
 }
 
 /** One of a few, as big buttons: what a tablet in the yard is pressed with. Arrow keys move between them. */
-export function Choices<K extends string>({ label, options, value, onChange, width }: {
-  label: string; options: { key: K; text: ReactNode; hint?: ReactNode; disabled?: boolean }[]; value: K | null; onChange: (k: K) => void; width?: string
+export function Choices<K extends string>({ label, required, options, value, onChange, width }: {
+  label: string; required?: boolean; options: { key: K; text: ReactNode; hint?: ReactNode; disabled?: boolean }[]; value: K | null; onChange: (k: K) => void; width?: string
 }) {
   const box = useRef<HTMLDivElement>(null)
   const open = options.filter((o) => !o.disabled)
@@ -35,8 +35,8 @@ export function Choices<K extends string>({ label, options, value, onChange, wid
 
   return (
     <fieldset className="taxi-choices" style={width ? { ['--choice' as string]: width } : undefined}>
-      <legend>{label}</legend>
-      <div ref={box} role="radiogroup" aria-label={label} onKeyDown={move}>
+      <legend>{label}{required && <span className="taxi-required" aria-hidden> *</span>}</legend>
+      <div ref={box} role="radiogroup" aria-label={label} aria-required={required} onKeyDown={move}>
         {options.map((o) => (
           <button key={o.key} type="button" role="radio" data-key={o.key} aria-checked={value === o.key} disabled={o.disabled}
             tabIndex={o.key === focusable ? 0 : -1} onClick={() => onChange(o.key)}>

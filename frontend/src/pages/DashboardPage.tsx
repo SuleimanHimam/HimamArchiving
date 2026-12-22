@@ -132,10 +132,12 @@ function QuickAction({ to, icon: Icon, label, i }: {
 function ActivityItem({ item, i, isLast }: { item: AuditItem; i: number; isLast: boolean }) {
   const { t } = useTranslation()
   const Icon = ACTION_ICON[item.action] ?? Circle
-  const verb = t(`dash.action.${item.action}`, { defaultValue: item.action })
+  const verb = t([`dash.actionOf.${item.entityType}.${item.action}`, `dash.action.${item.action}`], { defaultValue: t('dash.action.Act') })
   // A record with no Arabic name is shown by its title alone, never by the system's own word for it.
   const etype = [t(`dash.entity.${item.entityType}`, { defaultValue: '' }), item.kind && t(`sup.docType.${item.kind}`, { defaultValue: '' })].filter(Boolean).join(' ')
-  const text = [etype, item.entityTitle].filter(Boolean).join(': ')
+  // A tariff is recorded under its fee's code.
+  const title = item.entityType === 'Tariff' ? t(`fin.fee.${item.entityTitle}`, { defaultValue: item.entityTitle }) : item.entityTitle
+  const text = [etype, title].filter(Boolean).join(': ')
   const to = activityRoute(item, auth.hasPermission)
   return (
     <motion.li
@@ -326,7 +328,8 @@ export default function DashboardPage() {
             {t('dash.hero', { greeting: greeting(hour, t), name: user?.fullName ?? '…' })}
           </h1>
           <p className="dash-hero__sub">
-            <span>{user?.jobTitle}</span>
+            {/* Older accounts may hold an e-mail the browser typed there (QA 20/12): it is not this person's. */}
+            {user?.jobTitle && !user.jobTitle.includes('@') && <span>{user.jobTitle}</span>}
             {user?.clearance && (
               <span className={`badge ${clearanceClass(user.clearance)}`}>{clearanceLabel(user.clearance)}</span>
             )}

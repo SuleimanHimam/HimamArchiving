@@ -53,6 +53,14 @@ public sealed class UsersController(
         return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
     }
 
+    [HttpPut("{id:long}")]
+    [HasPermission("Users.Edit")]
+    public async Task<IActionResult> Update(long id, [FromBody] UpdateUserRequest req, CancellationToken ct)
+    {
+        var r = await service.UpdateUserAsync(id, req, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
     [HttpPut("{id:long}/roles")]
     [HasPermission("Users.Edit")]
     public async Task<IActionResult> SetRoles(long id, [FromBody] SetUserRolesRequest req, CancellationToken ct)

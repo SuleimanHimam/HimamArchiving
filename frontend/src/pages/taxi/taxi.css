@@ -14,6 +14,8 @@
 .taxi-form .form-grid { margin: 0; }
 .taxi-submit { min-block-size: 3.2rem; font-size: 1.05rem; justify-content: center; }
 .taxi-warning { margin: 0; color: var(--seal); }
+.taxi-warning--block { font-weight: 600; border: 1px solid var(--seal); border-radius: 10px; padding: .7rem .9rem; }
+.taxi-required { color: var(--seal); }
 
 .taxi-gate { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 1rem; margin-top: 1rem; }
 .taxi-gate__card { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 1rem; display: grid; gap: .8rem; align-content: start; }

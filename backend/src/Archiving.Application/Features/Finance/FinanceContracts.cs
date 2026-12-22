@@ -123,6 +123,9 @@ public interface IReceiptSource
     /// <summary>The <see cref="CollectRequest.SourceType"/> of its receipts.</summary>
     string SourceType { get; }
 
+    /// <summary>Which of these records can no longer be undone, so their receipts are not offered for voiding.</summary>
+    Task<IReadOnlySet<long>> SettledAsync(IReadOnlyCollection<long> sourceIds, CancellationToken ct = default);
+
     /// <summary>Called with the shift held, before the money goes back. An answer is the reason the void is refused.</summary>
     Task<string?> OnVoidingAsync(long sourceId, string reason, CancellationToken ct = default);
 }

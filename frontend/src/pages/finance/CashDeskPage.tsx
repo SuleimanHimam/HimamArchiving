@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { DoorOpen, Lock, ReceiptText, Scale } from 'lucide-react'
 import { useSites } from '../../lib/hrHooks'
-import { finance, STREAMS, type MyCashDeskDto, type MyShiftDto } from '../../lib/finance'
+import { finance, OPEN_STREAMS, type MyCashDeskDto, type MyShiftDto } from '../../lib/finance'
 import { useAct } from '../../lib/financeHooks'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { useConfirmDialog } from '../../components/ui/confirm-dialog'
@@ -18,7 +18,7 @@ export default function CashDeskPage() {
   const current = data?.shifts.filter((s) => s.status === 'Open' || s.status === 'Closed') ?? []
   const past = data?.shifts.filter((s) => s.status === 'Counted' || s.status === 'Reconciled') ?? []
   // A till sent back for another count does not stop a new shift; one never counted does.
-  const free = STREAMS.filter((x) => !current.some((s) => s.stream === x && (s.status === 'Open' || !s.countedAt)))
+  const free = OPEN_STREAMS.filter((x) => !current.some((s) => s.stream === x && (s.status === 'Open' || !s.countedAt)))
 
   return (
     <div>
@@ -66,7 +66,7 @@ function OpenShift({ desk, streams }: { desk: MyCashDeskDto; streams: readonly s
   const sites = useSites().filter((s) => s.isActive)
   const [stream, setStream] = useState('')
   const [site, setSite] = useState<number | null>(desk.siteId)
-  const chosen = streams.includes(stream) ? stream : ''
+  const chosen = streams.includes(stream) ? stream : streams.length === 1 ? streams[0] : ''
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -122,7 +122,7 @@ function CurrentShift({ shift: s }: { shift: MyShiftDto }) {
         <form className="form-grid" onSubmit={count} style={{ marginTop: '1rem' }}>
           <h3 className="detail-h3" style={{ gridColumn: '1 / -1', margin: 0 }}><Scale size={16} aria-hidden /> {t('fin.desk.count')}</h3>
           <p className="muted field--wide" style={{ margin: 0 }}>{t('fin.desk.countHint')}</p>
-          <LabeledInput label={t('fin.desk.cash')} type="number" inputMode="decimal" min={0} step="0.01" dir="ltr" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <LabeledInput label={t('fin.desk.cash')} type="number" inputMode="decimal" min={0} step="0.01" invalid={t('fin.common.countInvalid')} dir="ltr" required value={amount} onChange={(e) => setAmount(e.target.value)} />
           <LabeledInput label={t('hr.common.notes')} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           <div className="form-actions"><button className="btn btn-primary" disabled={busy || amount === ''}>{t('fin.desk.countSend')}</button></div>
         </form>

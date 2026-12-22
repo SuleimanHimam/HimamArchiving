@@ -49,7 +49,7 @@ export default function PermitsPage() {
         <div className="sup-toolbar">
           <LabeledInput label={t('taxi.list.search')} value={search} containerClassName="grow" onChange={(e) => to(setSearch)(e.target.value)} />
           <LabeledSelect label={t('taxi.kind')} value={kind} onChange={(e) => to(setKind)(e.target.value)}>
-            <option value="">{t('hr.common.all')}</option>{PERMIT_KINDS.map((k) => <option key={k} value={k}>{t(`taxi.kindName.${k}`)}</option>)}
+            <option value="">{t('hr.common.all')}</option>{PERMIT_KINDS.map((k) => <option key={k} value={k}>{t(`fin.fee.${k}`)}</option>)}
           </LabeledSelect>
           {auth.hasPermission('FinShifts.View') && <SiteSelect value={site} onChange={to(setSite)} />}
         </div>
@@ -68,7 +68,7 @@ export default function PermitsPage() {
               {rows?.map((p) => (
                 <tr key={p.id} className={p.isLate ? 'is-low' : undefined}>
                   <td><Plate value={p.number} /></td><td><At value={p.issuedAt} /></td><td>{p.siteName}</td><td>{p.driverName}</td><td><Plate value={p.plateNumber} /></td>
-                  <td>{t(`taxi.kindName.${p.kind}`)}</td><td className="num"><Passengers permit={p} /></td><td className="num"><Shekels value={p.amount} /></td>
+                  <td>{t(`fin.fee.${p.kind}`)}</td><td className="num"><Passengers permit={p} /></td><td className="num"><Shekels value={p.amount} /></td>
                   <td><PermitStatusPill status={p.status} late={p.isLate} /></td>
                   <td><button type="button" className="btn btn-ghost btn-sm" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}><Eye size={14} aria-hidden /> {t('taxi.list.details')}</button></td>
                 </tr>
@@ -117,7 +117,7 @@ function Details({ permit: p, onClose }: { permit: PermitDto; onClose: () => voi
           <dt>{t('taxi.driverPermit')}</dt><dd><Plate value={p.driverPermitNumber} /></dd>
           <dt>{t('taxi.mobile')}</dt><dd><Mobile permit={p} /></dd>
           <dt>{t('taxi.plate')}</dt><dd><Plate value={p.plateNumber} /></dd>
-          <dt>{t('taxi.kind')}</dt><dd>{t(`taxi.kindName.${p.kind}`)}</dd>
+          <dt>{t('taxi.kind')}</dt><dd>{t(`fin.fee.${p.kind}`)}</dd>
           <dt>{t('taxi.movementLabel')}</dt><dd>{t(`taxi.movement.${p.movement}`)}</dd>
           <dt>{t('taxi.passengers')}</dt><dd>{p.passengerCount}</dd>
           <dt>{t('fin.receipt.amount')}</dt><dd><Shekels value={p.amount} /> · {t(`fin.method.${p.method}`)}</dd>

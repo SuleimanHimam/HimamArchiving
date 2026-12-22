@@ -36,7 +36,7 @@ public sealed class PermitDeskService(AppDbContext db, IAccessScope scope, ICurr
         if (key.Length == 0 || await cashDesk.OpenTillAsync(Stream, ct) is not { } till) return null;
         var here = db.DeparturePermits.AsNoTracking().Where(p => p.SiteId == till.SiteId && p.PlateKey == key && p.Status != PermitStatus.Cancelled);
         if (await here.OrderByDescending(p => p.Id).FirstOrDefaultAsync(ct) is not { } last) return null;
-        var waiting = await here.Where(p => p.Status == PermitStatus.Issued).OrderByDescending(p => p.Id).Select(p => p.Number).FirstOrDefaultAsync(ct);
+        var waiting = await Waiting(till.SiteId, key).Select(p => p.Number).FirstOrDefaultAsync(ct);
         return new KnownVehicleDto(last.DriverName, last.DriverPermitNumber, last.Kind.ToString(), waiting);
     }
 
@@ -77,6 +77,11 @@ public sealed class PermitDeskService(AppDbContext db, IAccessScope scope, ICurr
                     ? Result<MyPermitDto>.Ok(ToMine(done))
                     : Fail($"صدر الإذن {done.Number} من هذا النموذج ببيانات أخرى. راجع أذوناتك قبل إصدار غيره");
 
+            // One paid permit at a time for a vehicle at a crossing. Held on its plate, so two yards cannot both issue one.
+            await db.LockAsync($"taxi.plate:{till.SiteId}:{plateKey}", ct);
+            if (await Waiting(till.SiteId, plateKey).Select(x => x.Number).FirstOrDefaultAsync(ct) is { } waiting)
+                return Fail(TaxiCommon.WaitingRefusal(waiting));
+
             var p = new DeparturePermit
             {
                 RequestKey = r.RequestKey, SiteId = till.SiteId, DriverPermitNumber = permitNumber, DriverName = driver, PlateNumber = plate, PlateKey = plateKey,
@@ -112,6 +117,10 @@ public sealed class PermitDeskService(AppDbContext db, IAccessScope scope, ICurr
             await audit.WriteAsync("Printed", TaxiCommon.Entity, p.Id, p.Number, newValues: CoreGuards.Json(new { p.PrintCount }), ct: ct);
             return Result<TaxiFile>.Ok(new TaxiFile(pdf, "application/pdf", $"{p.Number}.pdf"));
         }, x => x.Succeeded, ct);
+
+    /// <summary>The paid permits this vehicle has not left on yet, the latest first.</summary>
+    private IQueryable<DeparturePermit> Waiting(long siteId, string plateKey) => db.DeparturePermits.AsNoTracking()
+        .Where(p => p.SiteId == siteId && p.PlateKey == plateKey && p.Status == PermitStatus.Issued).OrderByDescending(p => p.Id);
 
     private static Result<MyPermitDto> Fail(string error) => Result<MyPermitDto>.Fail(error);
 

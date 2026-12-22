@@ -281,6 +281,36 @@ public sealed class TaxiTests
         Assert.Null(await y.Desk(Yard).VehicleAsync("55"));
     }
 
+    private static Func<IssuePermitRequest, IssuePermitRequest> On(string plate) => r => r with { PlateNumber = plate };
+
+    [Fact]
+    public async Task A_vehicle_with_a_paid_permit_gets_no_other_until_it_leaves_or_the_permit_is_cancelled()
+    {
+        var y = new Yards();
+        await y.OpenAsync();
+        await y.OpenAsync(OtherYard);
+        var first = await y.IssueAsync();
+        var refused = await y.TryIssueAsync(OtherYard, r => r with { PlateNumber = "٩ ١٢٣٤" });   // another yard, typed otherwise
+        Assert.Equal(TaxiCommon.WaitingRefusal(first.Number), refused.Error);
+        Assert.Equal((1, 1), (await y.Db.DeparturePermits.CountAsync(), await y.Db.Receipts.CountAsync()));   // nothing collected
+
+        Assert.True((await y.Permits(Supervisor).CancelAsync(first.Id, "سبب")).Succeeded);
+        var second = await y.IssueAsync();
+        Assert.False((await y.TryIssueAsync()).Succeeded);
+        Assert.True((await y.AtGate(Gate).ConfirmAsync(second.Id, new(7))).Succeeded);
+        await y.IssueAsync();
+    }
+
+    [Fact]
+    public async Task The_same_vehicle_at_another_crossing_is_not_held_by_it()
+    {
+        var y = new Yards();
+        await y.OpenAsync();
+        await y.OpenAsync(OtherYard, West);
+        await y.IssueAsync();
+        await y.IssueAsync(OtherYard);
+    }
+
     [Fact]
     public async Task The_mobile_is_stored_encrypted_shown_masked_and_revealed_on_the_record()
     {
@@ -382,7 +412,9 @@ public sealed class TaxiTests
         var y = new Yards();
         await y.OpenAsync();
         var p = await y.IssueAsync();
+        Assert.True(Assert.Single((await y.Receipts(Supervisor).ListAsync(new ReceiptQuery())).Items).CanVoid);
         await y.AtGate(Gate).ConfirmAsync(p.Id, new(7));
+        Assert.False(Assert.Single((await y.Receipts(Supervisor).ListAsync(new ReceiptQuery())).Items).CanVoid);   // no button to be refused by
         Assert.Equal(TaxiCommon.DepartedRefusal, (await y.Permits(Supervisor).CancelAsync(p.Id, "سبب")).Error);
         Assert.Equal(TaxiCommon.DepartedRefusal, (await y.Receipts(Supervisor).VoidAsync((await y.Db.Receipts.SingleAsync()).Id, "سبب")).Error);
         Assert.False((await y.Db.Receipts.AsNoTracking().SingleAsync()).IsVoided);
@@ -415,9 +447,9 @@ public sealed class TaxiTests
         var y = new Yards();
         await y.OpenAsync();
         var waiting = await y.IssueAsync(change: r => r with { DriverName = "أحمد التجريبي", PlateNumber = "1-1111" });
-        var late = await y.IssueAsync();
-        var gone = await y.IssueAsync();
-        var wrong = await y.IssueAsync();
+        var late = await y.IssueAsync(change: On("2-2222"));
+        var gone = await y.IssueAsync(change: On("3-3333"));
+        var wrong = await y.IssueAsync(change: On("4-4444"));
         await y.AgeAsync(late.Id, 2);
         await y.AtGate(Gate).ConfirmAsync(gone.Id, new(7));
         await y.Permits(Supervisor).CancelAsync(wrong.Id, "سبب");
@@ -442,9 +474,9 @@ public sealed class TaxiTests
         var y = new Yards();
         await y.OpenAsync();
         var late = await y.IssueAsync();
-        var fewer = await y.IssueAsync(change: r => r with { Kind = nameof(FeeKind.TaxiFourSeatOutside), PassengerCount = 4, Movement = nameof(TaxiMovement.Private) });
-        var same = await y.IssueAsync();
-        var wrong = await y.IssueAsync();
+        var fewer = await y.IssueAsync(change: r => r with { PlateNumber = "2-2222", Kind = nameof(FeeKind.TaxiFourSeatOutside), PassengerCount = 4, Movement = nameof(TaxiMovement.Private) });
+        var same = await y.IssueAsync(change: On("3-3333"));
+        var wrong = await y.IssueAsync(change: On("4-4444"));
         await y.AgeAsync(late.Id, 1);
         await y.AtGate(Gate).ConfirmAsync(fewer.Id, new(3));
         await y.AtGate(Gate).ConfirmAsync(same.Id, new(7));
