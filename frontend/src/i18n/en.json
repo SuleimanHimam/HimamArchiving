@@ -3376,6 +3376,20 @@
     "chiefAccountant": "Chief accountant",
     "gateOfficer": "Gate officer"
   },
+  "timePicker": {
+    "open": "Pick a time",
+    "clear": "Clear time",
+    "required": "Pick a time",
+    "hour": "Hour",
+    "minute": "Minute",
+    "period": "Period",
+    "am": "AM",
+    "pm": "PM",
+    "now": "Now",
+    "done": "Done",
+    "notBefore": "Not before",
+    "notAfter": "Not after"
+  },
   "datePicker": {
     "placeholder": "dd/mm/yyyy",
     "clear": "Clear date",

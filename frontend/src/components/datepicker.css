@@ -68,3 +68,26 @@
   position: absolute; inset-block-end: 0; inset-inline-start: 50%;
   inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none;
 }
+
+/* ── Time: hour, minute and period columns ── */
+.tpk__pop { inline-size: 220px; }
+.tpk__cols { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
+.tpk__group { display: flex; flex-direction: column; min-inline-size: 0; }
+.tpk__head {
+  text-align: center; font-size: .68rem; font-weight: 600; color: var(--m-text-3);
+  padding-block: 2px 6px; margin-block-end: 4px; border-block-end: 1px solid var(--m-border);
+}
+.tpk__col {
+  display: flex; flex-direction: column; gap: 2px; max-block-size: 210px; overflow-y: auto;
+  padding-inline: 2px; scrollbar-width: thin; position: relative;
+}
+.tpk__opt {
+  flex: none; block-size: 30px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--m-text); font: inherit; font-size: .82rem; cursor: pointer;
+  transition: background-color .2s var(--ease, ease), color .2s var(--ease, ease);
+}
+.tpk__opt:hover { background: var(--m-surface-2); }
+.tpk__opt.is-selected { background: var(--m-primary); color: #fff; font-weight: 700; }
+.tpk__opt:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; }
+.tpk__warn { margin: 8px 0 0; font-size: .75rem; color: var(--m-danger); }
+.tpk__foot { display: flex; justify-content: space-between; }

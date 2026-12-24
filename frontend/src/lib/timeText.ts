@@ -1,17 +1,13 @@
-/** What is typed into a time field, as `HH:MM` in the making: Arabic digits read, the colon put in after two digits. */
-export function timeText(typed: string): string {
-  const latin = typed.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x0660))
-  const [hours, minutes] = latin.split(/[:.]/)
-  if (minutes !== undefined) return `${hours.replace(/\D/g, '').slice(0, 2)}:${minutes.replace(/\D/g, '').slice(0, 2)}`
-  const digits = latin.replace(/\D/g, '').slice(0, 4)
-  return digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits
+/** A 24-hour `HH:MM` as it is read on a 12-hour clock: 00:30 → 12:30 am, 13:05 → 1:05 pm. Null when it is not a time. */
+export function to12(hhmm: string): { hour: number; minute: number; pm: boolean } | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm)
+  if (!m) return null
+  const h = Number(m[1])
+  return { hour: h % 12 === 0 ? 12 : h % 12, minute: Number(m[2]), pm: h >= 12 }
 }
 
-/** Completed when the field is left: 8 → 08:00, 9:5 → 09:05, 930 (shown as 93:0) → 09:30. */
-export function fullTime(text: string): string {
-  if (!text) return ''
-  const digits = text.replace(/\D/g, '')
-  const [h, m = ''] = text.includes(':') && !(digits.length === 3 && Number(digits.slice(0, 2)) > 23)
-    ? text.split(':') : digits.length === 3 ? [digits.slice(0, 1), digits.slice(1)] : [digits]
-  return `${h.padStart(2, '0')}:${m.padStart(2, '0')}`
+/** Back to `HH:MM`: 12 am is 00, 12 pm is 12. */
+export function from12(hour: number, minute: number, pm: boolean): string {
+  const h = (hour % 12) + (pm ? 12 : 0)
+  return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 }
