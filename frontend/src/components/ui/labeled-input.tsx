@@ -1,6 +1,6 @@
 import DatePicker from "@/components/DatePicker";
+import TimePicker from "@/components/TimePicker";
 import { Input, INPUT_CLASS } from "@/components/ui/input";
-import { fullTime, timeText } from "@/lib/timeText";
 import { cn } from "@/lib/utils";
 import { Check, Eye, EyeOff, Plus, SearchX } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -81,8 +81,12 @@ export function LabeledInput({
   // The native date input follows the browser's locale (English month names, LTR icon in the Arabic
   // UI), so dates use the app's own calendar. Callers keep the native contract: `e.target.value` is
   // YYYY-MM-DD, or "" when cleared.
-  if (props.type === "date") {
-    const { value, onChange, disabled } = props;
+  // The native time input shows AM/PM in the browser's own language, and 11:00 was saved as 23:00 for it (QA 19/12),
+  // so a time is picked from the app's own hour/minute/period columns. Same contract: `HH:MM` (24 h), or "" when cleared.
+  if (props.type === "date" || props.type === "time") {
+    const { value, onChange, disabled, min, max } = props;
+    const emit = (v: string) => onChange?.({ target: { value: v }, currentTarget: { value: v } } as React.ChangeEvent<HTMLInputElement>);
+    const text = typeof value === "string" ? value : "";
     return (
       <div className={cn("space-y-1", containerClassName)}>
         <div className="group relative">
@@ -90,19 +94,18 @@ export function LabeledInput({
           <label htmlFor={id} className={cn(labelClass({ error: !!error }), "z-[1]")}>
             <LabelSpan label={label} required={required} />
           </label>
-          <DatePicker
-            id={id} value={typeof value === "string" ? value : ""} disabled={disabled} required={required}
-            placeholder=" " ariaLabel={label}
-            inputClassName={cn(INPUT_CLASS, "h-12 pt-3", error && "border-destructive", className)}
-            onChange={(v) => onChange?.({ target: { value: v }, currentTarget: { value: v } } as React.ChangeEvent<HTMLInputElement>)}
-          />
+          {props.type === "time"
+            ? <TimePicker id={id} value={text} disabled={disabled} required={required} ariaLabel={label}
+                min={min === undefined ? undefined : String(min)} max={max === undefined ? undefined : String(max)}
+                inputClassName={cn(INPUT_CLASS, "h-12 pt-3", error && "border-destructive", className)} onChange={emit} />
+            : <DatePicker id={id} value={text} disabled={disabled} required={required} placeholder=" " ariaLabel={label}
+                inputClassName={cn(INPUT_CLASS, "h-12 pt-3", error && "border-destructive", className)} onChange={emit} />}
         </div>
         <FieldMessages id={id} error={error} hint={hint} />
       </div>
     );
   }
-  // The native time input shows AM/PM in the browser's own language, and 11:00 was saved as 23:00 for it (QA 19/12).
-  const native = props.type === "time" ? timeProps(props) : invalid ? { ...props, ...ownMessage(invalid) } : props;
+  const native = invalid ? { ...props, ...ownMessage(invalid) } : props;
   return (
     <div className={cn("space-y-1", containerClassName)}>
       <div className="group relative">
@@ -123,7 +126,7 @@ export function LabeledInput({
           {...native}
         />
       </div>
-      <FieldMessages id={id} error={error} hint={hint ?? (props.type === "time" ? "HH:MM (00:00 – 23:59)" : undefined)} />
+      <FieldMessages id={id} error={error} hint={hint} />
     </div>
   );
 }
@@ -133,25 +136,6 @@ const ownMessage = (text: string): React.ComponentProps<"input"> => ({
   onInvalid: (e) => e.currentTarget.setCustomValidity(text),
   onInput: (e) => e.currentTarget.setCustomValidity(""),
 });
-
-/** A time typed as it is read: digits, the colon put in for them. Callers keep the native contract: `HH:MM`, or "" when empty. */
-function timeProps({ min, max, onChange, onBlur, ...rest }: React.ComponentProps<"input">): React.ComponentProps<"input"> {
-  const check = (el: HTMLInputElement) => {
-    const v = el.value;
-    el.setCustomValidity(v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) && ((min && v < String(min)) || (max && v > String(max)))
-      ? `${min ? `≥ ${min}` : ""} ${max ? `≤ ${max}` : ""}`.trim() : "");
-  };
-  return {
-    ...rest, type: "text", inputMode: "numeric", autoComplete: "off", maxLength: 5, pattern: "([01][0-9]|2[0-3]):[0-5][0-9]",
-    onChange: (e) => { e.target.value = timeText(e.target.value); check(e.target); onChange?.(e); },
-    onBlur: (e) => {
-      const full = fullTime(e.target.value);
-      if (full !== e.target.value) { e.target.value = full; onChange?.(e as unknown as React.ChangeEvent<HTMLInputElement>); }
-      check(e.target);
-      onBlur?.(e);
-    },
-  };
-}
 
 /* ── Textarea ───────────────────────────────────────────────────────────────── */
 interface LabeledTextareaProps extends React.ComponentProps<"textarea">, LabeledFieldBase {}

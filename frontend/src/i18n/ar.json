@@ -3375,6 +3375,20 @@
     "chiefAccountant": "المحاسب الرئيسي",
     "gateOfficer": "موظف بوابة"
   },
+  "timePicker": {
+    "open": "اختيار الوقت",
+    "clear": "مسح الوقت",
+    "required": "اختر الوقت",
+    "hour": "الساعة",
+    "minute": "الدقيقة",
+    "period": "الفترة",
+    "am": "صباحاً",
+    "pm": "مساءً",
+    "now": "الآن",
+    "done": "تم",
+    "notBefore": "ليس قبل",
+    "notAfter": "ليس بعد"
+  },
   "datePicker": {
     "placeholder": "يوم/شهر/سنة",
     "clear": "مسح التاريخ",
