@@ -176,6 +176,14 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Finance.Receipt> Receipts => Set<Archiving.Domain.Finance.Receipt>();
     public DbSet<Archiving.Domain.Finance.BankDeposit> BankDeposits => Set<Archiving.Domain.Finance.BankDeposit>();
 
+    // Parking (المبيت)
+    public DbSet<Archiving.Domain.Parking.ParkingLot> ParkingLots => Set<Archiving.Domain.Parking.ParkingLot>();
+    public DbSet<Archiving.Domain.Parking.VehicleType> VehicleTypes => Set<Archiving.Domain.Parking.VehicleType>();
+    public DbSet<Archiving.Domain.Parking.ParkingRequest> ParkingRequests => Set<Archiving.Domain.Parking.ParkingRequest>();
+    public DbSet<Archiving.Domain.Parking.RequestPhoto> ParkingPhotos => Set<Archiving.Domain.Parking.RequestPhoto>();
+    public DbSet<Archiving.Domain.Parking.RequestEvent> ParkingEvents => Set<Archiving.Domain.Parking.RequestEvent>();
+    public DbSet<Archiving.Domain.Parking.DocumentHashKey> DocumentHashKeys => Set<Archiving.Domain.Parking.DocumentHashKey>();
+
     // Taxis (التكاسي والعمومي)
     public DbSet<Archiving.Domain.Taxi.DeparturePermit> DeparturePermits => Set<Archiving.Domain.Taxi.DeparturePermit>();
 

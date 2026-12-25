@@ -122,6 +122,12 @@ public static class DependencyInjection
         services.AddScoped<Archiving.Application.Features.Taxi.IGateService, Services.Taxi.GateService>();
         services.AddScoped<Archiving.Application.Features.Taxi.IPermitService, Services.Taxi.PermitService>();
         services.AddScoped<Archiving.Application.Features.Taxi.IPermitReportService, Services.Taxi.PermitReportService>();
+        // Parking (المبيت): taking cars in.
+        services.AddScoped<Services.Parking.DocumentHasher>();
+        services.AddScoped<Services.Parking.CarForm>();
+        services.AddScoped<Archiving.Application.Features.Parking.IParkingIntakeService, Services.Parking.ParkingIntakeService>();
+        services.AddScoped<Archiving.Application.Features.Parking.IParkingRequestService, Services.Parking.ParkingRequestService>();
+        services.AddScoped<Archiving.Application.Features.Parking.IParkingLotService, Services.Parking.ParkingLotService>();
         services.AddScoped<IReportTemplateService, Services.ReportTemplateService>();
         services.AddScoped<IGroupService, Services.GroupService>();
         services.AddScoped<IDiwanService, Services.DiwanService>();
