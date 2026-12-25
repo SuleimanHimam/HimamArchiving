@@ -15,8 +15,8 @@ namespace Archiving.Infrastructure.Services.Parking;
 /// <summary>Shared reads and rules for the parking services.</summary>
 internal static class ParkingCommon
 {
-    public const string RequestNumbering = "ParkingRequest";
-    public const string Entity = "ParkingRequest", LotEntity = "ParkingLot", VehicleTypeEntity = "VehicleType";
+    public const string RequestNumbering = "ParkingRequest", BookingNumbering = "ParkingBooking";
+    public const string Entity = "ParkingRequest", LotEntity = "ParkingLot", VehicleTypeEntity = "VehicleType", BookingEntity = "ParkingBooking", ReportEntity = "ParkingReport";
 
     public const string NotFound = "الطلب غير موجود";
     public const string AdminRefusal = "مدير النظام يدير الصلاحيات ولا ينفّذ حركات تشغيلية";
@@ -24,6 +24,18 @@ internal static class ParkingCommon
 
     /// <summary>Holds one request until the transaction ends; whoever takes it reads the request afterwards.</summary>
     public static Task LockAsync(AppDbContext db, long requestId, CancellationToken ct) => db.LockAsync($"parking.request:{requestId}", ct);
+
+    /// <summary>Holds one booking: its car is taken in once, and not while somebody cancels it.</summary>
+    public static Task LockBookingAsync(AppDbContext db, long bookingId, CancellationToken ct) => db.LockAsync($"parking.booking:{bookingId}", ct);
+
+    public static string Closed(ParkingBooking b) => b.Status == BookingStatus.Received ? $"استُلمت سيارة الحجز {b.Number} مسبقاً" : $"الحجز {b.Number} ملغى";
+
+    /// <summary>Whose rows the reader has: every crossing's for the accountant, else those of the crossing they work at today.</summary>
+    public static async Task<(bool All, long? Site)> ReachAsync(AppDbContext db, IAccessScope scope, ICurrentUser user, CancellationToken ct)
+    {
+        if (await scope.HasPermissionAsync(FinanceCommon.SeesShifts, ct)) return (true, null);
+        return await FinanceCommon.CashierAsync(db, user, ct) is { } me ? (false, await FinanceCommon.SiteTodayAsync(db, me, ct)) : (false, null);
+    }
 
     /// <summary>The latest car in the crossing's car parks under this plate. A warning, never a refusal: plates are often typed in part,
     /// so two cars can share one.</summary>
@@ -100,8 +112,10 @@ internal static class ParkingCommon
         return list;
     }
 
-    public static string StatusOf(ParkingRequest p, DateTime now) =>
-        p.Status != ParkingStatus.Parked ? p.Status.ToString() : ParkingRules.IsEditable(p.Status, p.ReceivedAt, now) ? "New" : "Waiting";
+    public static string StatusOf(ParkingRequest p, DateTime now) => StatusOf(p.Status, p.ReceivedAt, now);
+
+    public static string StatusOf(ParkingStatus status, DateTime receivedAt, DateTime now) =>
+        status != ParkingStatus.Parked ? status.ToString() : ParkingRules.IsEditable(status, receivedAt, now) ? "New" : "Waiting";
 }
 
 /// <summary>
@@ -114,6 +128,13 @@ public sealed class DocumentHasher(AppDbContext db, ISensitiveDataProtector prot
 
     public async Task<byte[]> HashAsync(DriverDocument kind, string number, CancellationToken ct = default) =>
         HMACSHA256.HashData(_key ??= await KeyAsync(ct), Encoding.UTF8.GetBytes($"{(int)kind}:{number}"));
+
+    /// <summary>The hashes of a search term that could be a document: as an ID and as a passport.</summary>
+    public async Task<(byte[]? Id, byte[]? Passport)> TermAsync(string term, CancellationToken ct = default)
+    {
+        async Task<byte[]?> Of(DriverDocument kind) => ParkingRules.DocumentNumber(kind, term) is { } number ? await HashAsync(kind, number, ct) : null;
+        return (await Of(DriverDocument.NationalId), await Of(DriverDocument.Passport));
+    }
 
     private async Task<byte[]> KeyAsync(CancellationToken ct)
     {

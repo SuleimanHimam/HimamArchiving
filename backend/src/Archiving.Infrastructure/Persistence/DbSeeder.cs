@@ -84,6 +84,7 @@ public static class DbSeeder
             (Services.Finance.FinanceCommon.ReceiptNumbering, "RCT-{YYYY}-{SEQ:6}", ResetFrequency.Yearly),
             (Services.Finance.FinanceCommon.DepositNumbering, "DEP-{YYYY}-{SEQ:5}", ResetFrequency.Yearly),
             (Services.Parking.ParkingCommon.RequestNumbering, "PRK-{YYYY}-{SEQ:6}", ResetFrequency.Yearly),
+            (Services.Parking.ParkingCommon.BookingNumbering, "BKG-{YYYY}-{SEQ:6}", ResetFrequency.Yearly),
         ];
         foreach (var (entity, pattern, reset) in numbering)
             if (!await db.NumberingTemplates.AnyAsync(t => t.EntityType == entity, ct))

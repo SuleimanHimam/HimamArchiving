@@ -69,6 +69,8 @@ import TariffsPage from './pages/finance/TariffsPage'
 import IntakePage from './pages/parking/IntakePage'
 import ParkingRequestsPage from './pages/parking/RequestsPage'
 import LotsPage from './pages/parking/LotsPage'
+import ParkingBookingsPage from './pages/parking/BookingsPage'
+import ParkingReportsPage from './pages/parking/ParkingReportsPage'
 import PermitDeskPage from './pages/taxi/PermitDeskPage'
 import GatePage from './pages/taxi/GatePage'
 import PermitsPage from './pages/taxi/PermitsPage'
@@ -168,6 +170,8 @@ createRoot(document.getElementById('root')!).render(
               <Route path="parking-intake" element={<IntakePage />} />
               <Route path="parking-requests" element={<ParkingRequestsPage />} />
               <Route path="parking-lots" element={<LotsPage />} />
+              <Route path="parking-bookings" element={<ParkingBookingsPage />} />
+              <Route path="parking-reports" element={<ParkingReportsPage />} />
               <Route path="taxi-desk" element={<PermitDeskPage />} />
               <Route path="taxi-gate" element={<GatePage />} />
               <Route path="taxi-permits" element={<PermitsPage />} />

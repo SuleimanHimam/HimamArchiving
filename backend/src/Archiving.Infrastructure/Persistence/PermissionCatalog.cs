@@ -90,6 +90,8 @@ public static class PermissionCatalog
         ("ParkingRequests",  [V, E, D]),             // of the caller's site, or all with FinShifts.View; E = correct one with a reason, D = cancel one with a reason
         ("ParkingSensitive", [V]),                   // reveal a driver's document or mobile (audited)
         ("ParkingLots",      [V, E]),                // E = capacities and vehicle types
+        ("ParkingBookings",  [V, D]),                // the website's bookings, of the caller's site or all with FinShifts.View; D = cancel one with a reason
+        ("ParkingReports",   [V]),
 
         // ---- Taxis (التكاسي والعمومي) ----
         ("TaxiPermits",    [V, C, D]),                   // C = issue a permit and collect its fee; V = permits with amounts, of the caller's site or all with FinShifts.View; D = cancel one with its receipt
@@ -215,16 +217,18 @@ public static class PermissionCatalog
                 || (p.Resource is "FinShifts" or "TaxiPermits" && p.Action == PermissionAction.Create)
                 || (p.Resource == "FinDeposits" && p.Action is PermissionAction.View or PermissionAction.Create)),
         ("Parking Attendant", "موظف استلام: استلام سيارات المبيت في معبره",
-            p => p.Resource is "SelfService" or "ParkingIntake" || IsEveryoneSupply(p)),
+            p => p.Resource is "SelfService" or "ParkingIntake" || IsEveryoneSupply(p)
+                || (p.Resource == "ParkingBookings" && p.Action == PermissionAction.View)),
         ("Gate Officer", "موظف بوابة: تأكيد مغادرة مركبات العمومي في معبره",
             p => p.Resource is "SelfService" or "TaxiGate" || IsEveryoneSupply(p)),
         ("Shift Supervisor", "مشرف مناوبة: الحالات الخاصة وإلغاء الوصولات في معبره",
-            p => p.Resource is "SelfService" or "FinReceipts" or "TaxiSensitive" or "TaxiReports" or "ParkingRequests" or "ParkingSensitive" || IsEveryoneSupply(p)
+            p => p.Resource is "SelfService" or "FinReceipts" or "TaxiSensitive" or "TaxiReports" or "ParkingRequests" or "ParkingSensitive"
+                    or "ParkingBookings" or "ParkingReports" || IsEveryoneSupply(p)
                 || (p.Resource == "ParkingLots" && p.Action == PermissionAction.View)
                 || (p.Resource == "TaxiPermits" && p.Action is PermissionAction.View or PermissionAction.Delete)),
         ("Chief Accountant", "المحاسب الرئيسي: مطابقة الورديات واعتماد الإيداعات والتعرفة",
-            p => p.Resource is "SelfService" or "FinTariffs" or "TaxiReports" || IsEveryoneSupply(p)
-                || (p.Resource is "Sites" or "TaxiPermits" or "ParkingRequests" or "ParkingLots" && p.Action == PermissionAction.View)
+            p => p.Resource is "SelfService" or "FinTariffs" or "TaxiReports" or "ParkingReports" || IsEveryoneSupply(p)
+                || (p.Resource is "Sites" or "TaxiPermits" or "ParkingRequests" or "ParkingLots" or "ParkingBookings" && p.Action == PermissionAction.View)
                 || (p.Resource is "FinShifts" or "FinDeposits" or "FinReceipts" && p.Action is PermissionAction.View or PermissionAction.Approve)),
     ];
 

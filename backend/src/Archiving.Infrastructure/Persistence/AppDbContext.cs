@@ -180,6 +180,7 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Parking.ParkingLot> ParkingLots => Set<Archiving.Domain.Parking.ParkingLot>();
     public DbSet<Archiving.Domain.Parking.VehicleType> VehicleTypes => Set<Archiving.Domain.Parking.VehicleType>();
     public DbSet<Archiving.Domain.Parking.ParkingRequest> ParkingRequests => Set<Archiving.Domain.Parking.ParkingRequest>();
+    public DbSet<Archiving.Domain.Parking.ParkingBooking> ParkingBookings => Set<Archiving.Domain.Parking.ParkingBooking>();
     public DbSet<Archiving.Domain.Parking.RequestPhoto> ParkingPhotos => Set<Archiving.Domain.Parking.RequestPhoto>();
     public DbSet<Archiving.Domain.Parking.RequestEvent> ParkingEvents => Set<Archiving.Domain.Parking.RequestEvent>();
     public DbSet<Archiving.Domain.Parking.DocumentHashKey> DocumentHashKeys => Set<Archiving.Domain.Parking.DocumentHashKey>();

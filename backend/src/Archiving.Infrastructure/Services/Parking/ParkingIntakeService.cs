@@ -65,15 +65,25 @@ public sealed class ParkingIntakeService(AppDbContext db, IAccessScope scope, IC
                     : Fail($"سُجّل الطلب {done.Number} من هذا النموذج ببيانات أخرى. حدّث الصفحة");
 
             var p = new ParkingRequest { RequestKey = r.RequestKey, SiteId = site!.Value, ReceivedByEmployeeId = me!.Id };
-            var (error, _) = await form.ApplyAsync(p, r.Car, ct);
+            var (car, booking) = (r.Car, (ParkingBooking?)null);
+            if (r.BookingId is { } bookingId)
+            {
+                await ParkingCommon.LockBookingAsync(db, bookingId, ct);
+                booking = await db.ParkingBookings.FirstOrDefaultAsync(b => b.Id == bookingId && b.SiteId == site.Value, ct);
+                if (booking is null) return Fail("الحجز غير موجود");
+                if (booking.Status != BookingStatus.Waiting) return Fail(ParkingCommon.Closed(booking));
+                car = await FromBookingAsync(car, booking, ct);
+            }
+            var (error, _) = await form.ApplyAsync(p, car, ct);
             if (error is not null) return Fail(error);
             p.ReceivedAt = DateTime.UtcNow;
             p.Number = await FinanceCommon.NumberAsync(numbering, ParkingCommon.RequestNumbering, "طلبات الاصطفاف", ct);
             db.ParkingRequests.Add(p);
             await db.SaveChangesAsync(ct);
             db.ParkingEvents.Add(ParkingCommon.Event(p, RequestEventKind.Received));
+            if (booking is not null) (booking.Status, booking.RequestId, booking.ClosedAt, booking.ClosedBy) = (BookingStatus.Received, p.Id, p.ReceivedAt, user.UserId);
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("Created", ParkingCommon.Entity, p.Id, p.Number, newValues: CoreGuards.Json(new { p.PlateNumber, p.LotId, p.VehicleTypeId }), ct: ct);
+            await audit.WriteAsync("Created", ParkingCommon.Entity, p.Id, p.Number, newValues: CoreGuards.Json(new { p.PlateNumber, p.LotId, p.VehicleTypeId, Booking = booking?.Number }), ct: ct);
             return await DtoAsync(p);
         }, x => x.Succeeded, ct);
 
@@ -81,6 +91,14 @@ public sealed class ParkingIntakeService(AppDbContext db, IAccessScope scope, IC
             Result<ParkingRequestDto>.Ok((await ParkingCommon.ToDtosAsync(db, [p], protector,
                 x => (ParkingRules.IsEditable(x.Status, x.ReceivedAt, DateTime.UtcNow), false), ct))[0]);
     }
+
+    /// <summary>The personal numbers left empty are the ones the traveller booked with: the attendant only ever saw them masked.</summary>
+    private async Task<CarDetails> FromBookingAsync(CarDetails car, ParkingBooking b, CancellationToken ct) => car with
+    {
+        DocumentNumber = CoreGuards.CleanOrNull(car.DocumentNumber) is null && string.Equals(car.DocumentKind, b.DocumentKind.ToString(), StringComparison.OrdinalIgnoreCase)
+            ? await protector.UnprotectAsync(b.DocumentNumberEnc, ct) : car.DocumentNumber,
+        Mobile = CoreGuards.CleanOrNull(car.Mobile) is null ? await protector.UnprotectAsync(b.MobileEnc, ct) : car.Mobile,
+    };
 
     /// <summary>Who takes cars in and where, or why this reader cannot.</summary>
     private async Task<(Employee? Me, long? Site, string? Refusal)> WhoAsync(CancellationToken ct)

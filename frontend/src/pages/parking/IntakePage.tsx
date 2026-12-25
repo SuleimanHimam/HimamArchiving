@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { FilePen, Printer, ReceiptText } from 'lucide-react'
 import { useAct } from '../../lib/financeHooks'
-import { MAX_PHOTOS, documentNumber, parking, type IntakeDeskDto, type KnownDriverDto, type ParkingRequestDto } from '../../lib/parking'
-import { blankCar, carOf, missingOf, sendPhotos, usePrintSlip, type CarDraft } from '../../lib/parkingForm'
+import { MAX_PHOTOS, documentNumber, parking, type BookingDto, type IntakeDeskDto, type KnownDriverDto, type ParkingRequestDto } from '../../lib/parking'
+import { blankCar, carOf, draftOfBooking, missingOf, sendPhotos, usePrintSlip, type CarDraft } from '../../lib/parkingForm'
 import { requestKey } from '../../lib/taxi'
 import { useToast } from '../../components/toast'
 import { PageHead } from '../hr/hrShared'
@@ -17,6 +18,11 @@ export default function IntakePage() {
   const { t } = useTranslation()
   const { data: desk, isLoading, isError } = useQuery({ queryKey: ['parking', 'desk'], queryFn: parking.desk })
   const print = usePrintSlip('intake')
+  const [params, setParams] = useSearchParams()
+  const bookingId = Number(params.get('booking')) || null
+  const booked = useQuery({ queryKey: ['parking', 'booking', bookingId], queryFn: () => parking.booking(bookingId!), enabled: bookingId !== null })
+  const booking = bookingId !== null && booked.data?.status === 'Waiting' ? booked.data : null
+  const leaveBooking = () => setParams({}, { replace: true })
   const notReady = desk && !desk.refusal && (desk.lots.length === 0 ? 'park.desk.noLots' : desk.vehicleTypes.length === 0 ? 'park.desk.noTypes' : null)
   return (
     <div>
@@ -26,19 +32,24 @@ export default function IntakePage() {
       {isError && <p className="muted">{t('hr.common.loadFailed')}</p>}
       {desk?.refusal && <p className="doc-card" role="alert">{desk.refusal}</p>}
       {notReady && <p className="doc-card" role="alert">{t(notReady)}</p>}
-      {desk && !desk.refusal && !notReady && <IntakeForm desk={desk} onReceived={print} />}
+      {bookingId !== null && (booked.isError || booked.data && !booking) && (
+        <p className="doc-card" role="alert">{t('park.booking.gone')} <button type="button" className="btn btn-ghost btn-sm" onClick={leaveBooking}>{t('park.booking.without')}</button></p>
+      )}
+      {desk && !desk.refusal && !notReady && (bookingId === null || booking) && (
+        <IntakeForm key={bookingId ?? 'new'} desk={desk} booking={booking} onLeaveBooking={leaveBooking} onReceived={print} />
+      )}
       {desk && !desk.refusal && <Mine onPrint={print} />}
     </div>
   )
 }
 
-function IntakeForm({ desk, onReceived }: { desk: IntakeDeskDto; onReceived: (id: number) => Promise<void> }) {
+function IntakeForm({ desk, booking, onLeaveBooking, onReceived }: { desk: IntakeDeskDto; booking: BookingDto | null; onLeaveBooking: () => void; onReceived: (id: number) => Promise<void> }) {
   const { t } = useTranslation()
   const toast = useToast()
   const qc = useQueryClient()
   const { busy, act } = useAct()
   const [key, setKey] = useState(requestKey)
-  const [f, setF] = useState(() => blankCar())
+  const [f, setF] = useState(() => (booking ? draftOfBooking(booking, desk) : blankCar()))
   const [photos, setPhotos] = useState<Blob[]>([])
   /** Answers for the document and the plate they were asked for: one that comes late must not speak of the next car. */
   const [known, setKnown] = useState<{ document: string; driver: KnownDriverDto | null } | null>(null)
@@ -47,7 +58,7 @@ function IntakeForm({ desk, onReceived }: { desk: IntakeDeskDto; onReceived: (id
   const documentOf = (x: CarDraft) => `${x.documentKind}:${documentNumber(x.documentKind, x.documentNumber)}`
   const driver = known?.document === documentOf(f) ? known.driver : null
   const inside = present?.plate === f.plateNumber.trim() ? present.number : null
-  const missing = missingOf(f, false, !!driver)
+  const missing = missingOf(f, booking?.documentKind === f.documentKind, !!driver || !!booking)
   const started = missing.length < 7
   const ready = missing.length === 0
 
@@ -74,23 +85,33 @@ function IntakeForm({ desk, onReceived }: { desk: IntakeDeskDto; onReceived: (id
     e.preventDefault()
     if (!ready) return
     const taken = photos
-    const done = await act(() => parking.receive(key, carOf(f)).then((p) => {
+    const done = await act(() => parking.receive(key, carOf(f), booking?.id).then((p) => {
       // Cleared the moment it is recorded: the next car is already waiting.
       setKey(requestKey()); setF(blankCar(f.lotId)); setPhotos([])
       return p
     }), (p) => t('park.desk.received', { number: p.number }))
     if (!done) return   // the form and its key stay: sent again, it is still one car
-    await onReceived(done.result.id)
+    try { await onReceived(done.result.id); await sendTaken(done.result.id, done.result.number, taken) }
+    finally { if (booking) onLeaveBooking() }   // last: it puts a blank form in this one's place
+  }
+
+  async function sendTaken(id: number, number: string, taken: Blob[]) {
     if (taken.length === 0) return
     // The car is in either way; what did not arrive is taken again from the list below.
-    try { await sendPhotos('intake', done.result.id, taken) }
-    catch { toast.error(t('park.photo.failed', { number: done.result.number })) }
+    try { await sendPhotos('intake', id, taken) }
+    catch { toast.error(t('park.photo.failed', { number })) }
     await qc.invalidateQueries({ queryKey: ['parking'] })
   }
 
   return (
     <form className="doc-card taxi-form" onSubmit={(e) => void submit(e)} style={{ marginBottom: '1rem' }}>
-      <CarFields value={f} onChange={set} desk={desk} mobileHint={driver?.mobileMasked} onDocument={() => void lookUpDriver()} onPlate={() => void lookUpPlate(f.plateNumber)} />
+      {booking && (
+        <p className="row-actions" style={{ margin: 0, justifyContent: 'space-between' }}>
+          <span>{t('park.booking.from', { number: booking.number })}</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={onLeaveBooking}>{t('park.booking.without')}</button>
+        </p>
+      )}
+      <CarFields value={f} onChange={set} desk={desk} mobileHint={booking?.mobileMasked ?? driver?.mobileMasked} kept={booking ? { kind: booking.documentKind, masked: booking.documentMasked } : undefined} onDocument={() => void lookUpDriver()} onPlate={() => void lookUpPlate(f.plateNumber)} />
       {inside && <p role="alert" className="taxi-warning">{t('park.desk.present', { number: inside })}</p>}
       <div role="group" aria-label={t('park.photo.label')}>
         <p className="parking-label" aria-hidden>{t('park.photo.label')}</p>

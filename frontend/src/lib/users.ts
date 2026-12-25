@@ -231,6 +231,8 @@ export const RESOURCE_LABELS: Record<string, string> = {
   ParkingRequests:   'طلبات الاصطفاف',
   ParkingSensitive:  'كشف بيانات سائق المبيت',
   ParkingLots:       'المواقف وأنواع السيارات',
+  ParkingBookings:   'الحجز المسبق للمبيت',
+  ParkingReports:    'تقارير المبيت',
   // التكاسي والعمومي
   TaxiPermits:       'أذونات المغادرة',
   TaxiGate:          'بوابة العمومي',
@@ -343,7 +345,7 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
   },
   {
     label: 'المبيت',
-    resources: ['ParkingIntake', 'ParkingRequests', 'ParkingSensitive', 'ParkingLots'],
+    resources: ['ParkingIntake', 'ParkingRequests', 'ParkingSensitive', 'ParkingLots', 'ParkingBookings', 'ParkingReports'],
     actionLabels: {
       View:    'عرض',
       Create:  'استلام',
