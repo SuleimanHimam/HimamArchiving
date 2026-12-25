@@ -85,6 +85,12 @@ public static class PermissionCatalog
         ("FinDeposits",    [V, C, Ap]),                  // C = record a deposit and attach the slip; Ap = match it. Rows: my own, or all with FinShifts.View
         ("FinTariffs",     [V, E]),                      // dated prices
 
+        // ---- Parking (المبيت) ----
+        ("ParkingIntake",    [C]),                   // take a car in at the crossing one works at; correct it for half an hour
+        ("ParkingRequests",  [V, E, D]),             // of the caller's site, or all with FinShifts.View; E = correct one with a reason, D = cancel one with a reason
+        ("ParkingSensitive", [V]),                   // reveal a driver's document or mobile (audited)
+        ("ParkingLots",      [V, E]),                // E = capacities and vehicle types
+
         // ---- Taxis (التكاسي والعمومي) ----
         ("TaxiPermits",    [V, C, D]),                   // C = issue a permit and collect its fee; V = permits with amounts, of the caller's site or all with FinShifts.View; D = cancel one with its receipt
         ("TaxiGate",       [E]),                         // the gate: find a permit and confirm the departure. Never one's own
@@ -208,14 +214,17 @@ public static class PermissionCatalog
                 || (p.Resource == "Sites" && p.Action == PermissionAction.View)   // to pick the crossing
                 || (p.Resource is "FinShifts" or "TaxiPermits" && p.Action == PermissionAction.Create)
                 || (p.Resource == "FinDeposits" && p.Action is PermissionAction.View or PermissionAction.Create)),
+        ("Parking Attendant", "موظف استلام: استلام سيارات المبيت في معبره",
+            p => p.Resource is "SelfService" or "ParkingIntake" || IsEveryoneSupply(p)),
         ("Gate Officer", "موظف بوابة: تأكيد مغادرة مركبات العمومي في معبره",
             p => p.Resource is "SelfService" or "TaxiGate" || IsEveryoneSupply(p)),
         ("Shift Supervisor", "مشرف مناوبة: الحالات الخاصة وإلغاء الوصولات في معبره",
-            p => p.Resource is "SelfService" or "FinReceipts" or "TaxiSensitive" or "TaxiReports" || IsEveryoneSupply(p)
+            p => p.Resource is "SelfService" or "FinReceipts" or "TaxiSensitive" or "TaxiReports" or "ParkingRequests" or "ParkingSensitive" || IsEveryoneSupply(p)
+                || (p.Resource == "ParkingLots" && p.Action == PermissionAction.View)
                 || (p.Resource == "TaxiPermits" && p.Action is PermissionAction.View or PermissionAction.Delete)),
         ("Chief Accountant", "المحاسب الرئيسي: مطابقة الورديات واعتماد الإيداعات والتعرفة",
             p => p.Resource is "SelfService" or "FinTariffs" or "TaxiReports" || IsEveryoneSupply(p)
-                || (p.Resource is "Sites" or "TaxiPermits" && p.Action == PermissionAction.View)
+                || (p.Resource is "Sites" or "TaxiPermits" or "ParkingRequests" or "ParkingLots" && p.Action == PermissionAction.View)
                 || (p.Resource is "FinShifts" or "FinDeposits" or "FinReceipts" && p.Action is PermissionAction.View or PermissionAction.Approve)),
     ];
 
@@ -223,7 +232,8 @@ public static class PermissionCatalog
     private static bool ManagerPick(Permission p) =>
         (p.Action == PermissionAction.View && p.Resource is not ("Settings" or "Archive" or "HrSensitive" or "HrPayroll" or "SupplyAdmin" or "SupplyOpening")
             // Takings and their differences are for the accountant; a cashier who also heads a section must not see them.
-            && !p.Resource.StartsWith("Fin", StringComparison.Ordinal) && !p.Resource.StartsWith("Taxi", StringComparison.Ordinal))
+            && !p.Resource.StartsWith("Fin", StringComparison.Ordinal) && !p.Resource.StartsWith("Taxi", StringComparison.Ordinal)
+            && !p.Resource.StartsWith("Parking", StringComparison.Ordinal))
             || p.Resource == "SelfService" || IsEveryoneSupply(p)
             || (p.Resource == "Correspondence" && p.Action is PermissionAction.Create or PermissionAction.Edit
                 or PermissionAction.Forward or PermissionAction.Print or PermissionAction.Archive)

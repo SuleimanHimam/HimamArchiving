@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '../components/toast'
 import { apiError } from './hr'
 
-/** Runs one act on the server, says how it went, and refreshes every cash desk and taxi screen: a permit
+/** Runs one act on the server, says how it went, and refreshes every cash desk, taxi and parking screen: a permit
  *  and its receipt change together. Null when it was refused. */
 export function useAct() {
   const { t } = useTranslation()
@@ -16,7 +16,7 @@ export function useAct() {
     try {
       const result = await fn()
       toast.success(done(result))
-      await Promise.all([qc.invalidateQueries({ queryKey: ['finance'] }), qc.invalidateQueries({ queryKey: ['taxi'] })])
+      await Promise.all(['finance', 'taxi', 'parking'].map((k) => qc.invalidateQueries({ queryKey: [k] })))
       return { result }
     } catch (err) {
       toast.error(apiError(err, t('hr.common.saveFailed')))

@@ -1,0 +1,21 @@
+/* Parking screens: the attendant works on a tablet beside the car. Colours from theme tokens only. */
+.parking-more > summary { cursor: pointer; font-weight: 600; padding-block: .5rem; }
+.parking-more > .form-grid { margin-top: .9rem; }
+.parking-label { margin: 0 0 .4rem; font-size: .85rem; font-weight: 600; color: var(--muted); }
+.parking-photos { display: flex; flex-wrap: wrap; gap: .6rem; }
+.parking-photo { position: relative; inline-size: 7.5rem; block-size: 5.6rem; }
+.parking-photo > button:first-child { inline-size: 100%; block-size: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--parchment-2); cursor: pointer; }
+.parking-photo img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.parking-photo__remove { position: absolute; inset-block-start: .25rem; inset-inline-end: .25rem; inline-size: 2rem; block-size: 2rem; display: grid; place-content: center;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--paper); color: var(--seal); cursor: pointer; }
+.parking-add { min-block-size: 3.1rem; align-self: center; }
+.parking-photo button:focus-visible, .parking-add:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.parking-view { max-width: min(64rem, 96vw); max-height: 94vh; overflow: auto; }
+.parking-view img { max-width: 100%; max-height: 72vh; margin-inline: auto; object-fit: contain; }
+.parking-tag { font-size: 1.5rem; font-weight: 700; line-height: 1.1; }
+.parking-log { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.parking-log li { border-inline-start: 3px solid var(--line); padding-inline-start: .8rem; }
+.parking-log p { margin: .15rem 0 0; }
+.parking-type { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.parking-type .grow { flex: 1; min-inline-size: 12rem; }
+@media (max-width: 700px) { .parking-photo { inline-size: calc(50% - .3rem); } }

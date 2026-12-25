@@ -226,6 +226,11 @@ export const RESOURCE_LABELS: Record<string, string> = {
   FinReceipts:       'وصولات القبض',
   FinDeposits:       'الإيداعات البنكية',
   FinTariffs:        'التعرفة',
+  // المبيت
+  ParkingIntake:     'استلام السيارات',
+  ParkingRequests:   'طلبات الاصطفاف',
+  ParkingSensitive:  'كشف بيانات سائق المبيت',
+  ParkingLots:       'المواقف وأنواع السيارات',
   // التكاسي والعمومي
   TaxiPermits:       'أذونات المغادرة',
   TaxiGate:          'بوابة العمومي',
@@ -334,6 +339,16 @@ export const RESOURCE_GROUPS: { label: string; resources: string[]; actionLabels
       Forward: 'إحالة',
       Print:   'طباعة',
       Archive: 'أرشفة',
+    },
+  },
+  {
+    label: 'المبيت',
+    resources: ['ParkingIntake', 'ParkingRequests', 'ParkingSensitive', 'ParkingLots'],
+    actionLabels: {
+      View:    'عرض',
+      Create:  'استلام',
+      Edit:    'تعديل',
+      Delete:  'إلغاء',
     },
   },
   {

@@ -43,19 +43,23 @@ internal static class OfficialPdf
         })).ToPdf();
     }
 
-    /// <summary>A short paper on an 80 mm receipt roll, as long as what is on it.</summary>
-    public static byte[] RenderRoll(Action<IContainer> content)
+    /// <summary>Short papers on an 80 mm receipt roll, each as long as what is on it and cut from the next.</summary>
+    public static byte[] RenderRoll(params Action<IContainer>[] papers)
     {
         QuestPDF.Settings.License = LicenseType.Community;
         LetterheadRenderer.RegisterFonts();
-        return Document.Create(doc => doc.Page(page =>
+        return Document.Create(doc =>
         {
-            page.ContinuousSize(80, Unit.Millimetre);
-            page.Margin(4, Unit.Millimetre);
-            page.ContentFromRightToLeft();
-            page.DefaultTextStyle(t => t.FontFamily(Font).FontSize(9).LineHeight(1.2f));
-            page.Content().Element(content);
-        })).ToPdf();
+            foreach (var content in papers)
+                doc.Page(page =>
+                {
+                    page.ContinuousSize(80, Unit.Millimetre);
+                    page.Margin(4, Unit.Millimetre);
+                    page.ContentFromRightToLeft();
+                    page.DefaultTextStyle(t => t.FontFamily(Font).FontSize(9).LineHeight(1.2f));
+                    page.Content().Element(content);
+                });
+        }).ToPdf();
     }
 
     /// <summary>The institution's emblem alone, centred; nothing when there is none the printer reads.</summary>

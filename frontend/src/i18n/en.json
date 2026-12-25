@@ -103,6 +103,9 @@
     "finReceipts": "Receipts",
     "finDeposits": "Bank deposits",
     "finTariffs": "Tariffs",
+    "parkIntake": "Receive a car",
+    "parkRequests": "Parking requests",
+    "parkLots": "Car parks",
     "taxiDesk": "Departure permit",
     "taxiGate": "Taxi gate",
     "taxiPermits": "Departure permits",
@@ -646,6 +649,7 @@
     "listSeparator": ", "
   },
   "navgroup": {
+    "parking": "Overnight parking",
     "hr": "Human resources",
     "workspace": "Workspace",
     "records": "Records & Correspondence",
@@ -3658,6 +3662,129 @@
       "past": "Ended",
       "used": "Receipts were issued on it",
       "missing": "Fees without a price in force, which cannot be collected: {{list}}"
+    }
+  },
+  "park": {
+    "number": "Request number",
+    "receivedAt": "Received at",
+    "receivedBy": "Received by",
+    "documentKind": "Document type",
+    "document": {
+      "NationalId": "ID number",
+      "Passport": "Passport number"
+    },
+    "documentRule": {
+      "NationalId": "An ID number has 8 or 9 digits",
+      "Passport": "5 to 20 digits and English letters"
+    },
+    "documentShort": "8 digits. Check that the number is complete",
+    "samePlate": "The same plate is on another parked request: {{list}}",
+    "keeps": "Stays {{value}} if left empty",
+    "driver": "Driver's name",
+    "mobile": "Mobile number",
+    "plate": "Plate number",
+    "vehicleType": "Vehicle type",
+    "parkedBy": "Parked by",
+    "pick": "Select",
+    "lot": "Car park",
+    "occupancy": "{{present}} of {{capacity}}",
+    "full": "{{lot}} is full. You can go on if there really is room.",
+    "more": "More details (optional)",
+    "color": "Colour",
+    "odometer": "Odometer",
+    "paperTicket": "Paper ticket number",
+    "expectedReturn": "Expected return",
+    "receiver": "Other person collecting",
+    "receiverDocument": "Their document number",
+    "keyTag": "Key tag",
+    "reason": "Reason",
+    "reasonRequired": "A reason is required",
+    "missing": "Still needed: {{list}}",
+    "slip": "Print slip",
+    "correct": "Correct request",
+    "status": {
+      "New": "New",
+      "Waiting": "Parked",
+      "Cancelled": "Cancelled"
+    },
+    "personal": {
+      "document": "document number",
+      "mobile": "mobile number",
+      "receiver": "other person's document"
+    },
+    "photo": {
+      "label": "Photos",
+      "add": "Add photos",
+      "title": "Photo {{n}}",
+      "open": "View {{title}}",
+      "remove": "Remove {{title}}",
+      "removeTitle": "Remove photo",
+      "added": "Photos added",
+      "none": "No photos of the car",
+      "missing": "No photos added. You can add them within half an hour of receiving the car.",
+      "limit": "A request takes at most {{max}} photos",
+      "unreadable": "Some photos could not be read. Choose JPG or PNG pictures.",
+      "failed": "The car was received as {{number}}, but some photos did not arrive. Add them from the list below."
+    },
+    "desk": {
+      "title": "Receive a car",
+      "submit": "Receive and print slip",
+      "received": "Car received as {{number}}",
+      "present": "The same plate is parked now under request {{number}}. Check that this is another car, then go on.",
+      "mine": "What you received in the last half hour",
+      "none": "Nothing you can correct now",
+      "until": "Editable until",
+      "noLots": "No car park with a capacity at your crossing. The administrator sets it in Car parks.",
+      "noTypes": "The vehicle type list is empty. The administrator fills it in Car parks."
+    },
+    "list": {
+      "title": "Parking requests",
+      "search": "Request, plate or driver, or the whole document number",
+      "cancel": "Cancel request",
+      "cancelled": "Request {{number}} cancelled",
+      "cancelledBy": "Cancelled by"
+    },
+    "log": {
+      "title": "Request history",
+      "empty": "empty",
+      "Received": "Received",
+      "Edited": "Corrected",
+      "PhotoAdded": "Photo added",
+      "PhotoRemoved": "Photo removed",
+      "Printed": "Slip printed",
+      "Cancelled": "Cancelled"
+    },
+    "field": {
+      "documentKind": "Document type",
+      "document": "Document number",
+      "driver": "Driver's name",
+      "mobile": "Mobile number",
+      "plate": "Plate number",
+      "vehicleType": "Vehicle type",
+      "color": "Colour",
+      "lot": "Car park",
+      "parkedBy": "Parked by",
+      "odometer": "Odometer",
+      "paperTicket": "Paper ticket number",
+      "receiver": "Other person collecting",
+      "receiverDocument": "Their document",
+      "expectedReturn": "Expected return",
+      "note": "Notes"
+    },
+    "lots": {
+      "title": "Car parks",
+      "hint": "A car park itself is added in Sites, as a location of kind Parking. Its capacity is set here.",
+      "present": "Parked now",
+      "capacity": "Capacity",
+      "vip": "VIP",
+      "unset": "Not set",
+      "none": "No car parks at the crossings"
+    },
+    "types": {
+      "title": "Vehicle types",
+      "name": "Type",
+      "add": "New type",
+      "none": "The list is empty"
     }
   },
   "taxi": {
