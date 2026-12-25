@@ -4,7 +4,7 @@ import {
   Recycle, ScrollText, UsersRound, DatabaseBackup, Settings, ScanLine, LayoutTemplate, GitBranch,
   IdCard, FilePen, ClipboardCheck, SlidersHorizontal, Inbox, CalendarDays, CalendarRange, Fingerprint, Wallet, Calculator, UserRound,
   BarChart3, Tag, Barcode, ClipboardList, Users, ListChecks, Wrench, Upload, FileSpreadsheet, Settings2,
-  Banknote, Scale, ReceiptText, Landmark, Coins, CarTaxiFront, DoorOpen, Ticket, ChartColumn, Car, ClipboardPen, SquareParking,
+  Banknote, Scale, ReceiptText, Landmark, Coins, CarTaxiFront, DoorOpen, Ticket, ChartColumn, Car, ClipboardPen, SquareParking, CalendarCheck,
 } from 'lucide-react'
 import { api } from './api'
 
@@ -52,8 +52,10 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'archive',     to: '/app/archive',     labelKey: 'nav.archive',        Icon: Archive, perm: 'Archive.View',        group: 'records' },
   // Parking (المبيت): whoever takes cars in, then those who follow up.
   { key: 'parking-intake',   to: '/app/parking-intake',   labelKey: 'nav.parkIntake',   Icon: ClipboardPen, perm: 'ParkingIntake.Create', group: 'parking' },
+  { key: 'parking-bookings', to: '/app/parking-bookings', labelKey: 'nav.parkBookings', Icon: CalendarCheck, perm: 'ParkingBookings.View', group: 'parking' },
   { key: 'parking-requests', to: '/app/parking-requests', labelKey: 'nav.parkRequests', Icon: Car, perm: 'ParkingRequests.View', group: 'parking' },
   { key: 'parking-lots',     to: '/app/parking-lots',     labelKey: 'nav.parkLots',     Icon: SquareParking, perm: 'ParkingLots.View', group: 'parking' },
+  { key: 'parking-reports',  to: '/app/parking-reports',  labelKey: 'nav.parkReports',  Icon: ChartColumn, perm: 'ParkingReports.View', group: 'parking' },
   // Taxis (التكاسي والعمومي): the yard, the gate, then those who follow up.
   { key: 'taxi-desk',    to: '/app/taxi-desk',    labelKey: 'nav.taxiDesk',    Icon: CarTaxiFront, perm: 'TaxiPermits.Create', group: 'taxi' },
   { key: 'taxi-gate',    to: '/app/taxi-gate',    labelKey: 'nav.taxiGate',    Icon: DoorOpen, perm: 'TaxiGate.Edit', group: 'taxi' },

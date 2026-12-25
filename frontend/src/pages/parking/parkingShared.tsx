@@ -7,7 +7,7 @@ import { useAct } from '../../lib/financeHooks'
 import { apiError } from '../../lib/hr'
 import {
   DOCUMENT_KINDS, documentNumber, MAX_PHOTOS, parking, smallPhoto,
-  type Door, type IntakeDeskDto, type NamedDto, type ParkingRequestDto, type ParkingStatus, type PhotoDto,
+  type DocumentKind, type Door, type IntakeDeskDto, type NamedDto, type ParkingRequestDto, type ParkingStatus, type PhotoDto,
 } from '../../lib/parking'
 import { carOf, draftOf, missingOf, sendPhotos, type CarDraft } from '../../lib/parkingForm'
 import { LabeledInput, LabeledSelect, LabeledTextarea } from '../../components/ui/labeled-input'
@@ -34,10 +34,12 @@ export function SamePlate({ request: p }: { request: ParkingRequestDto }) {
 
 // ---------------------------------------------------------------- the car's form
 
-export function CarFields({ value: f, onChange: set, desk, mobileHint, current, onDocument, onPlate }: {
+export function CarFields({ value: f, onChange: set, desk, mobileHint, kept: own, current, onDocument, onPlate }: {
   value: CarDraft; onChange: (change: Partial<CarDraft>) => void; desk: IntakeDeskDto
   /** The mobile kept when none is typed. */
   mobileHint?: string | null
+  /** The document kept when none is typed: the corrected request's, or the booking's. */
+  kept?: { kind: DocumentKind; masked: string }
   /** The request being corrected: its values stay on offer even when they went out of use. */
   current?: ParkingRequestDto
   onDocument?: () => void; onPlate?: () => void
@@ -49,7 +51,7 @@ export function CarFields({ value: f, onChange: set, desk, mobileHint, current, 
   const lots = withCurrent(desk.lots, current && { id: current.lotId, name: current.lotName, capacity: 0, present: 0, isVip: false })
   const lot = lots.find((l) => `${l.id}` === f.lotId)
   const full = lot && lot.id !== current?.lotId && lot.present >= lot.capacity
-  const kept = current && f.documentKind === current.documentKind
+  const kept = own?.kind === f.documentKind ? own.masked : null
   const document = documentNumber(f.documentKind, f.documentNumber)
   const badDocument = !!f.documentNumber.trim() && !document
   const shortId = f.documentKind === 'NationalId' && document?.length === 8
@@ -58,7 +60,7 @@ export function CarFields({ value: f, onChange: set, desk, mobileHint, current, 
       <Choices required label={t('park.documentKind')} value={f.documentKind} onChange={(documentKind) => set({ documentKind })} options={DOCUMENT_KINDS.map((k) => ({ key: k, text: t(`park.document.${k}`) }))} />
       <div className="form-grid">
         <LabeledInput label={t(`park.document.${f.documentKind}`)} required={!kept} dir="ltr" maxLength={24} autoComplete="off" inputMode={f.documentKind === 'NationalId' ? 'numeric' : 'text'}
-          value={f.documentNumber} hint={shortId ? t('park.documentShort') : kept ? t('park.keeps', { value: current.documentMasked }) : undefined} error={badDocument ? t(`park.documentRule.${f.documentKind}`) : undefined}
+          value={f.documentNumber} hint={shortId ? t('park.documentShort') : kept ? t('park.keeps', { value: kept }) : undefined} error={badDocument ? t(`park.documentRule.${f.documentKind}`) : undefined}
           onChange={(e) => set({ documentNumber: e.target.value })} onBlur={onDocument} />
         <LabeledInput label={t('park.driver')} required maxLength={200} autoComplete="off" value={f.driverName} onChange={(e) => set({ driverName: e.target.value })} />
         <LabeledInput label={t('park.mobile')} required={!mobileHint} type="tel" inputMode="tel" dir="ltr" maxLength={20} autoComplete="off" value={f.mobile}
@@ -111,7 +113,7 @@ export function CorrectForm({ door, request: p, onDone }: { door: Door; request:
       void act(() => parking.correct(door, p.id, { car: carOf(f), rowVersion: p.rowVersion, reason: reason.trim() || null }),
         (saved) => saved.samePlateNumbers.length > 0 ? `${t('hr.common.saved')}. ${t('park.samePlate', { list: saved.samePlateNumbers.join(t('common.listSeparator')) })}` : t('hr.common.saved')).then((ok) => { if (ok) onDone() })
     }}>
-      <CarFields value={f} onChange={(change) => setF((was) => ({ ...was, ...change }))} desk={desk} current={p} mobileHint={p.mobileMasked} />
+      <CarFields value={f} onChange={(change) => setF((was) => ({ ...was, ...change }))} desk={desk} current={p} kept={{ kind: p.documentKind, masked: p.documentMasked }} mobileHint={p.mobileMasked} />
       {needsReason && <LabeledTextarea label={t('park.reason')} required maxLength={1000} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />}
       {missing.length > 0 && <p className="muted" style={{ margin: 0 }} aria-live="polite">{t('park.missing', { list: missing.map((k) => t(k)).join(t('common.listSeparator')) })}</p>}
       <div className="form-actions">

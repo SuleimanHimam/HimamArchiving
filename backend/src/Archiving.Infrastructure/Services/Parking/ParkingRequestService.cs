@@ -39,8 +39,7 @@ public sealed class ParkingRequestService(AppDbContext db, IAccessScope scope, I
         {
             // A search term comes folded to lower case. One that could be a document is looked for as that too, by its hash.
             var (plate, number) = (Permits.PlateKey(term), term.ToUpperInvariant());
-            async Task<byte[]?> Hash(DriverDocument kind) => ParkingRules.DocumentNumber(kind, term) is { } document ? await hasher.HashAsync(kind, document, ct) : null;
-            var (id, passport) = (await Hash(DriverDocument.NationalId), await Hash(DriverDocument.Passport));
+            var (id, passport) = await hasher.TermAsync(term, ct);
             query = plate.Length == 0 ? query.Where(p => p.SearchKey.Contains(term))
                 : query.Where(p => p.SearchKey.Contains(term) || p.Number.Contains(number) || p.PlateKey.Contains(plate) || p.DocumentHash == id || p.DocumentHash == passport);
         }

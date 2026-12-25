@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { useToast } from '../components/toast'
-import { documentNumber, parking, type CarDetails, type DocumentKind, type Door, type ParkingRequestDto } from './parking'
+import { documentNumber, parking, type BookingDto, type CarDetails, type DocumentKind, type Door, type IntakeDeskDto, type ParkingRequestDto } from './parking'
 import { blobError, printPdf } from './printPdf'
 
 /** A car's form as it is typed: every value a text. */
@@ -20,6 +20,12 @@ export const draftOf = (p: ParkingRequestDto): CarDraft => ({
   documentKind: p.documentKind, documentNumber: '', driverName: p.driverName, mobile: '', plateNumber: p.plateNumber, vehicleTypeId: `${p.vehicleTypeId}`, color: p.color ?? '',
   lotId: `${p.lotId}`, parkedByEmployeeId: `${p.parkedByEmployeeId}`, odometer: p.odometer == null ? '' : `${p.odometer}`, paperTicketNumber: p.paperTicketNumber ?? '',
   otherReceiverName: p.otherReceiverName ?? '', otherReceiverDocument: '', expectedReturnDate: p.expectedReturnDate ?? '', note: p.note ?? '',
+})
+
+/** A booking as a form. What went out of use since is picked again; the personal numbers stay empty, which keeps the booked ones. */
+export const draftOfBooking = (b: BookingDto, desk: IntakeDeskDto): CarDraft => ({
+  ...blankCar(desk.lots.some((l) => l.id === b.lotId) ? `${b.lotId}` : ''), documentKind: b.documentKind, driverName: b.driverName, plateNumber: b.plateNumber,
+  vehicleTypeId: desk.vehicleTypes.some((x) => x.id === b.vehicleTypeId) ? `${b.vehicleTypeId}` : '', otherReceiverName: b.otherReceiverName ?? '', expectedReturnDate: b.returnDate,
 })
 
 export function carOf(f: CarDraft): CarDetails {

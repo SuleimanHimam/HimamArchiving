@@ -1,7 +1,7 @@
 # المبيت (Parking)
 
 استلام السيارات: موظف الاستلام يسجّل السيارة بجانبها ويصوّرها ويطبع وصلها، ثم يتابعها مشرف المعبر.
-هذه المرحلة استلام فقط: لا تسليم ولا رسوم ولا قبض.
+يصل الحجز المسبق من موقع الهيئة، وتُستلم السيارة منه عند وصولها. لا تسليم بعد ولا رسوم ولا قبض.
 
 ## الدورة والحالات
 
@@ -33,13 +33,39 @@
 الرقم مشفّر، فلا يُبحث فيه مباشرة. تُحفظ معه بصمة HMAC-SHA256 مفتاحها عشوائي، يُنشأ عند أول استعمال ويُحفظ مشفّراً
 بمفتاح المنظومة في `parking.document_hash_keys`. البحث بالرقم كاملاً فقط، ولا يظهر الرقم في عنوان أي طلب.
 
+## الحجز المسبق من موقع الهيئة
+
+خادم الموقع يتصل بخادمنا مباشرة. لا يتصل المتصفح ولا يدخل المسافر إلى المنصة.
+
+```
+بانتظار الوصول (Waiting) → استُلمت (Received)، أو ملغى (Cancelled)
+```
+
+| الطلب | الغرض |
+|---|---|
+| `GET /api/parking/booking-service/options` | المعابر ومواقفها (`capacity`، `present`، `booked`، `available`، `isVip`) وأنواع السيارات |
+| `POST /api/parking/booking-service/bookings` | تسجيل حجز. الجواب: `number` و`reference` و`status` |
+
+- **المفتاح:** ترويسة `X-Booking-Key`. على الخادم يُضبط `ParkingBooking__KeySha256` ببصمة SHA-256 للمفتاح (64 خانة ست عشرية)، لا المفتاح نفسه. دون الإعداد الخدمة مقفلة (404)، ومفتاح خاطئ 401.
+- **الحقول:** `reference` (رقم الحجز في الموقع)، `driverName`، `mobile`، `documentNumber` (هوية أو جواز، ويُعرف النوع من الرقم)، `plateNumber`، `vehicleTypeId`، `lotId`، `otherReceiverName` (اختياري)، `departureDate`، `returnDate` (`yyyy-MM-dd`).
+- خطأ في البيانات: 400 ومعه `error` بالعربية، يصلح عرضه للمسافر.
+- إعادة إرسال `reference` نفسه ترجع الحجز نفسه. البريد الإلكتروني لا يُستقبل: لا حاجة له عندنا.
+- لا يرجع من الخدمة أي بيان عن مسافر آخر ولا سعر.
+
+الموظف يستلم السيارة من الحجز فيتعبأ النموذج. يرى رقم الوثيقة والجوال محجوبين، ويُحفظان كما حجز بهما المسافر إن لم يكتب غيرهما. الإلغاء للمشرف وبسبب.
+
+## التقارير
+
+الشامل (كل الطلبات، بالحالة) · الملخص (بالحالة والموقف وموظف المصف ونوع السيارة واليوم) · كشف الحركات · الموجود الآن.
+لكل منها طباعة وExcel. الملفات دون أرقام وثائق ولا جوالات. لا مبالغ حتى مرحلة القبض.
+
 ## الجداول
 
-`parking.lots` · `vehicle_types` · `parking_requests` · `request_photos` · `request_events` · `document_hash_keys`
+`parking.lots` · `vehicle_types` · `parking_requests` · `request_photos` · `request_events` · `parking_bookings` · `document_hash_keys`
 
 الموقف نفسه موقع في `core` نوعه Parking، وهنا سعته فقط. الصور في مخزن الملفات المشفّر.
 
-سكربتا التراجع في `db/migrations`: `20261224100130_ParkingSamePlate` أولاً (يتوقف إن اشتركت سيارتان موجودتان في رقم)، ثم `20261224094628_ParkingIntake`. الثاني يحذف الطلبات وسجلها، وتبقى ملفات الصور في المخزن.
+سكربتات التراجع في `db/migrations`: `20261225195047_ParkingBookings` أولاً (يحذف الحجوزات)، ثم `20261224100130_ParkingSamePlate` (يتوقف إن اشتركت سيارتان موجودتان في رقم)، ثم `20261224094628_ParkingIntake`. الأخير يحذف الطلبات وسجلها، وتبقى ملفات الصور في المخزن.
 
 ## الصلاحيات والأدوار
 
@@ -51,13 +77,16 @@
 | `ParkingRequests.Delete` | الإلغاء بسبب | Shift Supervisor |
 | `ParkingSensitive.View` | كشف رقم الوثيقة والجوال | Shift Supervisor |
 | `ParkingLots.View` | المواقف وما فيها | Shift Supervisor، Chief Accountant |
+| `ParkingBookings.View` | الحجوزات: معبره، أو الكل مع `FinShifts.View` | Parking Attendant، Shift Supervisor، Chief Accountant |
+| `ParkingBookings.Delete` | إلغاء حجز بسبب | Shift Supervisor |
+| `ParkingReports.View` | التقارير | Shift Supervisor، Chief Accountant |
 | `ParkingLots.Edit` | السعات وأنواع السيارات | مدير النظام |
 
 دور Manager لا يأخذ أي صلاحية `Parking*`.
 
 ## نقاط النهاية
 
-`/api/parking/intake` (الاستلام) · `/api/parking/requests` (المشرف والمحاسب) · `/api/parking/lots` و`/api/parking/vehicle-types`
+`/api/parking/intake` (الاستلام) · `/api/parking/requests` (المشرف والمحاسب) · `/api/parking/lots` و`/api/parking/vehicle-types` · `/api/parking/bookings` · `/api/parking/reports` · `/api/parking/booking-service` (موقع الهيئة)
 
 ## اختيارات مؤقتة حتى تؤكدها الهيئة
 
@@ -65,7 +94,11 @@
 - الاستلام دون صور، أو في موقف ممتلئ: تحذير دون منع. الصور حتى 10.
 - رقم الطلب `PRK-YYYY-NNNNNN`.
 - قائمة أنواع السيارات يدخلها مدير النظام.
+- الحجز لا يضمن مكاناً ولا يُحسب من المتاح، ولا يُرفض لأن الموقف ممتلئ، ولا ينتهي وحده إن لم يحضر صاحبه.
+- إلغاء الحجز من المعبر فقط، لا من الموقع.
+- رقم الحجز `BKG-YYYY-NNNNNN`.
+- «كشف الحركات» هو سجل ما جرى على الطلبات. محتواه في النظام القديم لم نره.
 
 ## غير موجود بعد
 
-التسليم والرسوم والقبض، والتقارير، وتطبيق الهاتف، وترحيل بيانات النظام القديم.
+التسليم والرسوم والقبض وتقارير المبالغ، والمخالفات، وتطبيق الهاتف، وترحيل بيانات النظام القديم.

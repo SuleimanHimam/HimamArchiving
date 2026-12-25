@@ -24,7 +24,7 @@ using Xunit;
 namespace Archiving.Tests;
 
 /// <summary>المبيت: taking a car in. Every name, plate and number is illustrative test data.</summary>
-public sealed class ParkingTests
+public sealed partial class ParkingTests
 {
     private const long East = 1, West = 2, Unit = 10;
     private const long Attendant = 21, OtherAttendant = 22, Supervisor = 23, WestSupervisor = 24, Accountant = 25, Admin = 26, Homeless = 27;
@@ -32,13 +32,14 @@ public sealed class ParkingTests
     private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
 
     private static readonly string[] SupervisorRights =
-        ["ParkingRequests.View", "ParkingRequests.Edit", "ParkingRequests.Delete", "ParkingSensitive.View", "ParkingLots.View"];
+        ["ParkingRequests.View", "ParkingRequests.Edit", "ParkingRequests.Delete", "ParkingSensitive.View", "ParkingLots.View",
+         "ParkingBookings.View", "ParkingBookings.Delete", "ParkingReports.View"];
 
     private static string[] RightsOf(long user) => user switch
     {
-        Attendant or OtherAttendant or Homeless => ["ParkingIntake.Create"],
+        Attendant or OtherAttendant or Homeless => ["ParkingIntake.Create", "ParkingBookings.View"],
         Supervisor or WestSupervisor => SupervisorRights,
-        Accountant => ["ParkingRequests.View", "ParkingLots.View", "FinShifts.View"],
+        Accountant => ["ParkingRequests.View", "ParkingLots.View", "ParkingBookings.View", "ParkingReports.View", "FinShifts.View"],
         _ => [],
     };
 
@@ -102,6 +103,7 @@ public sealed class ParkingTests
                 Db.Employees.Add(new Employee { Id = id, EmployeeNumber = $"T-{id}", FullName = name, OrgUnitId = Unit, JobTitle = "تجريبي", UserId = id, SiteId = site });
             }
             Db.NumberingTemplates.Add(new NumberingTemplate { EntityType = ParkingCommon.RequestNumbering, Pattern = "PRK-{YYYY}-{SEQ:6}" });
+            Db.NumberingTemplates.Add(new NumberingTemplate { EntityType = ParkingCommon.BookingNumbering, Pattern = "BKG-{YYYY}-{SEQ:6}" });
             var east = new ParkingLot { Capacity = 1, Location = new SiteLocation { SiteId = East, Name = "موقف أ", Code = "P1", Kind = SiteLocationKind.Parking } };
             var west = new ParkingLot { Capacity = 9, Location = new SiteLocation { SiteId = West, Name = "موقف ب", Code = "P2", Kind = SiteLocationKind.Parking } };
             var type = new VehicleType { Name = "خصوصي" };
@@ -117,6 +119,10 @@ public sealed class ParkingTests
         public ParkingIntakeService Intake(long user) { var s = As(user); return new(Db, s, User, Audit, new NumberingService(Db, new NoopAuditWriter()), _protector, Hasher, Form); }
         public ParkingRequestService Requests(long user) { var s = As(user); return new(Db, s, User, Audit, new NoopFileStorage(), _protector, Hasher, Form); }
         public ParkingLotService Settings(long user) { var s = As(user); return new(Db, s, User, Audit); }
+
+        public BookingGateway Website() { User.UserId = null; return new(Db, Audit, new NumberingService(Db, new NoopAuditWriter()), _protector, Hasher); }
+        public BookingService Bookings(long user) { var s = As(user); return new(Db, s, User, Audit, _protector, Hasher); }
+        public ParkingReportService Reports(long user) { var s = As(user); return new(Db, s, User, Audit, _protector); }
 
         public CarDetails Car(Func<CarDetails, CarDetails>? change = null)
         {
@@ -458,9 +464,10 @@ public sealed class ParkingTests
     [Fact]
     public async Task Every_endpoint_declares_its_permission_and_refuses_without_it()
     {
-        var endpoints = typeof(ParkingIntakeController).Assembly.GetTypes().Where(t => t.Namespace == typeof(ParkingIntakeController).Namespace && t.Name.EndsWith("Controller"))
+        var endpoints = typeof(ParkingIntakeController).Assembly.GetTypes().Where(t => t.Namespace == typeof(ParkingIntakeController).Namespace && t.Name.EndsWith("Controller")
+                && t != typeof(BookingGatewayController))   // no one signs in there: see The_website_enters_with_its_key_only
             .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)).ToList();
-        Assert.Equal(25, endpoints.Count);
+        Assert.Equal(33, endpoints.Count);
         var codes = PermissionCatalog.AllCodes.Where(c => c.StartsWith("Parking")).ToArray();
         await using var services = new ServiceCollection().AddLogging().AddAuthorization()
             .AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>().AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>().BuildServiceProvider();
@@ -484,9 +491,9 @@ public sealed class ParkingTests
         string[] Of(string role) => [.. PermissionCatalog.Resources.Where(r => r.Resource.StartsWith("Parking"))
             .SelectMany(r => r.Actions.Select(a => new Permission { Resource = r.Resource, Action = a }))
             .Where(PermissionCatalog.RoleDefaults.Single(r => r.Name == role).Pick).Select(p => $"{p.Resource}.{p.Action}").Order()];
-        Assert.Equal(["ParkingIntake.Create"], Of("Parking Attendant"));
+        Assert.Equal(["ParkingBookings.View", "ParkingIntake.Create"], Of("Parking Attendant"));
         Assert.Equal(SupervisorRights.Order(), Of("Shift Supervisor"));
-        Assert.Equal(["ParkingLots.View", "ParkingRequests.View"], Of("Chief Accountant"));
+        Assert.Equal(["ParkingBookings.View", "ParkingLots.View", "ParkingReports.View", "ParkingRequests.View"], Of("Chief Accountant"));
         foreach (var role in new[] { "Manager", "Archive Manager", "Archive Officer", "Employee", "Supply Manager", "Warehouse Keeper", "Cashier", "Gate Officer" }) Assert.Empty(Of(role));
     }
 }

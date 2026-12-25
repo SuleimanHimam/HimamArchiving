@@ -30,7 +30,8 @@ public sealed record CarDetails(string DocumentKind, string? DocumentNumber, str
     DateOnly? ExpectedReturnDate, string? Note);
 
 /// <param name="RequestKey">Made once per form: sending it again returns the request already recorded.</param>
-public sealed record ReceiveCarRequest(Guid RequestKey, CarDetails Car);
+/// <param name="BookingId">The booking this car came by. Its document and mobile stand in for ones left empty.</param>
+public sealed record ReceiveCarRequest(Guid RequestKey, CarDetails Car, long? BookingId = null);
 
 /// <param name="Reason">Needed from the supervisor; not from whoever took the car in, inside their half hour.</param>
 public sealed record CorrectCarRequest(CarDetails Car, string RowVersion, string? Reason);

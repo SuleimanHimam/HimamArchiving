@@ -106,6 +106,8 @@
     "parkIntake": "Receive a car",
     "parkRequests": "Parking requests",
     "parkLots": "Car parks",
+    "parkBookings": "Bookings",
+    "parkReports": "Parking reports",
     "taxiDesk": "Departure permit",
     "taxiGate": "Taxi gate",
     "taxiPermits": "Departure permits",
@@ -3785,6 +3787,42 @@
       "name": "Type",
       "add": "New type",
       "none": "The list is empty"
+    },
+    "booking": {
+      "title": "Website bookings",
+      "search": "Booking, plate or driver, or the whole document number",
+      "number": "Booking no.",
+      "departure": "Departure",
+      "return": "Return",
+      "receive": "Take the car in",
+      "cancel": "Cancel booking",
+      "cancelled": "Booking {{number}} was cancelled",
+      "from": "From booking {{number}}. Check it with the driver, then fill in the rest.",
+      "without": "Take in without a booking",
+      "gone": "The booking is not available: its car was taken in, it was cancelled, or it is for another crossing.",
+      "folder": {
+        "waiting": "Expected",
+        "received": "Taken in",
+        "cancelled": "Cancelled"
+      },
+      "status": {
+        "Waiting": "Expected",
+        "Received": "Taken in",
+        "Cancelled": "Cancelled"
+      }
+    },
+    "report": {
+      "title": "Parking reports",
+      "requests": "All requests",
+      "summary": "Summary",
+      "movements": "Movements",
+      "present": "In the car parks now",
+      "count": "Count",
+      "standing": "Cars, without cancelled requests",
+      "cars": "Cars",
+      "at": "Time",
+      "act": "Movement",
+      "by": "Employee"
     }
   },
   "taxi": {

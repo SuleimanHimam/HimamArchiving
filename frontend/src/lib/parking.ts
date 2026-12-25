@@ -44,6 +44,24 @@ export interface ParkingQuery { folder?: string; search?: string; lotId?: number
 export interface LotSettingDto { locationId: number; name: string; siteId: number; siteName: string; capacity: number | null; present: number; isVip: boolean }
 export interface VehicleTypeDto { id: number; name: string; isActive: boolean }
 
+export type BookingStatus = 'Waiting' | 'Received' | 'Cancelled'
+/** What a traveller booked on the authority's website. */
+export interface BookingDto {
+  id: number; number: string; reference: string; siteName: string; status: BookingStatus; documentKind: DocumentKind; documentMasked: string; driverName: string
+  mobileMasked: string; plateNumber: string; vehicleTypeId: number; vehicleType: string; lotId: number; lotName: string; otherReceiverName: string | null
+  departureDate: string; returnDate: string; bookedAt: string; requestNumber: string | null; closedByName: string | null; closedAt: string | null
+  cancelReason: string | null; canCancel: boolean
+}
+export interface BookingListDto { page: Paged<BookingDto>; counts: { waiting: number; received: number; cancelled: number } }
+
+export type ParkingReport = 'requests' | 'summary' | 'movements' | 'present'
+export interface ParkingReportQuery { from?: string; to?: string; siteId?: number; status?: string }
+export interface ParkingTotal { key: string; count: number }
+export interface ParkingSummaryDto { count: number; byStatus: ParkingTotal[]; byLot: ParkingTotal[]; byParkedBy: ParkingTotal[]; byVehicleType: ParkingTotal[]; byDay: ParkingTotal[] }
+export interface ParkingMovementDto {
+  id: number; at: string; requestNumber: string; siteName: string; plateNumber: string; driverName: string; kind: RequestEventDto['kind']; byName: string; reason: string | null
+}
+
 /** Whose door a request is opened through: whoever took the car in, or whoever follows up. Each has its own permission. */
 export type Door = 'intake' | 'requests'
 
@@ -51,7 +69,7 @@ export const parking = {
   desk: () => d(api.get<IntakeDeskDto>('/parking/intake')),
   driver: (documentKind: DocumentKind, documentNumber: string) => d(api.post<KnownDriverDto | null>('/parking/intake/driver', { documentKind, documentNumber })),
   present: (plate: string) => d(api.get<{ number: string | null }>('/parking/intake/present', { params: { plate } })).then((r) => r.number),
-  receive: (requestKey: string, car: CarDetails) => d(api.post<ParkingRequestDto>('/parking/intake', { requestKey, car })),
+  receive: (requestKey: string, car: CarDetails, bookingId?: number) => d(api.post<ParkingRequestDto>('/parking/intake', { requestKey, car, bookingId })),
   mine: () => d(api.get<ParkingRequestDto[]>('/parking/intake/mine')),
 
   /** A POST: the search may be a document number, which must not be in an address. */
@@ -70,6 +88,16 @@ export const parking = {
     return d(api.post<PhotoDto>(`/parking/${door}/${id}/photos`, form))
   },
   slip: (door: Door, id: number) => d(api.post<Blob>(`/parking/${door}/${id}/slip`, null, { responseType: 'blob' })),
+
+  bookings: (q: Omit<ParkingQuery, 'lotId'>) => d(api.post<BookingListDto>('/parking/bookings/search', q)),
+  booking: (id: number) => d(api.get<BookingDto>(`/parking/bookings/${id}`)),
+  cancelBooking: (id: number, reason: string) => d(api.post<BookingDto>(`/parking/bookings/${id}/cancel`, { reason })),
+
+  reportCars: (report: 'requests' | 'present', q: ParkingReportQuery, page: number) => d(api.get<Paged<ParkingRequestDto>>(`/parking/reports/${report}`, { params: { ...q, page } })),
+  reportSummary: (q: ParkingReportQuery) => d(api.get<ParkingSummaryDto>('/parking/reports/summary', { params: q })),
+  reportMovements: (q: ParkingReportQuery, page: number) => d(api.get<Paged<ParkingMovementDto>>('/parking/reports/movements', { params: { ...q, page } })),
+  reportFile: (report: ParkingReport, format: 'pdf' | 'xlsx', q: ParkingReportQuery) =>
+    d(api.get<Blob>(`/parking/reports/${report}/file`, { params: { ...q, format }, responseType: 'blob' })),
 
   lots: () => d(api.get<LotSettingDto[]>('/parking/lots')),
   saveLot: (locationId: number, b: { capacity: number; isVip: boolean }) => d(api.put<void>(`/parking/lots/${locationId}`, b)),

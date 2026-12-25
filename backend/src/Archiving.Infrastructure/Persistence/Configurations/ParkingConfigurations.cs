@@ -60,6 +60,33 @@ internal sealed class ParkingRequestConfiguration : IEntityTypeConfiguration<Par
     }
 }
 
+internal sealed class ParkingBookingConfiguration : IEntityTypeConfiguration<ParkingBooking>
+{
+    public void Configure(EntityTypeBuilder<ParkingBooking> b)
+    {
+        b.Property(x => x.Number).HasMaxLength(32).IsRequired();
+        b.Property(x => x.ExternalReference).HasMaxLength(64).IsRequired();
+        b.Property(x => x.DocumentNumberEnc).HasMaxLength(512).IsRequired();
+        b.Property(x => x.DocumentHash).HasMaxLength(32).IsRequired();
+        b.Property(x => x.DriverName).HasMaxLength(200).IsRequired();
+        b.Property(x => x.MobileEnc).HasMaxLength(512).IsRequired();
+        b.Property(x => x.SearchKey).HasMaxLength(300).IsRequired();
+        b.Property(x => x.PlateNumber).HasMaxLength(20).IsRequired();
+        b.Property(x => x.PlateKey).HasMaxLength(20).IsRequired();
+        b.Property(x => x.OtherReceiverName).HasMaxLength(200);
+        b.Property(x => x.CancelReason).HasMaxLength(1000);
+        b.HasIndex(x => x.Number).IsUnique();
+        b.HasIndex(x => x.ExternalReference).IsUnique();
+        b.HasIndex(x => x.RequestId).IsUnique().HasFilter("[request_id] IS NOT NULL");
+        b.HasIndex(x => new { x.SiteId, x.Status });
+        b.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Lot).WithMany().HasForeignKey(x => x.LotId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.VehicleType).WithMany().HasForeignKey(x => x.VehicleTypeId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ParkingRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+        b.MapPlatformTable("parking", "parking_bookings");
+    }
+}
+
 internal sealed class RequestPhotoConfiguration : IEntityTypeConfiguration<RequestPhoto>
 {
     public void Configure(EntityTypeBuilder<RequestPhoto> b)
