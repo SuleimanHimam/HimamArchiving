@@ -1220,6 +1220,8 @@ public partial class HrPhase2Tests
         var me = AddEmployee(db, "T-1", userId: 5);
         me.SiteId = 40;
         if (on) db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.LocationPunch, Value = "true" });
+        // The punches are taken now, whatever day the tests run on: these employees have no weekend, so today is always a working day.
+        db.HrSettings.Add(new HrSetting { Key = HrSettingKeys.WeekendOf(EmployeeCategory.Civil), Value = "" });
         db.SaveChanges();
         return (db, me, new AttendanceService(db, new Scope(), new TestCurrentUser(), new NoopAuditWriter()));
     }
