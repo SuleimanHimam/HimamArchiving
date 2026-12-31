@@ -118,6 +118,15 @@ public sealed class EmployeesController(IEmployeeService employees) : Controller
         return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
     }
 
+    /// <summary>Corrects a category filed wrongly, with the reason.</summary>
+    [HttpPut("{id:long}/category")]
+    [HasPermission("Employees.Edit")]
+    public async Task<IActionResult> SetCategory(long id, [FromBody] SetEmployeeCategoryRequest request, CancellationToken ct)
+    {
+        var r = await employees.SetCategoryAsync(id, request, ct);
+        return r.Succeeded ? Ok(r.Value) : BadRequest(new { error = r.Error });
+    }
+
     /// <summary>Fills in the place of work of an employee registered without one. Changing it is a transfer.</summary>
     [HttpPut("{id:long}/site")]
     [HasPermission("Employees.Edit")]

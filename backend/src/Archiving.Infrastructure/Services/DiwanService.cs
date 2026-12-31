@@ -413,7 +413,7 @@ public sealed class DiwanService(
             r.Body ?? src.Body,
             src.Keywords,
             src.FileNumber,
-            r.Recipients), ct);
+            r.Recipients), ct, fromRegister: true);
         if (!composed.Succeeded) return Result<long>.Fail(composed.Error ?? "تعذّر إنشاء المراسلة الداخلية");
 
         var newId = composed.Value!.Id;

@@ -12,7 +12,8 @@ import { useDateFormat } from '../../lib/useCalendar'
 import { useToast } from '../../components/toast'
 import { canPrintMail, failMailPreview, previewInternalDraft } from '../../lib/mailPrint'
 import { closePreviewWindow } from '../../lib/reportTemplates'
-import { internalMail, Addressing, TargetKind, type RecipientInput } from '../../lib/internalMail'
+import { internalMail, mailHierarchy, Addressing, TargetKind, type MailReach, type RecipientInput } from '../../lib/internalMail'
+import MailExceptionDialog from '../../components/MailExceptionDialog'
 import { organization } from '../../lib/organization'
 import { diwan } from '../../lib/diwan'
 import { groups } from '../../lib/groups'
@@ -72,6 +73,9 @@ export default function InternalComposePage() {
   const [users, setUsers] = useState<SSOption[]>([])
   const [depts, setDepts] = useState<SSOption[]>([])
   const [grps, setGrps] = useState<SSOption[]>([])
+  // Whom the structure lets this sender address (authority meeting 28/12). The server re-checks every message.
+  const [reach, setReach] = useState<MailReach | null>(null)
+  const [askException, setAskException] = useState(false)
   const [attachments, setAttachments] = useState<File[]>([])
   // Matches the external register: content and attachments are separate panes, and the design
   // in use is reachable while writing rather than buried in settings.
@@ -90,6 +94,7 @@ export default function InternalComposePage() {
     organization.orgUnits().then((o) => setDepts(o.map((x) => ({ id: x.id, label: x.name })))).catch(() => { })
     // Only the groups this user belongs to: a group is addressable from inside it.
     groups.list(true, true).then((g) => setGrps(g.map((x) => ({ id: x.id, label: x.name })))).catch(() => { })
+    mailHierarchy.reach().then(setReach).catch(() => setReach(null))
     // An outgoing-only classification cannot apply to internal correspondence, so it is not offered.
     diwan.categories()
       .then((c) => setMailTypes(c.filter((x) => x.isActive && x.scope !== 'External').map((x) => ({ id: x.id, name: x.name }))))
@@ -111,11 +116,15 @@ export default function InternalComposePage() {
   // The pickers work on one flat option list, so the target kind is folded into the option id
   // and split back out when writing rows. `rows` stays the source of truth, which keeps submit
   // and reply prefill untouched.
-  const allTargets: SSOption[] = useMemo(() => [
-    ...users.map((o) => ({ ...o, id: enc(TargetKind.Employee, o.id) })),
-    ...depts.map((o) => ({ ...o, id: enc(TargetKind.Department, o.id), sub: t(KIND_LABEL[TargetKind.Department]) })),
-    ...grps.map((o) => ({ ...o, id: enc(TargetKind.Group, o.id), sub: t(KIND_LABEL[TargetKind.Group]) })),
-  ], [users, depts, grps, t])
+  const reachUsers = useMemo(() => new Set(reach?.enforced ? reach.userIds : users.map((u) => u.id)), [reach, users])
+  const allTargets: SSOption[] = useMemo(() => {
+    const unitOk = (id: number) => !reach?.enforced || reach.orgUnitIds.includes(id)
+    return [
+      ...users.filter((o) => reachUsers.has(o.id)).map((o) => ({ ...o, id: enc(TargetKind.Employee, o.id) })),
+      ...depts.filter((o) => unitOk(o.id)).map((o) => ({ ...o, id: enc(TargetKind.Department, o.id), sub: t(KIND_LABEL[TargetKind.Department]) })),
+      ...grps.map((o) => ({ ...o, id: enc(TargetKind.Group, o.id), sub: t(KIND_LABEL[TargetKind.Group]) })),
+    ]
+  }, [users, depts, grps, t, reach, reachUsers])
 
   const idsFor = (addressing: number) => rows
     .filter((r) => r.addressing === addressing && r.targetId)
@@ -294,6 +303,12 @@ export default function InternalComposePage() {
                 </label>
               )}
             </div>
+            {reach?.enforced && (
+              <p className="muted" style={{ gridColumn: '1 / -1', margin: 0, fontSize: '.85rem' }}>
+                {t('mailHierarchy.composeHint')}{' '}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAskException(true)}>{t('mailHierarchy.ask')}</button>
+              </p>
+            )}
             <button
               type="button"
               className="cx-bcc-toggle"
@@ -344,6 +359,7 @@ export default function InternalComposePage() {
           </nav>
 
           <DesignPickerDialog open={designOpen} onClose={() => setDesignOpen(false)} target={0} />
+          {askException && <MailExceptionDialog reachable={reachUsers} onClose={() => setAskException(false)} />}
 
           {tab === 'content' && <>
           <div className="cx-editor">

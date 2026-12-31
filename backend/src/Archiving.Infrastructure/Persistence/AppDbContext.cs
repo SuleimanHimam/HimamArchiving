@@ -133,6 +133,8 @@ public class AppDbContext : DbContext
     public DbSet<Archiving.Domain.Hr.CoverageRule> CoverageRules => Set<Archiving.Domain.Hr.CoverageRule>();
     public DbSet<Archiving.Domain.Hr.RefusedPunch> RefusedPunches => Set<Archiving.Domain.Hr.RefusedPunch>();
     public DbSet<Archiving.Domain.Hr.PunchCorrection> PunchCorrections => Set<Archiving.Domain.Hr.PunchCorrection>();
+    public DbSet<MailException> MailExceptions => Set<MailException>();
+    public DbSet<MailSetting> MailSettings => Set<MailSetting>();
     public DbSet<Archiving.Domain.Hr.AttendancePunch> AttendancePunches => Set<Archiving.Domain.Hr.AttendancePunch>();
     public DbSet<Archiving.Domain.Hr.AttendanceException> AttendanceExceptions => Set<Archiving.Domain.Hr.AttendanceException>();
     public DbSet<Archiving.Domain.Hr.AttendancePeriod> AttendancePeriods => Set<Archiving.Domain.Hr.AttendancePeriod>();
@@ -376,7 +378,10 @@ public class AppDbContext : DbContext
         b.Entity<DiwanAccess>().HasIndex(x => new { x.DiwanMailId, x.UserId }).IsUnique();
 
         // ---- Unique indexes ----
-        b.Entity<User>().HasIndex(x => x.Email).IsUnique();
+        // Empty e-mail is allowed (account-number sign-in), so uniqueness covers real addresses only.
+        b.Entity<User>().HasIndex(x => x.Email).IsUnique().HasFilter("[Email] <> ''");
+        b.Entity<User>().Property(x => x.AccountNumber).HasMaxLength(User.AccountNumberMaxLength);
+        b.Entity<User>().HasIndex(x => x.AccountNumber).IsUnique().HasFilter("[AccountNumber] IS NOT NULL");
         b.Entity<Role>().HasIndex(x => x.Name).IsUnique();
         b.Entity<Permission>().HasIndex(x => x.Code).IsUnique();
         b.Entity<Institution>().HasIndex(x => x.Code).IsUnique();

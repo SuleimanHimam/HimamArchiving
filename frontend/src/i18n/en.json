@@ -126,7 +126,8 @@
     "login": "Sign In",
     "loginAction": "Sign In to Diwan",
     "loginLoading": "Verifying...",
-    "email": "User name or email",
+    "email": "Account number",
+    "accountPlaceholder": "Account number",
     "password": "Password",
     "passwordPlaceholder": "••••••••",
     "autoFill": "Auto-fill",
@@ -140,8 +141,15 @@
     "subtitle": "Enter your credentials to access the Diwan.",
     "scanAgentLink": "Scan Agent",
     "loginSection": "AUTHENTICATION · Sign In",
+    "forceChange": {
+      "title": "Change your password",
+      "hint": "Your current password was set by the administrator. Choose your own before you continue.",
+      "current": "Temporary password",
+      "submit": "Save and continue",
+      "signOut": "Sign out"
+    },
     "errors": {
-      "required": "Please enter your email and password.",
+      "required": "Please enter your account number and password.",
       "networkError": "Cannot reach the server. Make sure the API is running.",
       "failed": "Login failed."
     },
@@ -1637,7 +1645,7 @@
     },
     "category": {
       "Military": "Military",
-      "Civil": "Civil",
+      "Civil": "Permanent",
       "Contract": "Contract",
       "DailyWage": "Daily wage"
     },
@@ -1707,6 +1715,8 @@
       "actingSeatUntil": "{{seat}} · {{unit}} (until {{until}})",
       "former": "{{name}} (former)",
       "gender": "Gender",
+      "correctCategory": "Correct the category",
+      "correctReason": "Reason for the correction (required)",
       "siteMissing": "No work site recorded",
       "sitePick": "Choose the work site",
       "siteOnceHint": "Recorded here once; after that it changes by an approved transfer."
@@ -1872,6 +1882,13 @@
       "working": "Working on the file… a large one may take a few minutes.",
       "confirm": "Add {{added}} employees and complete {{completed}}?",
       "confirmFailed": "The rows with an error ({{failed}}) stay out.",
+      "confirmAccounts": "{{n}} sign-in accounts are made with one-time passwords.",
+      "accounts": "Make a sign-in account for every employee who has none",
+      "accountsHint": "The user name is the employee number; the password is random, for one use, ends after 7 days, and is changed at the first sign-in.",
+      "slipsTitle": "Download the password slips now",
+      "slipsHint": "They are not shown again: the system does not keep them. Print them, hand each employee their own slip, then destroy the paper. A lost slip means resetting that password from user management.",
+      "slipsDownload": "Download the slips (PDF)",
+      "slipsFile": "sign-in_slips",
       "done": "{{added}} added, {{completed}} completed",
       "failed": "The file could not be imported",
       "checked": "Result of the check, nothing saved yet:",
@@ -1887,8 +1904,39 @@
         "added": "New",
         "completed": "Completed",
         "unchanged": "Unchanged",
-        "failed": "With an error"
+        "failed": "With an error",
+        "accounts": "Sign-in accounts"
       }
+    }
+  },
+  "mailHierarchy": {
+    "title": "Correspondence by the structure",
+    "hint": "An employee writes to their own unit and direct manager only. A manager writes to those under them, their own manager and managers of the same level. Anything else takes an exception the direct manager approves. Replies and registry referrals are not held to it.",
+    "enforce": "Apply the rule to internal correspondence",
+    "path": "Approval path of exception requests",
+    "pathHint": "A path from the workflow designer whose first step is the direct manager",
+    "active": "Exceptions in force",
+    "requester": "Requested by",
+    "target": "Person to write to",
+    "until": "Valid until",
+    "reason": "Reason",
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke the exception for {{name}}",
+    "revokeReason": "Reason for revoking (required)",
+    "revoked": "Exception revoked",
+    "composeHint": "The list shows whom you write to by the structure.",
+    "ask": "Ask for an exception to write to someone else",
+    "requestTitle": "Correspondence exception",
+    "requestHint": "To write to someone outside your unit or above your direct manager. The request goes to your direct manager's approval box and lasts until the date you pick.",
+    "send": "Send the request",
+    "requested": "Sent to your direct manager",
+    "requestFailed": "The request could not be sent",
+    "status": {
+      "Submitted": "Awaiting approval",
+      "Approved": "Approved",
+      "Rejected": "Rejected",
+      "Returned": "Returned",
+      "Revoked": "Revoked"
     }
   },
   "withdraw": {
@@ -1925,6 +1973,7 @@
       "recipient": "Recipient",
       "punchAt": "Punch asked for",
       "dayPunches": "Their punches that day",
+      "mailUntil": "Valid until",
       "disposalReason": "Reason for disposal",
       "disposalCommittee": "Disposal committee",
       "supplier": "Supplier",
@@ -2453,6 +2502,11 @@
       "substitute": "Substitute required",
       "monthly": "Monthly limit (hours)",
       "perMonth": "Monthly limit: {{hours}} hours",
+      "perRequest": "Longest single departure (hours)",
+      "perRequestShort": "One departure: {{hours}} hours at most",
+      "notice": "Filed at least this many days ahead",
+      "noticeShort": "Filed at least {{days}} days ahead",
+      "anyTime": "Any time",
       "yearTooSmall": "The yearly balance is {{year}} hours, while the monthly limit comes to {{months}} a year. The employee will be refused before the year is over. Enter {{months}}, or untick “deducts from the balance”."
     },
     "cal": {
@@ -2524,7 +2578,9 @@
       "noPay": "Your pay has not been entered yet.",
       "personal": "My personal details",
       "bank": "{{bank}} account",
-      "correct": "To correct anything, contact Personnel."
+      "correct": "You update your mobile and address yourself. For anything else, the bank account included, contact Personnel.",
+      "editContact": "Edit mobile and address",
+      "mobileKeep": "Leave empty to keep the number on file"
     },
     "punch": {
       "minMinutes": "Minutes between two punches, at least",
@@ -3914,6 +3970,9 @@
       "jobTitle": "Job title",
       "email": "E-mail",
       "emailHint": "The user signs in with it: tell them if you change it",
+      "accountNumber": "Account number",
+      "accountNumberHint": "The user signs in with it: tell them if you change it",
+      "emailOptional": "E-mail (optional)",
       "emailLocked": "Only the system administrator changes it"
     }
   }

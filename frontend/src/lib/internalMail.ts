@@ -143,3 +143,24 @@ export const CLASS_KEYS: Record<number, string> = Object.fromEntries(
 )
 // Directed-action names (mirror CorrespondenceActionType).
 export const ACTION_NAMES = ['ForAction', 'ForSigning', 'ForReview', 'ForInfo', 'ForReply', 'ForApproval', 'ForArchive'] as const
+
+// ── المراسلات حسب الهيكلية (authority meeting 28/12) ──
+/** Whom the caller may address without an exception. enforced false: everybody, as before. */
+export interface MailReach { enforced: boolean; userIds: number[]; orgUnitIds: number[] }
+export interface MailException {
+  id: number; requestNumber: string | null; requesterUserId: number; requesterName: string | null
+  targetUserId: number; targetName: string | null; reason: string; validUntil: string
+  status: 'Submitted' | 'Approved' | 'Rejected' | 'Returned' | 'Revoked'; isActive: boolean; decisionNote: string | null; createdAt: string
+}
+export interface MailHierarchySettings { enforced: boolean; exceptionWorkflowId: number | null }
+
+export const mailHierarchy = {
+  reach: () => api.get<MailReach>('/internal-mail/hierarchy/reach').then((r) => r.data),
+  mine: () => api.get<MailException[]>('/internal-mail/hierarchy/exceptions/mine').then((r) => r.data),
+  request: (b: { targetUserId: number; reason: string; validUntil: string }) =>
+    api.post<MailException>('/internal-mail/hierarchy/exceptions', b).then((r) => r.data),
+  settings: () => api.get<MailHierarchySettings>('/internal-mail/hierarchy/settings').then((r) => r.data),
+  saveSettings: (b: MailHierarchySettings) => api.put<MailHierarchySettings>('/internal-mail/hierarchy/settings', b).then((r) => r.data),
+  active: () => api.get<MailException[]>('/internal-mail/hierarchy/exceptions/active').then((r) => r.data),
+  revoke: (id: number, reason: string) => api.post<MailException>(`/internal-mail/hierarchy/exceptions/${id}/revoke`, { reason }).then((r) => r.data),
+}

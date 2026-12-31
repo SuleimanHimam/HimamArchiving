@@ -33,6 +33,10 @@ public sealed record ProfileDto(DateOnly? BirthDate, long? MaritalStatusId, stri
 public sealed record SaveProfileRequest(DateOnly? BirthDate, long? MaritalStatusId, string? Address,
     long? AppointmentTypeId, long? GradeId, string? NationalId, string? Mobile, string? RowVersion = null, string? Gender = null);
 
+/// <summary>What an employee corrects in their own file: mobile and address (authority meeting 28/12). Never the bank
+/// account. Mobile: null keeps the stored value, an empty string clears it.</summary>
+public sealed record SaveMyContactRequest(string? Mobile, string? Address, string? RowVersion = null);
+
 public sealed record FamilyMemberDto(long Id, string FullName, long RelationshipId, DateOnly? BirthDate, string? Notes, string RowVersion);
 public sealed record SaveFamilyMemberRequest(string FullName, long RelationshipId, DateOnly? BirthDate, string? Notes, string? RowVersion = null);
 
@@ -74,6 +78,8 @@ public interface IEmployeeFileService
     /// <summary>The caller's own file (self-service «بياناتي»), whatever their access scope.</summary>
     Task<Result<MyFileDto>> MineAsync(CancellationToken ct = default);
     Task<Result<ProfileDto>> SaveProfileAsync(long employeeId, SaveProfileRequest request, CancellationToken ct = default);
+    /// <summary>The caller's own mobile and address. Saved directly and audited.</summary>
+    Task<Result<ProfileDto>> SaveMyContactAsync(SaveMyContactRequest request, CancellationToken ct = default);
 
     Task<Result<FamilyMemberDto>> AddFamilyMemberAsync(long employeeId, SaveFamilyMemberRequest request, CancellationToken ct = default);
     Task<Result<FamilyMemberDto>> UpdateFamilyMemberAsync(long employeeId, long id, SaveFamilyMemberRequest request, CancellationToken ct = default);

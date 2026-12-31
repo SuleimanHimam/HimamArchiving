@@ -46,6 +46,12 @@ public sealed class HrMeController(IEmployeeFileService files) : ControllerBase
     [HttpGet("file")]
     [HasPermission("SelfService.View")]
     public async Task<IActionResult> File(CancellationToken ct) => this.From(await files.MineAsync(ct));
+
+    /// <summary>The caller's own mobile and address; the bank account stays with HR.</summary>
+    [HttpPut("contact")]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> Contact([FromBody] SaveMyContactRequest request, CancellationToken ct) =>
+        this.From(await files.SaveMyContactAsync(request, ct));
 }
 
 [ApiController]
@@ -64,11 +70,11 @@ public sealed class HrEmployeeImportController(IEmployeeImportService import) : 
     [HasPermission("Employees.Create")]
     [RequestSizeLimit(20_000_000)]
     public async Task<IActionResult> Import(IFormFile file, [FromQuery] long? annualLeaveTypeId, [FromQuery] long? casualLeaveTypeId,
-        CancellationToken ct, [FromQuery] bool dryRun = true)
+        CancellationToken ct, [FromQuery] bool dryRun = true, [FromQuery] bool createAccounts = false)
     {
         if (file is null || file.Length == 0) return BadRequest(new { error = "اختر ملف الموظفين" });
         await using var stream = file.OpenReadStream();
-        return this.From(await import.ImportAsync(stream, new EmployeeImportOptions(annualLeaveTypeId, casualLeaveTypeId, dryRun), ct));
+        return this.From(await import.ImportAsync(stream, new EmployeeImportOptions(annualLeaveTypeId, casualLeaveTypeId, dryRun, createAccounts), ct));
     }
 }
 

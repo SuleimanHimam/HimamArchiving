@@ -28,7 +28,8 @@ export default function LocationPunch() {
   const [leaving, setLeaving] = useState(false)
   const s = status.data
   if (!s) return null
-  if (!s.enabled) return <p className="muted" style={{ margin: 0 }}><Fingerprint size={14} aria-hidden /> {t('hrt.punch.off')}</p>
+  // Switched off at the authority (meeting 28/12: attendance comes from the devices), so nothing is offered.
+  if (!s.enabled) return null
 
   const placed = s.sites.filter((x) => x.hasLocation)
   const blocked = locationBlocked()

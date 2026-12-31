@@ -10,6 +10,7 @@ using Archiving.Domain.Hr;
 using Archiving.Infrastructure.Persistence;
 using Archiving.Infrastructure.Persistence.Interceptors;
 using Archiving.Infrastructure.Security.Crypto;
+using Archiving.Infrastructure.Services;
 using Archiving.Infrastructure.Services.Core;
 using Archiving.Infrastructure.Services.Hr;
 using Microsoft.EntityFrameworkCore;
@@ -81,15 +82,90 @@ public class EmployeeImportTests
         var audit = new NoopAuditWriter();
         return new EmployeeImportService(db, new EmployeeService(db, audit, scope),
             new EmployeeFileService(db, scope, audit, new SensitiveDataProtector(new FakeKms()), new TestCurrentUser()),
-            new LeaveService(db, scope, new TestCurrentUser(), audit, null!), scope, audit, NullLogger<EmployeeImportService>.Instance);
+            new LeaveService(db, scope, new TestCurrentUser(), audit, null!), scope, audit, NullLogger<EmployeeImportService>.Instance,
+            new UserAdminService(db, new FakePasswordHasher(), audit, scope, new TestCurrentUser()), new TestCurrentUser());
     }
 
-    private static async Task<EmployeeImportResult> ImportAsync(AppDbContext db, bool dryRun, object?[][] rows, IAccessScope? scope = null)
+    private static async Task<EmployeeImportResult> ImportAsync(AppDbContext db, bool dryRun, object?[][] rows, IAccessScope? scope = null,
+        bool accounts = false)
     {
         using var file = new MemoryStream(Workbook(rows));
-        var r = await Service(db, scope).ImportAsync(file, new EmployeeImportOptions(900, null, dryRun));
+        var r = await Service(db, scope).ImportAsync(file, new EmployeeImportOptions(900, null, dryRun, accounts));
         Assert.True(r.Succeeded, r.Error);
         return r.Value!;
+    }
+
+    // ---- accounts (authority meeting 28/12): the employee number signs in, with a random one-time password ----
+
+    [Fact]
+    public async Task Accounts_are_made_for_new_staff_with_one_time_passwords_on_slips()
+    {
+        var db = NewDb();
+        db.Roles.Add(new Role { Id = 7, Name = "Employee" });
+        db.SaveChanges();
+
+        var check = await ImportAsync(db, dryRun: true, [Row("T-1", "400000001"), Row("T-2", "400000002")], accounts: true);
+        Assert.Equal((2, null), (check.Accounts, check.CredentialsPdf));
+        Assert.Empty(db.Users.Where(u => u.AccountNumber != null));
+
+        var done = await ImportAsync(db, dryRun: false, [Row("T-1", "400000001"), Row("T-2", "400000002")], accounts: true);
+
+        Assert.Equal(2, done.Accounts);
+        Assert.StartsWith("JVBER", done.CredentialsPdf);   // a PDF
+        var made = db.Users.Where(u => u.AccountNumber != null).OrderBy(u => u.AccountNumber).ToList();
+        Assert.Equal(["T-1", "T-2"], made.Select(u => u.AccountNumber));
+        Assert.All(made, u =>
+        {
+            Assert.True(u.MustChangePassword);
+            Assert.NotNull(u.TemporaryPasswordExpiresAt);
+            Assert.Equal(string.Empty, u.Email);
+            Assert.Contains(db.UserRoles, ur => ur.UserId == u.Id && ur.RoleId == 7);
+        });
+        Assert.All(db.Employees.ToList(), e => Assert.Contains(made, u => u.Id == e.UserId));
+        // Two different passwords, neither kept in clear.
+        Assert.NotEqual(made[0].PasswordHash, made[1].PasswordHash);
+
+        // Uploading again makes nobody a second account.
+        var again = await ImportAsync(db, dryRun: false, [Row("T-1", "400000001"), Row("T-2", "400000002")], accounts: true);
+        Assert.Equal((0, null), (again.Accounts, again.CredentialsPdf));
+    }
+
+    [Fact]
+    public async Task An_existing_account_with_the_number_is_linked_not_duplicated_and_a_disabled_one_is_reported()
+    {
+        var db = NewDb();
+        db.Roles.Add(new Role { Id = 7, Name = "Employee" });
+        db.Users.Add(new User { Id = 50, FullName = "حساب سابق", AccountNumber = "T-1", IsActive = true });
+        db.Users.Add(new User { Id = 51, FullName = "حساب معطل", AccountNumber = "T-2", IsActive = false });
+        db.SaveChanges();
+
+        var r = await ImportAsync(db, dryRun: false, [Row("T-1", "400000001"), Row("T-2", "400000002")], accounts: true);
+
+        Assert.Equal(0, r.Accounts);
+        Assert.Equal(50, db.Employees.Single(e => e.EmployeeNumber == "T-1").UserId);
+        Assert.Contains(r.Issues, i => i.IsError && i.EmployeeNumber == "T-2" && i.Message.Contains("معطّل"));
+    }
+
+    [Fact]
+    public async Task Making_accounts_needs_the_right_to_add_users_and_military_is_refused()
+    {
+        var db = NewDb();
+        using var file = new MemoryStream(Workbook([Row("T-1", "400000001")]));
+        var refused = await Service(db, new NoUsersScope()).ImportAsync(file, new EmployeeImportOptions(900, null, true, CreateAccounts: true));
+        Assert.Contains("صلاحية إضافة المستخدمين", refused.Error);
+
+        var military = await ImportAsync(db, dryRun: true, [Row("T-1", "400000001", ("نوع التعيين", "عسكري"))]);
+        Assert.Contains(military.Issues, i => i.IsError && i.Message.Contains("غير معروف"));
+    }
+
+    private sealed class NoUsersScope : IAccessScope
+    {
+        public Task<bool> IsSystemAdminAsync(CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> HasPermissionAsync(string code, CancellationToken ct = default) => Task.FromResult(!code.StartsWith("Users."));
+        public Task<long?> OrgUnitIdAsync(CancellationToken ct = default) => Task.FromResult<long?>(null);
+        public Task<IReadOnlyList<long>> OrgUnitIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<long>>([]);
+        public Task<IReadOnlyList<long>> ManagedOrgUnitIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<long>>([]);
+        public Task<bool> SeesAllDocumentsAsync(CancellationToken ct = default) => Task.FromResult(false);
     }
 
     /// <summary>A row in the order of <see cref="Headings"/>, changed where a test needs it.</summary>

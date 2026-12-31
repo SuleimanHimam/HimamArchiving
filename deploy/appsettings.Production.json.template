@@ -80,8 +80,8 @@
   },
 
   "Email": {
-    "//": "E-mail notifications. Mode: Test (the default: messages are logged per person under Settings > E-mail and nothing is sent) | Smtp | Off. Links inside messages need App:PublicBaseUrl above.",
-    "Mode": "Test",
+    "//": "E-mail notifications. Off (the default: the institution uses in-system notifications only) | Test (messages are logged per person under Settings > E-mail, nothing is sent) | Smtp. Links inside messages need App:PublicBaseUrl above.",
+    "Mode": "Off",
     "//Host": "The outgoing mail server. Port 465 with SslOnConnect, or 587 with StartTls.",
     "Host": "",
     "Port": 465,

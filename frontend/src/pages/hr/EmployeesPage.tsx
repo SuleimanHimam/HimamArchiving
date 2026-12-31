@@ -160,7 +160,8 @@ function AddExistingForm({ onDone }: { onDone: () => void }) {
         <LabeledInput label={t('hr.employees.name')} required value={f.fullName} onChange={(e) => set('fullName', e.target.value)} containerClassName="field--wide" />
         <LabeledInput label={t('hr.employees.nameEn')} value={f.fullNameEn ?? ''} onChange={(e) => set('fullNameEn', e.target.value)} dir="ltr" />
         <LabeledSelect label={t('hr.employees.category')} value={f.category} onChange={(e) => set('category', e.target.value as EmployeeCategory)}>
-          {EMPLOYEE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
+          {/* No military staff at the authority today (meeting 28/12): not offered for a new record. */}
+          {EMPLOYEE_CATEGORIES.filter((c) => c !== 'Military').map((c) => <option key={c} value={c}>{t(`hr.category.${c}`)}</option>)}
         </LabeledSelect>
         <LabeledSelect label={t('hr.employees.unit')} required value={f.orgUnitId || ''} onChange={(e) => setF((x) => ({ ...x, orgUnitId: Number(e.target.value), positionId: null }))}>
           <option value="" />

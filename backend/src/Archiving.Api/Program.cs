@@ -142,6 +142,7 @@ if (hasSpa)
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseMiddleware<Archiving.Api.Common.PasswordChangeGateMiddleware>();
 app.UseMiddleware<Archiving.Api.Common.LastSeenMiddleware>();
 // Licence gate: after authentication, so /api/auth and the licence screens stay reachable on an
 // unlicensed instance and everything else answers per License:Enforcement.

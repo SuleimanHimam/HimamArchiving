@@ -354,3 +354,7 @@
   .login__card { animation: none; }
   .login__submit:hover:not(:disabled) { transform: none; }
 }
+
+/* A secondary button on the dark field (the forced password change). */
+.login__ghost { color: rgba(255, 255, 255, .85); border-color: rgba(255, 255, 255, .3); }
+.login__ghost:hover { color: #fff; background: rgba(255, 255, 255, .08); }

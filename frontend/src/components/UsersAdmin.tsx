@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo, Fragment } from 'react'
-import { ArrowRight, RefreshCw, Check, X, Search } from 'lucide-react'
+import { ArrowRight, Check, X, Search } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { motion, AnimatePresence } from 'motion/react'
@@ -28,29 +28,6 @@ import '../styles/forms.css'
 import '../pages/documents/documents.css'
 import '../pages/settings/settings.css'
 
-// ── Arabic → Latin transliteration for auto-email ─────────────────────────
-const TRANS: Record<string, string> = {
-  'ا':'a','أ':'a','إ':'i','آ':'aa','ء':'a','ئ':'y','ؤ':'w',
-  'ب':'b','ت':'t','ث':'th','ج':'j','ح':'h','خ':'kh',
-  'د':'d','ذ':'dh','ر':'r','ز':'z','س':'s','ش':'sh',
-  'ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh',
-  'ف':'f','ق':'q','ك':'k','ل':'l','م':'m','ن':'n',
-  'ه':'h','و':'w','ي':'y','ى':'a','ة':'a',
-}
-function latinize(s: string) {
-  return s
-    .replace(/[ً-ٰٟ]/g, '') // strip diacritics
-    .replace(/ال/g, '')                    // strip ال
-    .split('').map((c) => TRANS[c] ?? (/[a-z0-9]/i.test(c) ? c.toLowerCase() : '')).join('')
-}
-function buildEmail(first: string, family: string, domain: string) {
-  const f = latinize(first.trim())
-  const l = latinize(family.trim())
-  if (!f && !l) return ''
-  const user = [f, l].filter(Boolean).join('.')
-  return `${user}@${domain}`
-}
-
 /** Search key: case-folded, diacritic-free, with the letters Arabic typists spell either way
  *  (أ/إ/آ، ى، ة) folded together — so «مصطفى» finds «مصطفي» and «احمد» finds «أحمد». */
 function normalizeAr(s: string | null | undefined) {
@@ -70,23 +47,11 @@ const CLEARANCE = [
 ]
 const GENDER_LABELS: Record<string, string> = { Male: 'ذكر', Female: 'أنثى', NotSpecified: '—' }
 
-// Default email domain inferred from admin email (or fallback)
-function defaultDomain() {
-  const raw = localStorage.getItem('archiving.user')
-  try {
-    const u = raw ? JSON.parse(raw) : null
-    const em: string = u?.email ?? ''
-    const at = em.indexOf('@')
-    return at > 0 ? em.slice(at + 1) : 'archiving.local'
-  } catch { return 'archiving.local' }
-}
-
-const DOMAIN = defaultDomain()
-
 // ── Form shape ─────────────────────────────────────────────────────────────
 interface FormState {
   firstName: string; secondName: string; thirdName: string; familyName: string
-  email: string; emailAuto: boolean
+  accountNumber: string
+  email: string
   password: string; confirmPassword: string
   gender: 0 | 1 | 2
   nationalId: string
@@ -97,7 +62,7 @@ interface FormState {
 }
 const EMPTY: FormState = {
   firstName: '', secondName: '', thirdName: '', familyName: '',
-  email: '', emailAuto: true,
+  accountNumber: '', email: '',
   password: '', confirmPassword: '',
   gender: 0, nationalId: '',
   jobTitle: '', clearance: 1, orgUnitId: '', roleId: 0,
@@ -178,25 +143,8 @@ export default function UsersAdmin() {
 
   useEffect(() => { load() }, [load])
 
-  // Auto-generate email whenever name parts change
   function updateName(patch: Partial<FormState>) {
-    setForm((prev) => {
-      const next = { ...prev, ...patch }
-      if (next.emailAuto) {
-        next.email = buildEmail(next.firstName, next.familyName, DOMAIN)
-      }
-      return next
-    })
-  }
-
-  function setEmail(val: string) {
-    setForm((prev) => ({ ...prev, email: val, emailAuto: false }))
-  }
-  function resetEmailAuto() {
-    setForm((prev) => {
-      const email = buildEmail(prev.firstName, prev.familyName, DOMAIN)
-      return { ...prev, email, emailAuto: true }
-    })
+    setForm((prev) => ({ ...prev, ...patch }))
   }
 
   const pwMatch = form.password === form.confirmPassword
@@ -204,7 +152,7 @@ export default function UsersAdmin() {
   async function createUser(e: React.FormEvent) {
     e.preventDefault()
     if (!form.firstName.trim() || !form.familyName.trim()) { toast.error('الاسم الأول واسم العائلة مطلوبان'); return }
-    if (!form.email.trim())      { toast.error('البريد الإلكتروني مطلوب'); return }
+    if (!form.accountNumber.trim()) { toast.error('رقم الحساب مطلوب'); return }
     if (form.gender === 0)       { setGenderMissing(true); toast.error('اختر الجنس'); return }
     if (!isStrongPassword(form.password)) { toast.error('كلمة المرور غير قوية بما يكفي — راجع الشروط أسفل الحقل'); return }
     if (!pwMatch)                { toast.error('كلمتا المرور غير متطابقتين'); return }
@@ -226,7 +174,8 @@ export default function UsersAdmin() {
         familyName: form.familyName.trim() || null,
         gender:     form.gender,
         nationalId: form.nationalId.trim() || null,
-        email:      form.email.trim(),
+        accountNumber: form.accountNumber.trim(),
+        email:      form.email.trim() || null,
         password:   form.password,
         jobTitle:   form.jobTitle || null,
         clearance:  Number(form.clearance) as Confidentiality,
@@ -311,7 +260,7 @@ export default function UsersAdmin() {
   const filtered = useMemo(() => {
     const needle = normalizeAr(q)
     return inTab.filter((u) => {
-      if (needle && !normalizeAr([u.fullName, u.email, u.nationalId, u.jobTitle].join(' ')).includes(needle)) return false
+      if (needle && !normalizeAr([u.fullName, u.accountNumber, u.email, u.nationalId, u.jobTitle].join(' ')).includes(needle)) return false
       if (roleFilter && !u.roles.includes(roleFilter)) return false
       if (clearFilter && String(u.clearance) !== clearFilter) return false
       return true
@@ -326,7 +275,7 @@ export default function UsersAdmin() {
   // Excel-style per-column sort + value checklist over the loaded users.
   const columns = useMemo<ColumnDef<AdminUser>[]>(() => [
     { key: 'name',       accessor: (u) => u.fullName },
-    { key: 'email',      accessor: (u) => u.email },
+    { key: 'account',    accessor: (u) => u.accountNumber ?? '—' },
     { key: 'gender',     accessor: (u) => GENDER_LABELS[u.gender] ?? '—' },
     { key: 'nationalId', accessor: (u) => u.nationalId ?? '—' },
     // Own department only. The extra ones a user may act in are a different thing — they are
@@ -365,25 +314,19 @@ export default function UsersAdmin() {
         <LabeledInput label="اسم العائلة" required value={form.familyName} onChange={(e) => updateName({ familyName: e.target.value })} />
 
         {/* ── Row 2: contact & identity ── */}
-        {/* ── Email (auto-generated) ── */}
-        <div className="space-y-1">
-          {!form.emailAuto && (
-            <span className="field__inline-action">
-              <button
-                type="button"
-                className="email-auto-btn"
-                onClick={resetEmailAuto}
-                title="إعادة التوليد التلقائي من الاسم"
-              ><RefreshCw size={14} aria-hidden /> توليد تلقائي</button>
-            </span>
-          )}
-          <LabeledInput
-            label="البريد الإلكتروني" required type="email" dir="ltr"
-            value={form.email}
-            onChange={(e) => setEmail(e.target.value)}
-            hint={form.emailAuto && form.email ? 'تم التوليد من الاسم' : undefined}
-          />
-        </div>
+        {/* ── Account number: what the person signs in with (the employee number, or one the
+               institution issues). The e-mail is optional: there is no outside mail. ── */}
+        <LabeledInput
+          label="رقم الحساب" required dir="ltr" maxLength={30}
+          value={form.accountNumber}
+          onChange={(e) => setForm((p) => ({ ...p, accountNumber: e.target.value }))}
+          hint="الرقم الوظيفي، أو رقم تعطيه الهيئة لمن ليس له رقم وظيفي"
+        />
+        <LabeledInput
+          label="البريد الإلكتروني (اختياري)" type="email" dir="ltr"
+          value={form.email}
+          onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
+        />
 
         {/* ── National ID ── */}
         <LabeledInput
@@ -536,7 +479,7 @@ export default function UsersAdmin() {
             <tr>
               <ExpandHeadCell />
               <th><ColumnHeaderMenu label="الاسم الكامل" {...getColumnProps('name')} /></th>
-              <th><ColumnHeaderMenu label="البريد" {...getColumnProps('email')} /></th>
+              <th><ColumnHeaderMenu label="رقم الحساب" {...getColumnProps('account')} /></th>
               <th className="col-opt3"><ColumnHeaderMenu label="الجنس" {...getColumnProps('gender')} /></th>
               <th className="col-opt2"><ColumnHeaderMenu label="رقم الهوية" {...getColumnProps('nationalId')} /></th>
               <th><ColumnHeaderMenu label="القسم" {...getColumnProps('department')} /></th>
@@ -574,7 +517,7 @@ export default function UsersAdmin() {
                     column scrolled off and the register looked empty. Full value is in the
                     tooltip and, unclamped, in the expanded panel below. */}
                 <td className="u-name" title={u.fullName}>{u.fullName}</td>
-                <td className="mono u-email" dir="ltr" title={u.email}>{u.email}</td>
+                <td className="mono u-email" dir="ltr" title={u.accountNumber ?? ''}>{u.accountNumber ?? '—'}</td>
                 <td className="col-opt3">{GENDER_LABELS[u.gender] ?? '—'}</td>
                 <td className="mono col-opt2">{u.nationalId ?? '—'}</td>
                 {/* Extra departments are counted, not listed: a user in charge of four would
@@ -633,7 +576,8 @@ export default function UsersAdmin() {
               <ExpandedRow colSpan={10} expanded={open}>
                 <DetailFields>
                   <DetailField label="الاسم الكامل" wide><span className="u-wrap">{u.fullName}</span></DetailField>
-                  <DetailField label="البريد"><span className="mono" dir="ltr">{u.email}</span></DetailField>
+                  <DetailField label="رقم الحساب"><span className="mono" dir="ltr">{u.accountNumber ?? '—'}</span></DetailField>
+                  <DetailField label="البريد"><span className="mono" dir="ltr">{u.email || '—'}</span></DetailField>
                   <DetailField label="المسمى الوظيفي">{u.jobTitle || '—'}</DetailField>
                   <DetailField label="الجنس">{GENDER_LABELS[u.gender] ?? '—'}</DetailField>
                   <DetailField label="رقم الهوية"><span className="mono">{u.nationalId ?? '—'}</span></DetailField>

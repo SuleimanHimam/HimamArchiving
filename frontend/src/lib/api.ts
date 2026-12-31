@@ -36,6 +36,11 @@ api.interceptors.response.use(
       const status: number | undefined = error.response?.status
       connection.set(status === undefined || GATEWAY_DOWN.has(status))
     }
+    // The server refuses everything but the change while the password is one an administrator set.
+    if (error.response?.status === 403 && error.response?.data?.error === 'password_change_required'
+        && window.location.pathname !== '/change-password') {
+      window.location.replace('/change-password')
+    }
     if (error.response?.status === 401 && auth.isAuthenticated()) {
       auth.clear()
       window.location.replace('/login')

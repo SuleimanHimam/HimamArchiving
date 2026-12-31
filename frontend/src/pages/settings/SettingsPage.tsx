@@ -11,6 +11,7 @@ import BrandingSettings from '../../components/BrandingSettings'
 import GroupsSettings from '../../components/GroupsSettings'
 import LicenseSettings from '../../components/LicenseSettings'
 import EmailSettings from '../../components/EmailSettings'
+import MailHierarchySettings from '../../components/MailHierarchySettings'
 import SettingsNav from '../../components/SettingsNav'
 import { useSettingsSections } from './sections'
 import '../../styles/forms.css'
@@ -27,6 +28,7 @@ const PANELS: Record<string, () => React.ReactNode> = {
   mailTypes: () => <MailTypesSettings />,
   destructionMethods: () => <DestructionMethodsSettings />,
   email: () => <EmailSettings />,
+  mailHierarchy: () => <MailHierarchySettings />,
   license: () => <LicenseSettings />,
   about: () => <AboutSettings />,
 }

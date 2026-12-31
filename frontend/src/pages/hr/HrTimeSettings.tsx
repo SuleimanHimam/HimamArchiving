@@ -26,7 +26,7 @@ export function LeaveTypesSettings() {
   const empty: SaveLeaveType = {
     code: '', name: '', kind: 'Leave', unit: 'Days', deductsBalance: true, countWorkingDaysOnly: true, requiresSubstitute: false,
     annualEntitlement: 0, maxCarryOver: null, appliesToMilitary: true, appliesToCivil: true, appliesToContract: true, appliesToDailyWage: false,
-    workflowDefinitionId: null, isActive: true, monthlyLimitHours: null,
+    workflowDefinitionId: null, isActive: true, monthlyLimitHours: null, maxHoursPerRequest: null, minNoticeDays: null,
   }
   const [editing, setEditing] = useState<LeaveTypeDto | null>(null)
   const [f, setF] = useState<SaveLeaveType>(empty)
@@ -59,6 +59,8 @@ export function LeaveTypesSettings() {
                 <td>
                   {x.deductsBalance ? `${x.annualEntitlement} ${t(`hrt.unit.${x.unit}`)}` : t('hrt.leaveSet.noBalance')}
                   {x.monthlyLimitHours != null && <div className="muted">{t('hrt.leaveSet.perMonth', { hours: x.monthlyLimitHours })}</div>}
+                  {x.maxHoursPerRequest != null && <div className="muted">{t('hrt.leaveSet.perRequestShort', { hours: x.maxHoursPerRequest })}</div>}
+                  {x.minNoticeDays != null && <div className="muted">{t('hrt.leaveSet.noticeShort', { days: x.minNoticeDays })}</div>}
                 </td>
                 <td>{x.maxCarryOver ?? t('hrt.leaveSet.unlimited')}</td>
                 <td>{x.workflowDefinitionName ?? <span className="status-pill s-onhold">{t('hr.actions.noPath')}</span>}</td>
@@ -80,6 +82,7 @@ export function LeaveTypesSettings() {
               kind, unit: kind === 'Departure' ? 'Hours' : 'Days', deductsBalance: kind !== 'Mission' && f.deductsBalance,
               // The Authority's 7 hours, offered to a new type and free to change.
               monthlyLimitHours: kind === 'Departure' ? f.monthlyLimitHours ?? 7 : null,
+              maxHoursPerRequest: kind === 'Departure' ? f.maxHoursPerRequest : null,
             }) }}>
             {LEAVE_KINDS.map((k) => <option key={k} value={k}>{t(`hrt.kind.${k}`)}</option>)}
           </LabeledSelect>
@@ -91,6 +94,12 @@ export function LeaveTypesSettings() {
             <LabeledInput label={t('hrt.leaveSet.monthly')} type="number" step="0.5" min={0.5} max={300} dir="ltr" placeholder={t('hrt.leaveSet.unlimited')}
               value={f.monthlyLimitHours ?? ''} onChange={(e) => set({ monthlyLimitHours: e.target.value === '' ? null : Number(e.target.value) })} />
           )}
+          {f.kind === 'Departure' && (
+            <LabeledInput label={t('hrt.leaveSet.perRequest')} type="number" step="0.5" min={0.5} max={24} dir="ltr" placeholder={t('hrt.leaveSet.unlimited')}
+              value={f.maxHoursPerRequest ?? ''} onChange={(e) => set({ maxHoursPerRequest: e.target.value === '' ? null : Number(e.target.value) })} />
+          )}
+          <LabeledInput label={t('hrt.leaveSet.notice')} type="number" step="1" min={0} max={365} dir="ltr" placeholder={t('hrt.leaveSet.anyTime')}
+            value={f.minNoticeDays ?? ''} onChange={(e) => set({ minNoticeDays: e.target.value === '' ? null : Number(e.target.value) })} />
           <LabeledSelect label={t('hr.settings.workflow')} value={f.workflowDefinitionId ?? ''}
             onChange={(e) => set({ workflowDefinitionId: e.target.value ? Number(e.target.value) : null })}>
             <option value="">{t('hr.actions.noPath')}</option>

@@ -1,5 +1,7 @@
 namespace Archiving.Application.Features.Auth;
 
+/// <summary><c>Email</c> carries whatever the person typed: an account number, or an e-mail for older accounts.
+/// The name stays so existing clients keep working.</summary>
 public sealed record LoginRequest(string Email, string Password);
 
 public sealed record RefreshRequest(string RefreshToken);
@@ -34,7 +36,11 @@ public sealed record UserDto(
     /// positional fallback. Only ever populated for the signed-in user.</summary>
     long? DefaultPrintTemplateId = null,
     /// <summary>The same, for internal messages.</summary>
-    long? DefaultMailTemplateId = null);
+    long? DefaultMailTemplateId = null,
+    /// <summary>What the person signs in with. Null for accounts that still sign in by e-mail.</summary>
+    string? AccountNumber = null,
+    /// <summary>The password was set by an administrator; the client shows only the change screen.</summary>
+    bool MustChangePassword = false);
 
 /// <summary>The design to use for the caller's outgoing letters, or null to clear the choice.</summary>
 /// <param name="Target">Which register the choice is for — mirrors ReportTemplateTarget:

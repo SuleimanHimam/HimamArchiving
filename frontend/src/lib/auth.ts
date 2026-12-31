@@ -21,6 +21,10 @@ export interface AuthUser {
   defaultPrintTemplateId?: number | null
   /** The same, for internal messages. */
   defaultMailTemplateId?: number | null
+  /** What the person signs in with. null for accounts that still sign in by e-mail. */
+  accountNumber?: string | null
+  /** The password was set by an administrator: only the change screen is open until it is replaced. */
+  mustChangePassword?: boolean
 }
 
 const ACCESS = 'archiving.accessToken'

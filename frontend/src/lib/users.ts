@@ -13,7 +13,12 @@ export interface AdminUser {
   familyName: string | null
   gender: 'Male' | 'Female' | 'NotSpecified'
   nationalId: string | null
+  /** What the person signs in with. null for accounts that still sign in by e-mail. */
+  accountNumber: string | null
+  /** Empty when the account has none. */
   email: string
+  /** Still on a password an administrator set. */
+  mustChangePassword: boolean
   jobTitle: string
   clearance: string
   isActive: boolean
@@ -37,7 +42,8 @@ export interface CreateUser {
   familyName?: string | null
   gender: 0 | 1 | 2   // NotSpecified=0 Male=1 Female=2
   nationalId?: string | null
-  email: string
+  accountNumber: string
+  email: string | null
   password: string
   jobTitle?: string | null
   clearance: Confidentiality
@@ -45,12 +51,14 @@ export interface CreateUser {
   roleIds: number[]
 }
 
-/** What an administrator corrects on an account. The server lets only the system administrator change the e-mail. */
+/** What an administrator corrects on an account. The server lets only the system administrator change the
+ *  account number and the e-mail. */
 export interface UpdateUser {
   firstName: string | null
   secondName: string | null
   thirdName: string | null
   familyName: string | null
+  accountNumber?: string | null
   email: string
   jobTitle: string | null
 }

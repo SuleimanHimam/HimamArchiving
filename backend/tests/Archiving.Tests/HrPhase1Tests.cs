@@ -282,6 +282,25 @@ public class HrPhase1Tests
         Assert.Equal("قيمة M", m.LookupNames[c.Married]);
     }
 
+    // Authority meeting 28/12: the employee updates their own mobile and address, never the bank account.
+    [Fact]
+    public async Task An_employee_updates_their_own_mobile_and_address_and_the_number_is_not_audited()
+    {
+        var c = NewCtx();
+        var e = AddEmployee(c.Db, unit: UnitB);
+        var audit = new RecordingAudit();
+        var files = Files(c, audit, admin: false, units: UnitA);   // no reach into the register
+
+        var saved = await files.SaveMyContactAsync(new SaveMyContactRequest("0599005431", "  رام الله  "));
+        var kept = await files.SaveMyContactAsync(new SaveMyContactRequest(null, "أريحا", saved.Value!.RowVersion));
+
+        Assert.True(saved.Succeeded, saved.Error);
+        Assert.Equal(("••••5431", "أريحا"), (kept.Value!.MobileMasked, kept.Value.Address));
+        Assert.All(audit.Entries, x => Assert.DoesNotContain("0599005431", x.New ?? string.Empty));
+        Assert.Contains(audit.Entries, x => x.Action == "SelfUpdated" && x.Id == e.Id);
+        Assert.False((await files.SaveMyContactAsync(new SaveMyContactRequest("059-abc", null, kept.Value.RowVersion))).Succeeded);
+    }
+
     [Fact]
     public async Task An_employee_sees_only_their_decided_actions()
     {

@@ -1,9 +1,12 @@
-import type { ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
-import { UserRound } from 'lucide-react'
-import { hrApi, type MyFileDto } from '../../lib/hr'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Pencil, UserRound } from 'lucide-react'
+import { apiError, hrApi, type MyFileDto, type ProfileDto } from '../../lib/hr'
+import { auth } from '../../lib/auth'
+import { useToast } from '../../components/toast'
+import { LabeledInput, LabeledTextarea } from '../../components/ui/labeled-input'
 import { money } from '../../lib/hrTime'
 import { day } from '../../lib/hrHooks'
 import LocationPunch from './LocationPunch'
@@ -123,6 +126,7 @@ export function MyFileSection() {
             <Item key={b.id} label={t('hrt.me.bank', { bank: b.bankName })}><span dir="ltr">{b.accountMasked}</span></Item>
           ))}
         </div>
+        {auth.hasPermission('SelfService.Create') && <ContactEditor profile={p} />}
         <p className="muted">{t('hrt.me.correct')}</p>
         {m.file.family.length > 0 && (
           <>
@@ -144,5 +148,48 @@ export function MyFileSection() {
         )}
       </section>
     </>
+  )
+}
+
+/** The employee's own mobile and address (authority meeting 28/12). The bank account stays with HR. */
+function ContactEditor({ profile }: { profile: ProfileDto }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [mobile, setMobile] = useState('')
+  const [address, setAddress] = useState(profile.address ?? '')
+  const [busy, setBusy] = useState(false)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      // An empty mobile box keeps the number on file: it is shown masked and never sent back.
+      await hrApi.saveMyContact({ mobile: mobile.trim() || null, address: address.trim() || null, rowVersion: profile.rowVersion })
+      toast.success(t('hr.common.saved'))
+      setOpen(false); setMobile('')
+      await qc.invalidateQueries({ queryKey: MY_FILE })
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) } finally { setBusy(false) }
+  }
+
+  if (!open) return (
+    <div className="form-actions">
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setAddress(profile.address ?? ''); setOpen(true) }}>
+        <Pencil size={14} aria-hidden /> {t('hrt.me.editContact')}
+      </button>
+    </div>
+  )
+  return (
+    <form className="form-grid" onSubmit={save} style={{ marginTop: '.75rem' }}>
+      <LabeledInput label={t('hr.file.mobile')} dir="ltr" inputMode="tel" maxLength={32} value={mobile}
+        onChange={(e) => setMobile(e.target.value)} hint={t('hrt.me.mobileKeep')} />
+      <LabeledTextarea label={t('hr.file.address')} maxLength={500} value={address} onChange={(e) => setAddress(e.target.value)}
+        containerClassName="field--wide" />
+      <div className="form-actions">
+        <button className="btn btn-primary" disabled={busy}>{t('hr.common.save')}</button>
+        <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>{t('hr.common.cancel')}</button>
+      </div>
+    </form>
   )
 }

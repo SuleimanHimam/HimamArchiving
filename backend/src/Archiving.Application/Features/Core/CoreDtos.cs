@@ -31,6 +31,9 @@ public sealed record LinkEmployeeAccountRequest(long? UserId, string? RowVersion
 
 public sealed record SetEmployeeSiteRequest(long SiteId, string? RowVersion);
 
+/// <summary>HR correcting a category filed wrongly (مثبّت، عقد، مياومة). The reason is kept in the audit trail.</summary>
+public sealed record SetEmployeeCategoryRequest(string Category, string? Reason, string? RowVersion);
+
 /// <summary>The same for several at once. Those who already have one are left as they are.</summary>
 public sealed record FillEmployeeSitesRequest(long SiteId, IReadOnlyList<long> EmployeeIds);
 public sealed record FillEmployeeSitesResult(int Filled, int Skipped);
@@ -73,6 +76,7 @@ public interface IEmployeeService
     /// approved transfer, like the grade and the appointment type.</summary>
     Task<Result<FillEmployeeSitesResult>> FillSitesAsync(FillEmployeeSitesRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> SetSiteAsync(long id, SetEmployeeSiteRequest request, CancellationToken ct = default);
+    Task<Result<EmployeeDto>> SetCategoryAsync(long id, SetEmployeeCategoryRequest request, CancellationToken ct = default);
     Task<Result<EmployeeDto>> LinkAccountAsync(long id, LinkEmployeeAccountRequest request, CancellationToken ct = default);
     Task<IReadOnlyList<LinkedAccountDto>> LinkedAccountsAsync(CancellationToken ct = default);
 }
