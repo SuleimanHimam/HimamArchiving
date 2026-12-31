@@ -162,6 +162,29 @@ public class AccountNumberLoginTests
         Assert.False((await Auth(db).RefreshAsync(new RefreshRequest(session.RefreshToken), null)).Succeeded);
     }
 
+    [Fact]
+    public async Task An_unused_temporary_password_stops_working_after_its_days()
+    {
+        var db = NewDb();
+        var id = (await Users(db).CreateUserAsync(NewUser("6001"))).Value!.Id;
+        Assert.True((await Login(db, "6001")).Succeeded);
+
+        db.Users.Single(u => u.Id == id).TemporaryPasswordExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        db.SaveChanges();
+
+        Assert.Contains("انتهت صلاحية", (await Login(db, "6001")).Error);
+    }
+
+    [Fact]
+    public void Generated_one_time_passwords_are_strong_unambiguous_and_differ()
+    {
+        var made = Enumerable.Range(0, 200).Select(_ => PasswordPolicy.GenerateTemporary()).ToList();
+
+        Assert.All(made, p => Assert.True(PasswordPolicy.IsStrong(p, out _), p));
+        Assert.All(made, p => Assert.DoesNotContain(p, c => "0O1lI".Contains(c)));
+        Assert.Equal(made.Count, made.Distinct().Count());
+    }
+
     // ── Changing the number ───────────────────────────────────────────────────
 
     [Fact]

@@ -29,7 +29,21 @@ public class User : SoftDeleteEntity
     /// their own, the API refuses everything except changing it.</summary>
     public bool MustChangePassword { get; set; }
 
+    /// <summary>When a password an administrator set stops working if it was never replaced. Null once the person chose
+    /// their own.</summary>
+    public DateTime? TemporaryPasswordExpiresAt { get; set; }
+
     public const int AccountNumberMaxLength = 30;
+    /// <summary>How long a one-time password handed to someone stays usable.</summary>
+    public const int TemporaryPasswordDays = 7;
+
+    /// <summary>A password somebody else chose: replaced at the first sign-in, and dead after <see cref="TemporaryPasswordDays"/>.</summary>
+    public void SetTemporaryPassword(string hash, DateTime nowUtc)
+    {
+        PasswordHash = hash;
+        MustChangePassword = true;
+        TemporaryPasswordExpiresAt = nowUtc.AddDays(TemporaryPasswordDays);
+    }
 
     public string? Phone { get; set; }
     public string JobTitle { get; set; } = string.Empty;

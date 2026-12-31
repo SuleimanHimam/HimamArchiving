@@ -7,7 +7,9 @@ namespace Archiving.Application.Common.Interfaces;
 /// tracking, threaded replies (conversation), archiving, and search.</summary>
 public interface IInternalMailService
 {
-    Task<Result<InternalDetailDto>> ComposeAsync(ComposeInternalRequest request, CancellationToken ct = default);
+    /// <param name="fromRegister">The registry referring an incoming letter: not held to the hierarchy, since distributing
+    /// mail is the registry's work. No other caller sets it.</param>
+    Task<Result<InternalDetailDto>> ComposeAsync(ComposeInternalRequest request, CancellationToken ct = default, bool fromRegister = false);
     Task<Result<InternalDetailDto>> ReplyAsync(long id, ReplyInternalRequest request, CancellationToken ct = default);
     Task<Result<InternalDetailDto>> ForwardAsync(long id, ForwardInternalRequest request, CancellationToken ct = default);
 

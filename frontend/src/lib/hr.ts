@@ -80,6 +80,10 @@ export interface EmployeeImportIssue { row: number; employeeNumber: string | nul
 export interface EmployeeImportResult {
   dryRun: boolean; rows: number; added: number; completed: number; unchanged: number; failed: number
   issues: EmployeeImportIssue[]; notStored: string[]
+  /** Accounts made, or that the check would make. */
+  accounts: number
+  /** The one-time passwords as printable slips (PDF, base64). Only in the answer of the upload that made them. */
+  credentialsPdf: string | null
 }
 
 export interface FamilyMemberDto { id: number; fullName: string; relationshipId: number; birthDate: string | null; notes: string | null; rowVersion: string }
@@ -164,16 +168,20 @@ export const hrApi = {
   createEmployee: (b: SaveEmployee) => d(api.post<EmployeeDto>('/core/employees', b)),
   employeeTemplate: () => api.get('/hr/employees/import/template', { responseType: 'blob' }).then((r) => r.data as Blob),
   /** With dryRun the file is checked and nothing is written. Thousands of rows take minutes, so there is no time limit. */
-  importEmployees: (file: File, o: { annualLeaveTypeId: string; casualLeaveTypeId: string; dryRun: boolean }) => {
+  importEmployees: (file: File, o: { annualLeaveTypeId: string; casualLeaveTypeId: string; dryRun: boolean; createAccounts: boolean }) => {
     const form = new FormData()
     form.append('file', file)
     return api.post<EmployeeImportResult>('/hr/employees/import', form, {
       timeout: 0,
-      params: { dryRun: o.dryRun, annualLeaveTypeId: o.annualLeaveTypeId || undefined, casualLeaveTypeId: o.casualLeaveTypeId || undefined },
+      params: { dryRun: o.dryRun, annualLeaveTypeId: o.annualLeaveTypeId || undefined, casualLeaveTypeId: o.casualLeaveTypeId || undefined,
+        createAccounts: o.createAccounts || undefined },
     }).then((r) => r.data)
   },
   /** Fills in the work site of somebody registered without one (Employees.Edit); changing it is a transfer. */
   setSite: (id: number, siteId: number, rowVersion: string) => d(api.put<EmployeeDto>(`/core/employees/${id}/site`, { siteId, rowVersion })),
+  /** HR correcting a category filed wrongly; the reason goes to the audit trail. */
+  setCategory: (id: number, category: EmployeeCategory, reason: string, rowVersion: string) =>
+    d(api.put<EmployeeDto>(`/core/employees/${id}/category`, { category, reason, rowVersion })),
   /** The same for several at once; those who already have a place of work keep it. */
   fillSites: (siteId: number, employeeIds: number[]) => d(api.put<{ filled: number; skipped: number }>('/core/employees/sites', { siteId, employeeIds })),
   /** Links (or with null unlinks) the login account the employee signs in with (Employees.Edit; audited). */

@@ -1645,7 +1645,7 @@
     },
     "category": {
       "Military": "Military",
-      "Civil": "Civil",
+      "Civil": "Permanent",
       "Contract": "Contract",
       "DailyWage": "Daily wage"
     },
@@ -1715,6 +1715,8 @@
       "actingSeatUntil": "{{seat}} · {{unit}} (until {{until}})",
       "former": "{{name}} (former)",
       "gender": "Gender",
+      "correctCategory": "Correct the category",
+      "correctReason": "Reason for the correction (required)",
       "siteMissing": "No work site recorded",
       "sitePick": "Choose the work site",
       "siteOnceHint": "Recorded here once; after that it changes by an approved transfer."
@@ -1880,6 +1882,13 @@
       "working": "Working on the file… a large one may take a few minutes.",
       "confirm": "Add {{added}} employees and complete {{completed}}?",
       "confirmFailed": "The rows with an error ({{failed}}) stay out.",
+      "confirmAccounts": "{{n}} sign-in accounts are made with one-time passwords.",
+      "accounts": "Make a sign-in account for every employee who has none",
+      "accountsHint": "The user name is the employee number; the password is random, for one use, ends after 7 days, and is changed at the first sign-in.",
+      "slipsTitle": "Download the password slips now",
+      "slipsHint": "They are not shown again: the system does not keep them. Print them, hand each employee their own slip, then destroy the paper. A lost slip means resetting that password from user management.",
+      "slipsDownload": "Download the slips (PDF)",
+      "slipsFile": "sign-in_slips",
       "done": "{{added}} added, {{completed}} completed",
       "failed": "The file could not be imported",
       "checked": "Result of the check, nothing saved yet:",
@@ -1895,8 +1904,39 @@
         "added": "New",
         "completed": "Completed",
         "unchanged": "Unchanged",
-        "failed": "With an error"
+        "failed": "With an error",
+        "accounts": "Sign-in accounts"
       }
+    }
+  },
+  "mailHierarchy": {
+    "title": "Correspondence by the structure",
+    "hint": "An employee writes to their own unit and direct manager only. A manager writes to those under them, their own manager and managers of the same level. Anything else takes an exception the direct manager approves. Replies and registry referrals are not held to it.",
+    "enforce": "Apply the rule to internal correspondence",
+    "path": "Approval path of exception requests",
+    "pathHint": "A path from the workflow designer whose first step is the direct manager",
+    "active": "Exceptions in force",
+    "requester": "Requested by",
+    "target": "Person to write to",
+    "until": "Valid until",
+    "reason": "Reason",
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke the exception for {{name}}",
+    "revokeReason": "Reason for revoking (required)",
+    "revoked": "Exception revoked",
+    "composeHint": "The list shows whom you write to by the structure.",
+    "ask": "Ask for an exception to write to someone else",
+    "requestTitle": "Correspondence exception",
+    "requestHint": "To write to someone outside your unit or above your direct manager. The request goes to your direct manager's approval box and lasts until the date you pick.",
+    "send": "Send the request",
+    "requested": "Sent to your direct manager",
+    "requestFailed": "The request could not be sent",
+    "status": {
+      "Submitted": "Awaiting approval",
+      "Approved": "Approved",
+      "Rejected": "Rejected",
+      "Returned": "Returned",
+      "Revoked": "Revoked"
     }
   },
   "withdraw": {
@@ -1933,6 +1973,7 @@
       "recipient": "Recipient",
       "punchAt": "Punch asked for",
       "dayPunches": "Their punches that day",
+      "mailUntil": "Valid until",
       "disposalReason": "Reason for disposal",
       "disposalCommittee": "Disposal committee",
       "supplier": "Supplier",

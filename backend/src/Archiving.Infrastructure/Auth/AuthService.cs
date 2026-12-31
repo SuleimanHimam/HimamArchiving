@@ -50,6 +50,9 @@ public sealed class AuthService(
         if (!user.IsActive)
             return Result<AuthResponse>.Fail("الحساب غير مفعّل"); // account disabled
 
+        if (user.MustChangePassword && user.TemporaryPasswordExpiresAt is { } expires && expires < DateTime.UtcNow)
+            return Result<AuthResponse>.Fail("انتهت صلاحية كلمة المرور المؤقتة. اطلب كلمة مرور جديدة من مدير النظام أو الموارد البشرية");
+
         user.LastLoginAt = DateTime.UtcNow;
         var response = await IssueAsync(user, ip, ct);
         return Result<AuthResponse>.Ok(response);
@@ -120,6 +123,7 @@ public sealed class AuthService(
 
         user.PasswordHash = hasher.Hash(newPassword);
         user.MustChangePassword = false;
+        user.TemporaryPasswordExpiresAt = null;
 
         // Changing a password invalidates every other session: any refresh token still
         // outstanding would otherwise keep a compromised sign-in alive.

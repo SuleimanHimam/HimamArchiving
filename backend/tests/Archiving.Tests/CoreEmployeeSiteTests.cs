@@ -126,6 +126,27 @@ public class CoreEmployeeSiteTests
         Assert.Equal("مكان العمل مطلوب", (await svc.UpdateAsync(created.Id, Request(rowVersion: created.RowVersion) with { SiteId = null })).Error);
     }
 
+    // Authority meeting 28/12: HR corrects a category filed wrongly, with the reason; no military category.
+    [Fact]
+    public async Task Hr_corrects_a_category_with_a_reason_within_its_scope()
+    {
+        using var db = NewDb();
+        var e = new Employee { EmployeeNumber = "T-0010", FullName = "موظف عقد", OrgUnitId = UnitA, JobTitle = "محاسب", Category = EmployeeCategory.Contract };
+        db.Employees.Add(e);
+        await db.SaveChangesAsync();
+        var version = Convert.ToBase64String(e.RowVersion);
+        SetEmployeeCategoryRequest To(string category, string? reason = "خطأ في ملف الهيئة") => new(category, reason, version);
+
+        Assert.False((await Employees(db, admin: false, UnitB).SetCategoryAsync(e.Id, To("Civil"))).Succeeded);
+        Assert.Contains("سبب", (await Employees(db).SetCategoryAsync(e.Id, To("Civil", " "))).Error);
+        Assert.Contains("غير صالحة", (await Employees(db).SetCategoryAsync(e.Id, To("Military"))).Error);
+        Assert.Contains("نفسها", (await Employees(db).SetCategoryAsync(e.Id, To("Contract"))).Error);
+
+        var set = await Employees(db).SetCategoryAsync(e.Id, To("DailyWage"));
+        Assert.True(set.Succeeded, set.Error);
+        Assert.Equal(EmployeeCategory.DailyWage, (await db.Employees.AsNoTracking().SingleAsync()).Category);
+    }
+
     [Fact]
     public async Task A_missing_place_of_work_is_filled_in_once()
     {

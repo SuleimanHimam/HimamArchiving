@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Upload } from 'lucide-react'
+import { Download, KeyRound, Upload } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import { apiError, hrApi, type EmployeeImportResult } from '../../lib/hr'
 import { hrTime } from '../../lib/hrTime'
@@ -22,6 +22,10 @@ export default function EmployeeImport({ onDone }: { onDone: () => void }) {
 
   const [annual, setAnnual] = useState('')
   const [casual, setCasual] = useState('')
+  const canAccounts = auth.hasPermission('Users.Create')
+  const [accounts, setAccounts] = useState(canAccounts)
+  // The one-time passwords, kept in this page only until it is left: the server holds hashes and cannot show them again.
+  const [slips, setSlips] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [result, setResult] = useState<EmployeeImportResult | null>(null)
   const [busy, setBusy] = useState(false)
@@ -40,8 +44,9 @@ export default function EmployeeImport({ onDone }: { onDone: () => void }) {
   async function send(f: File, dryRun: boolean) {
     setBusy(true)
     try {
-      const r = await hrApi.importEmployees(f, { annualLeaveTypeId: annual, casualLeaveTypeId: casual, dryRun })
+      const r = await hrApi.importEmployees(f, { annualLeaveTypeId: annual, casualLeaveTypeId: casual, dryRun, createAccounts: accounts && canAccounts })
       setResult(r)
+      if (r.credentialsPdf) setSlips(r.credentialsPdf)
       if (!dryRun) {
         toast.success(t('hr.import.done', { added: r.added, completed: r.completed }))
         await qc.invalidateQueries({ queryKey: ['hr'] })
@@ -60,9 +65,21 @@ export default function EmployeeImport({ onDone }: { onDone: () => void }) {
     void send(f, true)
   }
 
+  function downloadSlips() {
+    if (!slips) return
+    const bytes = Uint8Array.from(atob(slips), (c) => c.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${t('hr.import.slipsFile')}.pdf`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   async function write() {
     if (!file || !result) return
     const message = t('hr.import.confirm', { added: result.added, completed: result.completed })
+      + (result.accounts > 0 ? ` ${t('hr.import.confirmAccounts', { n: result.accounts })}` : '')
       + (result.failed > 0 ? ` ${t('hr.import.confirmFailed', { failed: result.failed })}` : '')
     if (await confirm({ message })) await send(file, false)
   }
@@ -87,6 +104,12 @@ export default function EmployeeImport({ onDone }: { onDone: () => void }) {
           </LabeledSelect>
         </div>
       )}
+      {canAccounts && (
+        <label style={{ display: 'flex', gap: '.5rem', alignItems: 'flex-start', marginBlock: '.5rem' }}>
+          <input type="checkbox" checked={accounts} onChange={(e) => { setAccounts(e.target.checked); setResult(null) }} />
+          <span>{t('hr.import.accounts')}<br /><span className="muted">{t('hr.import.accountsHint')}</span></span>
+        </label>
+      )}
       <div className="form-actions">
         <button type="button" className="btn btn-ghost" onClick={template}><Download size={15} aria-hidden /> {t('hr.import.template')}</button>
         <button type="button" className={ready ? 'btn btn-ghost' : 'btn btn-primary'} disabled={busy} onClick={() => picker.current?.click()}>
@@ -104,6 +127,13 @@ export default function EmployeeImport({ onDone }: { onDone: () => void }) {
         <input ref={picker} type="file" accept=".xlsx" hidden onChange={pick} aria-label={t('hr.import.choose')} />
       </div>
 
+      {slips && (
+        <div role="alert" className="doc-card" style={{ borderInlineStart: '4px solid var(--seal)', marginBlock: '.75rem' }}>
+          <strong>{t('hr.import.slipsTitle')}</strong>
+          <p className="muted" style={{ margin: '.35rem 0 .6rem' }}>{t('hr.import.slipsHint')}</p>
+          <button type="button" className="btn btn-primary" onClick={downloadSlips}><KeyRound size={15} aria-hidden /> {t('hr.import.slipsDownload')}</button>
+        </div>
+      )}
       {busy && <p className="muted" role="status">{t('hr.import.working')}</p>}
       {result && !busy && <Outcome result={result} fileName={file?.name ?? ''} />}
     </section>
@@ -112,7 +142,7 @@ export default function EmployeeImport({ onDone }: { onDone: () => void }) {
 
 function Outcome({ result: r, fileName }: { result: EmployeeImportResult; fileName: string }) {
   const { t } = useTranslation()
-  const counts = [['added', r.added], ['completed', r.completed], ['unchanged', r.unchanged], ['failed', r.failed]] as const
+  const counts = [['added', r.added], ['completed', r.completed], ['unchanged', r.unchanged], ['failed', r.failed], ['accounts', r.accounts]] as const
   return (
     <>
       <p role="status">

@@ -70,11 +70,11 @@ public sealed class HrEmployeeImportController(IEmployeeImportService import) : 
     [HasPermission("Employees.Create")]
     [RequestSizeLimit(20_000_000)]
     public async Task<IActionResult> Import(IFormFile file, [FromQuery] long? annualLeaveTypeId, [FromQuery] long? casualLeaveTypeId,
-        CancellationToken ct, [FromQuery] bool dryRun = true)
+        CancellationToken ct, [FromQuery] bool dryRun = true, [FromQuery] bool createAccounts = false)
     {
         if (file is null || file.Length == 0) return BadRequest(new { error = "اختر ملف الموظفين" });
         await using var stream = file.OpenReadStream();
-        return this.From(await import.ImportAsync(stream, new EmployeeImportOptions(annualLeaveTypeId, casualLeaveTypeId, dryRun), ct));
+        return this.From(await import.ImportAsync(stream, new EmployeeImportOptions(annualLeaveTypeId, casualLeaveTypeId, dryRun, createAccounts), ct));
     }
 }
 

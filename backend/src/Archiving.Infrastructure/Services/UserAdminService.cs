@@ -53,7 +53,7 @@ public sealed class UserAdminService(
     }
 
     /// <summary>The one role a department head may hand out.</summary>
-    private const string StaffRole = "Employee";
+    internal const string StaffRole = "Employee";
 
     /// <summary>
     /// Whether this caller may assign these roles, with the reason if not.
@@ -183,14 +183,13 @@ public sealed class UserAdminService(
             NationalId   = r.NationalId?.Trim(),
             Email        = email,
             AccountNumber = number,
-            // The administrator chose this password, so the person replaces it on first sign-in.
-            MustChangePassword = true,
             JobTitle     = r.JobTitle?.Trim() ?? string.Empty,
             OrgUnitId    = orgUnitId,
-            PasswordHash = hasher.Hash(r.Password),
             Clearance    = r.Clearance,
             IsActive     = true,
         };
+        // The administrator chose this password, so the person replaces it on first sign-in.
+        user.SetTemporaryPassword(hasher.Hash(r.Password), DateTime.UtcNow);
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
 
@@ -211,7 +210,7 @@ public sealed class UserAdminService(
     private const string AccountNumberTaken = "رقم الحساب مستخدم مسبقًا";
 
     /// <summary>Letters, digits and «-» only: it is typed on a sign-in screen, often on a phone.</summary>
-    private static string? AccountNumberError(string number) =>
+    internal static string? AccountNumberError(string number) =>
         number.Length == 0 ? "رقم الحساب مطلوب"
         : number.Length > User.AccountNumberMaxLength ? $"رقم الحساب {User.AccountNumberMaxLength} حرفاً على الأكثر"
         : number.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-')) ? "رقم الحساب أرقام وحروف إنجليزية فقط"
@@ -310,10 +309,9 @@ public sealed class UserAdminService(
         if (user is null) return Result<bool>.Fail("المستخدم غير موجود");
         if (await DenyReasonAsync(user, ct) is { } denied) return Result<bool>.Fail(denied);
 
-        user.PasswordHash = hasher.Hash(newPassword);
         // Chosen by somebody else, so the person replaces it at the next sign-in, and any session still open
         // on the old one ends.
-        user.MustChangePassword = true;
+        user.SetTemporaryPassword(hasher.Hash(newPassword), DateTime.UtcNow);
         var live = await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct);
         foreach (var t in live) t.RevokedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);

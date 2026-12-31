@@ -128,6 +128,30 @@ public sealed class EmployeeService(AppDbContext db, IAuditWriter audit, IAccess
         return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
     }
 
+    /// <summary>The categories in use at the authority (meeting 28/12): no military staff.</summary>
+    private static readonly EmployeeCategory[] Correctable = [EmployeeCategory.Civil, EmployeeCategory.Contract, EmployeeCategory.DailyWage];
+
+    public async Task<Result<EmployeeDto>> SetCategoryAsync(long id, SetEmployeeCategoryRequest r, CancellationToken ct = default)
+    {
+        if (!await (await ScopedAsync(ct)).AnyAsync(x => x.Id == id, ct)) return Result<EmployeeDto>.Fail(NotFound);
+        if (!Enum.TryParse<EmployeeCategory>(r.Category, ignoreCase: true, out var category) || !Correctable.Contains(category))
+            return Result<EmployeeDto>.Fail("الفئة غير صالحة. المقبول: مثبّت، عقد، مياومة");
+        var reason = CoreGuards.Clean(r.Reason);
+        if (reason.Length is 0 or > 500) return Result<EmployeeDto>.Fail("سبب التصحيح مطلوب ولا يتجاوز 500 حرف");
+        var e = await db.Employees.FirstAsync(x => x.Id == id, ct);
+        if (!CoreGuards.IsCurrent(e.RowVersion, r.RowVersion)) return Result<EmployeeDto>.Fail(CoreGuards.Stale);
+        if (e.Category == category) return Result<EmployeeDto>.Fail("الفئة هي نفسها");
+
+        var before = e.Category;
+        e.Category = category;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<EmployeeDto>.Fail(CoreGuards.Stale); }
+
+        await audit.WriteAsync("CategoryCorrected", "Employee", e.Id, e.FullName,
+            CoreGuards.Json(new { Category = before.ToString() }), CoreGuards.Json(new { Category = category.ToString(), Reason = reason }), ct);
+        return Result<EmployeeDto>.Ok((await ToDtosAsync([e], ct))[0]);
+    }
+
     public async Task<Result<FillEmployeeSitesResult>> FillSitesAsync(FillEmployeeSitesRequest r, CancellationToken ct = default)
     {
         var ids = (r.EmployeeIds ?? []).Distinct().ToList();

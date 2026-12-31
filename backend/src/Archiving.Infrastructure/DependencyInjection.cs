@@ -94,6 +94,8 @@ public static class DependencyInjection
         services.AddScoped<Archiving.Application.Features.Core.IApprovalEffect, Services.Hr.LeaveEffectHandler>();
         services.AddScoped<Archiving.Application.Features.Hr.IPunchCorrectionService, Services.Hr.PunchCorrectionService>();
         services.AddScoped<Archiving.Application.Features.Core.IApprovalEffect, Services.Hr.PunchCorrectionEffectHandler>();
+        services.AddScoped<Archiving.Application.Features.Core.IApprovalEffect, Services.MailExceptionEffectHandler>();
+        services.AddScoped<Archiving.Application.Features.InternalMail.IMailHierarchyService, Services.MailHierarchyService>();
         services.AddScoped<Archiving.Application.Features.Core.IRequestForm, Services.Hr.LeaveForms>();
         services.AddScoped<Archiving.Application.Features.Hr.IShiftService, Services.Hr.ShiftService>();
         services.AddScoped<Archiving.Application.Features.Hr.IAttendanceService, Services.Hr.AttendanceService>();

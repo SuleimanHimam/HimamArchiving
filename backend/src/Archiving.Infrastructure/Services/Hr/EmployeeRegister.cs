@@ -23,6 +23,8 @@ internal sealed class EmployeeRegister
     private ILookup<string, long> Sites { get; init; } = null!;
     private ILookup<(string Category, string Name), long> Lookups { get; init; } = null!;
     private Dictionary<string, long> LoginsByNumber { get; init; } = null!;
+    /// <summary>Every account number in use, disabled and deleted accounts included: none is given twice.</summary>
+    private HashSet<string> AccountNumbers { get; init; } = null!;
     private Dictionary<string, long> LoginsByEmail { get; init; } = null!;
     private ILookup<string, long> LoginsByName { get; init; } = null!;
     private Dictionary<long, Person> Linked { get; init; } = null!;
@@ -47,6 +49,8 @@ internal sealed class EmployeeRegister
             .Select(p => new SeatRow(p.Id, p.OrgUnitId, p.Title, ArabicText.Key(p.Title), p.CurrentOccupantUserId)).ToList();
         var users = (await db.Users.AsNoTracking().Where(u => u.IsActive).Select(u => new { u.Id, u.Email, u.AccountNumber }).ToListAsync(ct))
             .Select(u => (u.Id, Email: u.Email.ToLowerInvariant(), u.AccountNumber)).ToList();
+        var numbers = await db.Users.IgnoreQueryFilters().AsNoTracking().Where(u => u.AccountNumber != null)
+            .Select(u => u.AccountNumber!).ToListAsync(ct);
         var sites = await db.Sites.AsNoTracking().Where(s => s.IsActive).Select(s => new { s.Id, s.Name }).ToListAsync(ct);
         var lookups = await db.Lookups.AsNoTracking().Where(l => l.IsActive).Select(l => new { l.Id, l.Category, l.Name }).ToListAsync(ct);
         var (annual, casual) = (options.AnnualLeaveTypeId ?? 0, options.CasualLeaveTypeId ?? 0);
@@ -65,6 +69,7 @@ internal sealed class EmployeeRegister
             Sites = sites.ToLookup(s => ArabicText.Key(s.Name), s => s.Id),
             Lookups = lookups.ToLookup(l => (l.Category, ArabicText.Key(l.Name)), l => l.Id),
             LoginsByNumber = users.Where(u => u.AccountNumber is not null).ToDictionary(u => u.AccountNumber!, u => u.Id),
+            AccountNumbers = numbers.ToHashSet(),
             LoginsByEmail = users.Where(u => u.Email.Length > 0).GroupBy(u => u.Email).ToDictionary(g => g.Key, g => g.First().Id),
             LoginsByName = users.Where(u => u.Email.Length > 0).ToLookup(u => u.Email.Split('@')[0], u => u.Id),
             Linked = all.Where(e => e.UserId is not null).ToDictionary(e => e.UserId!.Value, e => new Person(e.Id, e.FullName)),
@@ -143,6 +148,12 @@ internal sealed class EmployeeRegister
         var matches = LoginsByName[key[(key.LastIndexOf('\\') + 1)..]].ToList();
         return matches.Count == 1 ? matches[0] : null;
     }
+
+    /// <summary>The active account whose account number is <paramref name="number"/>.</summary>
+    public long? ByNumber(string number) => LoginsByNumber.TryGetValue(Auth.AuthService.NormalizeAccountNumber(number), out var id) ? id : null;
+
+    /// <summary>Whether any account, active or not, already has this account number.</summary>
+    public bool NumberTaken(string number) => AccountNumbers.Contains(Auth.AuthService.NormalizeAccountNumber(number));
 
     public string? AccountHolder(long userId, long? employeeId) =>
         Linked.GetValueOrDefault(userId) is { } holder && holder.Id != employeeId ? holder.Name : null;

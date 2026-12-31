@@ -5,8 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Eye, EyeOff, Link2, Pencil, Trash2, Unlink } from 'lucide-react'
 import { auth } from '../../lib/auth'
 import {
-  apiError, hrApi, type BankAccountDto, type EmployeeFileDto, type FamilyMemberDto, type QualificationDto,
-  type SaveProfile, type SensitiveField,
+  apiError, EMPLOYEE_CATEGORIES, hrApi, type BankAccountDto, type EmployeeCategory, type EmployeeFileDto, type FamilyMemberDto,
+  type QualificationDto, type SaveProfile, type SensitiveField,
 } from '../../lib/hr'
 import { LabeledInput, LabeledSelect } from '../../components/ui/labeled-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
@@ -288,7 +288,7 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
     <section className="doc-card">
       <div className="form-grid">
         <Field label={t('hr.employees.number')}>{e.employeeNumber}</Field>
-        <Field label={t('hr.employees.category')}>{t(`hr.category.${e.category}`)}</Field>
+        <Field label={t('hr.employees.category')}><CategoryField file={file} /></Field>
         <Field label={t('hr.employees.hireDate')}>{day(e.hireDate)}</Field>
         <Field label={t('hr.employees.unit')}>{held(e.orgUnitName)}</Field>
         <Field label={t('hr.employees.jobTitle')}>{e.jobTitle}</Field>
@@ -314,6 +314,55 @@ function JobTab({ file }: { file: EmployeeFileDto }) {
 }
 
 /** The work site of somebody registered without one: filled in here once, changed afterwards by a transfer. */
+/** The category, with HR's correction of one filed wrongly (authority meeting 28/12). */
+function CategoryField({ file }: { file: EmployeeFileDto }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const refresh = useRefresh(file.employee.id)
+  const e = file.employee
+  const [open, setOpen] = useState(false)
+  const [category, setCategory] = useState<EmployeeCategory>(e.category)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const label = t(`hr.category.${e.category}`)
+  if (!auth.hasPermission('Employees.Edit')) return <>{label}</>
+
+  async function save() {
+    setBusy(true)
+    try {
+      await hrApi.setCategory(e.id, category, reason.trim(), e.rowVersion)
+      toast.success(t('hr.common.saved'))
+      setOpen(false); setReason('')
+      await refresh()
+    } catch (err) { toast.error(apiError(err, t('hr.common.saveFailed'))) }
+    finally { setBusy(false) }
+  }
+
+  if (!open) return (
+    <span className="row-actions">
+      {label}
+      <button type="button" className="btn btn-ghost btn-sm" aria-label={t('hr.file.correctCategory')} title={t('hr.file.correctCategory')}
+        onClick={() => { setCategory(e.category); setOpen(true) }}><Pencil size={14} aria-hidden /></button>
+    </span>
+  )
+  return (
+    <div style={{ display: 'grid', gap: '.4rem' }}>
+      <select aria-label={t('hr.employees.category')} value={category} onChange={(ev) => setCategory(ev.target.value as EmployeeCategory)}>
+        {EMPLOYEE_CATEGORIES.filter((c) => c !== 'Military' || e.category === 'Military')
+          .map((c) => <option key={c} value={c} disabled={c === 'Military'}>{t(`hr.category.${c}`)}</option>)}
+      </select>
+      <input aria-label={t('hr.file.correctReason')} placeholder={t('hr.file.correctReason')} maxLength={500} value={reason}
+        onChange={(ev) => setReason(ev.target.value)} />
+      <span className="row-actions">
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || !reason.trim() || category === e.category} onClick={save}>
+          {t('hr.common.save')}
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>{t('hr.common.cancel')}</button>
+      </span>
+    </div>
+  )
+}
+
 function MissingSite({ file }: { file: EmployeeFileDto }) {
   const { t } = useTranslation()
   const toast = useToast()

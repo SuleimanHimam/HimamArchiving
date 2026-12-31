@@ -1,6 +1,6 @@
 import {
   Palette, UsersRound, PanelLeft, ShieldCheck, Table2,
-  SlidersHorizontal, Mail, MailCheck, Flame, Info, BadgeCheck, type LucideIcon,
+  SlidersHorizontal, Mail, MailCheck, Flame, Info, BadgeCheck, Network, type LucideIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { auth } from '../../lib/auth'
@@ -31,6 +31,7 @@ export function useSettingsSections(): SettingsSection[] {
     { key: 'customFields', label: 'الحقول المخصصة', Icon: SlidersHorizontal, show: auth.hasPermission('CustomFields.Edit') },
     { key: 'mailTypes', label: 'تصنيفات البريد', Icon: Mail, show: auth.hasPermission('Organization.Edit') },
     { key: 'email', label: t('email.title'), Icon: MailCheck, show: auth.hasPermission('Settings.View') },
+    { key: 'mailHierarchy', label: t('mailHierarchy.title'), Icon: Network, show: auth.hasPermission('Settings.View') },
     { key: 'destructionMethods', label: 'طرق الإتلاف', Icon: Flame, show: auth.hasPermission('Destruction.Approve') },
     { key: 'license', label: 'الترخيص', Icon: BadgeCheck, show: auth.hasPermission('Settings.View') },
     { key: 'about', label: t('settings.sections.about'), Icon: Info, show: true },

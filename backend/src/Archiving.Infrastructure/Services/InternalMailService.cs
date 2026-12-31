@@ -70,7 +70,12 @@ public sealed class InternalMailService(
 
     // ── Create ────────────────────────────────────────────────────────────────
 
-    public async Task<Result<InternalDetailDto>> ComposeAsync(ComposeInternalRequest r, CancellationToken ct = default)
+    public Task<Result<InternalDetailDto>> ComposeAsync(ComposeInternalRequest r, CancellationToken ct = default, bool fromRegister = false) =>
+        ComposeCoreAsync(r, fromRegister ? null : r.Recipients, ct);
+
+    /// <param name="heldToHierarchy">The recipients the structure applies to: all of them for a new message, none for the
+    /// registry, and on a reply only those the replier adds (the thread's own people stay reachable).</param>
+    private async Task<Result<InternalDetailDto>> ComposeCoreAsync(ComposeInternalRequest r, IReadOnlyList<RecipientInput>? heldToHierarchy, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(r.Subject)) return Fail("الموضوع مطلوب");
         if (r.Recipients.Count == 0) return Fail("يجب تحديد مُرسَل إليه واحد على الأقل");
@@ -79,6 +84,11 @@ public sealed class InternalMailService(
 
         if (await NotAMemberOfAsync(r.Recipients, ct) is { } blocked) return Fail(blocked);
         if (await NotClearedAsync(r.Recipients, r.Classification, ct) is { } unreadable) return Fail(unreadable);
+        if (heldToHierarchy is { Count: > 0 } held && await MailHierarchyService.BlockedAsync(db, scope, Uid,
+                held.Where(x => x.TargetId is not null && x.TargetKind is RecipientKind.Employee or RecipientKind.Department)
+                    .Select(x => new MailHierarchyService.RecipientInputView(x.TargetKind == RecipientKind.Department, x.TargetId!.Value, x.TargetName ?? "—"))
+                    .ToList(), ct) is { } outOfReach)
+            return Fail(outOfReach);
 
         var institutionId = await db.Institutions.OrderBy(i => i.Id).Select(i => (long?)i.Id).FirstOrDefaultAsync(ct);
         if (institutionId is null) return Fail("لا توجد مؤسسة مُعرّفة");
@@ -164,9 +174,10 @@ public sealed class InternalMailService(
         }
         if (r.AdditionalRecipients is { } extra) recips.AddRange(extra);
 
-        var created = await ComposeAsync(new ComposeInternalRequest(
+        // Answering whoever wrote is always open; only someone the replier brings in is held to the structure.
+        var created = await ComposeCoreAsync(new ComposeInternalRequest(
             r.Subject, src.ReferenceNumber, r.Classification, r.Priority, null, null, null, false,
-            src.ActionType, src.CategoryId, null, r.Body, src.Keywords, src.FileNumber, recips), ct);
+            src.ActionType, src.CategoryId, null, r.Body, src.Keywords, src.FileNumber, recips), r.AdditionalRecipients, ct);
         if (!created.Succeeded) return created;
 
         var reply = await db.InternalMails.FirstAsync(x => x.Id == created.Value!.Id, ct);
