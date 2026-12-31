@@ -87,6 +87,7 @@ import { registerServiceWorker } from './lib/installApp'
 import ScanAgentConnectPage from './pages/ScanAgentConnectPage'
 import VerifyDocumentPage from './pages/VerifyDocumentPage'
 import ProtectedRoute from './components/ProtectedRoute'
+import ForcePasswordChangePage from './pages/ForcePasswordChangePage'
 import GuestRoute from './components/GuestRoute'
 import { ToastProvider } from './components/toast'
 import { ConfirmProvider } from './components/ui/confirm-dialog'
@@ -104,6 +105,8 @@ createRoot(document.getElementById('root')!).render(
          <ConfirmProvider>
           <Routes>
             <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
+            {/* Outside the app shell: until the password is replaced the server refuses everything else. */}
+            <Route path="/change-password" element={<ForcePasswordChangePage />} />
             {/* Public on purpose: the scan agent opens this at Windows login, long before anyone has
                 signed into the app, and it only copies a pairing token into localStorage. */}
             <Route path="/scan-agent/connect" element={<ScanAgentConnectPage />} />

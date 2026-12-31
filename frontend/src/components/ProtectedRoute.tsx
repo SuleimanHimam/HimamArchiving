@@ -23,6 +23,9 @@ export default function ProtectedRoute({ children, systemOnly, perm }: Props) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
 
+  // Mirrors the server's gate, which refuses every call but the change itself until it is done.
+  if (auth.getUser()?.mustChangePassword) return <Navigate to="/change-password" replace />
+
   if (systemOnly) {
     // Direct role check — not auth.hasPermission(), which System Admin short-circuits.
     return auth.isSystemAdmin() ? <>{children}</> : <Navigate to="/app" replace />

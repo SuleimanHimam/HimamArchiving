@@ -432,7 +432,8 @@ public class DepartmentScopeTests
         FullName: "موظف جديد", Email: email, Password: "Zq7!vBn2026x",
         FirstName: null, SecondName: null, ThirdName: null, FamilyName: null,
         Gender: Gender.Male, NationalId: null, JobTitle: null,
-        Clearance: ConfidentialityLevel.Internal, OrgUnitId: orgUnitId, RoleIds: []);
+        Clearance: ConfidentialityLevel.Internal, OrgUnitId: orgUnitId, RoleIds: [],
+        AccountNumber: email.Replace('@', '-').Replace('.', '-'));
 
     // ── Print designs ────────────────────────────────────────────────────────
 

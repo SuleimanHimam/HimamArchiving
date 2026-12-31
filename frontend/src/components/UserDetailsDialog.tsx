@@ -7,7 +7,7 @@ import { useToast } from './toast'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { LabeledInput } from './ui/labeled-input'
 
-/** An account's name, sign-in e-mail and job title. Accounts made before the name was split carry it whole: its first and
+/** An account's name, account number, e-mail and job title. Accounts made before the name was split carry it whole: its first and
  *  last words are offered, and whoever saves sees them. */
 export default function UserDetailsDialog({ user, onClose, onSaved }: { user: AdminUser; onClose: () => void; onSaved: () => void }) {
   const { t } = useTranslation()
@@ -19,7 +19,7 @@ export default function UserDetailsDialog({ user, onClose, onSaved }: { user: Ad
     return {
       firstName: split ? user.firstName ?? '' : words[0], secondName: split ? user.secondName ?? '' : words.length > 2 ? words.slice(1, -1).join(' ') : '',
       thirdName: user.thirdName ?? '', familyName: split ? user.familyName ?? '' : words.length > 1 ? words[words.length - 1] : '',
-      email: user.email, jobTitle: user.jobTitle,
+      accountNumber: user.accountNumber ?? '', email: user.email, jobTitle: user.jobTitle,
     }
   })
   const field = (key: keyof typeof f) => ({ value: f[key], autoComplete: 'off', onChange: (e: { target: { value: string } }) => setF({ ...f, [key]: e.target.value }) })
@@ -32,6 +32,8 @@ export default function UserDetailsDialog({ user, onClose, onSaved }: { user: Ad
       await usersApi.update(user.id, {
         firstName: f.firstName.trim() || null, secondName: f.secondName.trim() || null, thirdName: f.thirdName.trim() || null,
         familyName: f.familyName.trim() || null, email: f.email.trim(), jobTitle: f.jobTitle.trim() || null,
+        // Untouched → null, so an account that still signs in by e-mail is not forced to get a number here.
+        accountNumber: f.accountNumber.trim() === (user.accountNumber ?? '') ? null : f.accountNumber.trim(),
       })
       toast.success(t('users.details.saved'))
       onSaved()
@@ -48,8 +50,10 @@ export default function UserDetailsDialog({ user, onClose, onSaved }: { user: Ad
           <LabeledInput label={t('users.details.thirdName')} maxLength={60} {...field('thirdName')} />
           <LabeledInput label={t('users.details.familyName')} required maxLength={60} {...field('familyName')} />
           <LabeledInput label={t('users.details.jobTitle')} maxLength={150} {...field('jobTitle')} />
-          <LabeledInput label={t('users.details.email')} required type="email" dir="ltr" maxLength={200} readOnly={!mayChangeEmail}
-            hint={t(mayChangeEmail ? 'users.details.emailHint' : 'users.details.emailLocked')} {...field('email')} />
+          <LabeledInput label={t('users.details.accountNumber')} dir="ltr" maxLength={30} readOnly={!mayChangeEmail}
+            hint={t(mayChangeEmail ? 'users.details.accountNumberHint' : 'users.details.emailLocked')} {...field('accountNumber')} />
+          <LabeledInput label={t('users.details.emailOptional')} type="email" dir="ltr" maxLength={200} readOnly={!mayChangeEmail}
+            hint={mayChangeEmail ? undefined : t('users.details.emailLocked')} {...field('email')} />
           <div className="form-actions">
             <button className="btn btn-primary" disabled={busy}>{t('hr.common.save')}</button>
             <button type="button" className="btn btn-ghost" onClick={onClose}>{t('hr.common.cancel')}</button>

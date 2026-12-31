@@ -124,6 +124,35 @@ public sealed class EmployeeFileService(
 
     // ---- Profile ----
 
+    public async Task<Result<ProfileDto>> SaveMyContactAsync(SaveMyContactRequest r, CancellationToken ct = default)
+    {
+        var me = await HrCommon.CurrentEmployeeAsync(db, user, ct);
+        if (me is null) return Result<ProfileDto>.Fail("حسابك غير مرتبط بسجل موظف");
+
+        var address = CoreGuards.CleanOrNull(r.Address);
+        var mobile = r.Mobile?.Trim();
+        if (address?.Length > 500) return Result<ProfileDto>.Fail("العنوان أطول من 500 حرف");
+        if (mobile is { Length: > 32 }) return Result<ProfileDto>.Fail("رقم الجوال أطول من 32 حرفاً");
+        if (mobile is { Length: > 0 } && !mobile.All(c => char.IsAsciiDigit(c) || c is '+' or ' ' or '-'))
+            return Result<ProfileDto>.Fail("رقم الجوال أرقام فقط");
+
+        var p = await db.EmployeeProfiles.FirstOrDefaultAsync(x => x.EmployeeId == me.Id, ct);
+        var isNew = p is null;
+        if (!isNew && !CoreGuards.IsCurrent(p!.RowVersion, r.RowVersion)) return Result<ProfileDto>.Fail(CoreGuards.Stale);
+        p ??= new EmployeeProfile { EmployeeId = me.Id };
+
+        p.Address = address;
+        if (mobile is not null) p.MobileEnc = mobile.Length == 0 ? null : await protector.ProtectAsync(mobile, ct);
+        if (isNew) db.EmployeeProfiles.Add(p);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Result<ProfileDto>.Fail(CoreGuards.Stale); }
+
+        // The mobile is sensitive: only that it changed is written down.
+        await audit.WriteAsync("SelfUpdated", "EmployeeProfile", me.Id, null,
+            newValues: CoreGuards.Json(new { AddressChanged = true, MobileChanged = mobile is not null }), ct: ct);
+        return Result<ProfileDto>.Ok(await ToDtoAsync(p, ct));
+    }
+
     public async Task<Result<ProfileDto>> SaveProfileAsync(long employeeId, SaveProfileRequest r, CancellationToken ct = default)
     {
         if (await FindEmployeeAsync(employeeId, ct) is null) return Result<ProfileDto>.Fail(NotFound);

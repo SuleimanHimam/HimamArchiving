@@ -126,7 +126,8 @@
     "login": "Sign In",
     "loginAction": "Sign In to Diwan",
     "loginLoading": "Verifying...",
-    "email": "User name or email",
+    "email": "Account number",
+    "accountPlaceholder": "Account number",
     "password": "Password",
     "passwordPlaceholder": "••••••••",
     "autoFill": "Auto-fill",
@@ -140,8 +141,15 @@
     "subtitle": "Enter your credentials to access the Diwan.",
     "scanAgentLink": "Scan Agent",
     "loginSection": "AUTHENTICATION · Sign In",
+    "forceChange": {
+      "title": "Change your password",
+      "hint": "Your current password was set by the administrator. Choose your own before you continue.",
+      "current": "Temporary password",
+      "submit": "Save and continue",
+      "signOut": "Sign out"
+    },
     "errors": {
-      "required": "Please enter your email and password.",
+      "required": "Please enter your account number and password.",
       "networkError": "Cannot reach the server. Make sure the API is running.",
       "failed": "Login failed."
     },
@@ -2453,6 +2461,11 @@
       "substitute": "Substitute required",
       "monthly": "Monthly limit (hours)",
       "perMonth": "Monthly limit: {{hours}} hours",
+      "perRequest": "Longest single departure (hours)",
+      "perRequestShort": "One departure: {{hours}} hours at most",
+      "notice": "Filed at least this many days ahead",
+      "noticeShort": "Filed at least {{days}} days ahead",
+      "anyTime": "Any time",
       "yearTooSmall": "The yearly balance is {{year}} hours, while the monthly limit comes to {{months}} a year. The employee will be refused before the year is over. Enter {{months}}, or untick “deducts from the balance”."
     },
     "cal": {
@@ -2524,7 +2537,9 @@
       "noPay": "Your pay has not been entered yet.",
       "personal": "My personal details",
       "bank": "{{bank}} account",
-      "correct": "To correct anything, contact Personnel."
+      "correct": "You update your mobile and address yourself. For anything else, the bank account included, contact Personnel.",
+      "editContact": "Edit mobile and address",
+      "mobileKeep": "Leave empty to keep the number on file"
     },
     "punch": {
       "minMinutes": "Minutes between two punches, at least",
@@ -3914,6 +3929,9 @@
       "jobTitle": "Job title",
       "email": "E-mail",
       "emailHint": "The user signs in with it: tell them if you change it",
+      "accountNumber": "Account number",
+      "accountNumberHint": "The user signs in with it: tell them if you change it",
+      "emailOptional": "E-mail (optional)",
       "emailLocked": "Only the system administrator changes it"
     }
   }

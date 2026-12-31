@@ -276,6 +276,90 @@ public partial class HrPhase2Tests
         Assert.False((await LeaveAs(db, new StaffScope(Unit)).BalancesAsync(own, 2026)).Succeeded);
     }
 
+    // Authority meeting 28/12: one departure is three hours at most, an external leave is filed three days ahead,
+    // and a head files a departure for their own staff.
+
+    private static LeaveType Departure(AppDbContext db, decimal? cap = 3)
+    {
+        var t = new LeaveType { Code = "DEP3", Name = "مغادرة تجريبية", Kind = LeaveKind.Departure, Unit = LeaveUnit.Hours, DeductsBalance = false,
+            MaxHoursPerRequest = cap, WorkflowDefinitionId = Workflow };
+        db.LeaveTypes.Add(t);
+        db.SaveChanges();
+        return t;
+    }
+
+    private static SaveLeaveRequest Out(long employee, long type, DateOnly day, string from, string to) =>
+        new(employee, type, day, day, from, to, null, "سبب");
+
+    [Fact]
+    public async Task A_departure_longer_than_its_cap_is_refused()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, _) = LeaveSetup(db);
+        var depart = Departure(db);
+        var day = HrCommon.TodayLocal().AddDays(10);
+
+        var four = (await svc.CheckAsync(Out(e.Id, depart.Id, day, "08:00", "12:00"), null)).Value!;
+        var three = (await svc.CheckAsync(Out(e.Id, depart.Id, day, "08:00", "11:00"), null)).Value!;
+
+        Assert.Contains("3 ساعات على الأكثر", Assert.Single(four.Problems));
+        Assert.Empty(three.Problems);
+        Assert.False((await svc.CreateAsync(Out(e.Id, depart.Id, day, "08:00", "12:00"))).Succeeded);
+    }
+
+    [Fact]
+    public async Task A_request_inside_its_notice_period_is_refused()
+    {
+        var db = NewDb();
+        var e = AddEmployee(db, "T-1");
+        var (svc, type) = LeaveSetup(db);
+        type.MinNoticeDays = 3;
+        db.SaveChanges();
+        var today = HrCommon.TodayLocal();
+        SaveLeaveRequest Days(int ahead) => new(e.Id, type.Id, today.AddDays(ahead), today.AddDays(ahead), null, null, null, "سبب");
+
+        Assert.Contains((await svc.CheckAsync(Days(2), null)).Value!.Problems, p => p.Contains("قبل 3 أيام"));
+        Assert.DoesNotContain((await svc.CheckAsync(Days(3), null)).Value!.Problems, p => p.Contains("قبل 3 أيام"));
+    }
+
+    /// <summary>A head of <paramref name="unit"/> with the view right only, as the seeded Manager role has.</summary>
+    private sealed class HeadScope(long unit) : IAccessScope
+    {
+        public Task<bool> IsSystemAdminAsync(CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> HasPermissionAsync(string code, CancellationToken ct = default) => Task.FromResult(code is "HrLeave.View" or "SelfService.Create");
+        public Task<long?> OrgUnitIdAsync(CancellationToken ct = default) => Task.FromResult<long?>(unit);
+        public Task<IReadOnlyList<long>> OrgUnitIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<long>>([unit]);
+        public Task<IReadOnlyList<long>> ManagedOrgUnitIdsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<long>>([unit]);
+        public Task<bool> SeesAllDocumentsAsync(CancellationToken ct = default) => Task.FromResult(false);
+    }
+
+    [Fact]
+    public async Task A_head_files_a_departure_for_their_staff_but_not_a_leave_and_not_for_another_unit()
+    {
+        var db = NewDb();
+        var (_, leave) = LeaveSetup(db);
+        var depart = Departure(db);
+        db.OrgUnits.Add(new OrgUnit { Id = 20, InstitutionId = 1, Name = "دائرة أخرى" });
+        db.SaveChanges();
+        var mine = AddEmployee(db, "T-1");
+        var other = AddEmployee(db, "T-2");
+        other.OrgUnitId = 20;
+        db.SaveChanges();
+        var head = LeaveAs(db, new HeadScope(Unit));
+        var day = HrCommon.TodayLocal().AddDays(10);
+
+        var filed = await head.CreateAsync(Out(mine.Id, depart.Id, day, "09:00", "10:00"));
+        var leaveFor = await head.CreateAsync(new SaveLeaveRequest(mine.Id, leave.Id, day, day, null, null, null, "سبب"));
+        var elsewhere = await head.CreateAsync(Out(other.Id, depart.Id, day, "09:00", "10:00"));
+
+        Assert.True(filed.Succeeded, filed.Error);
+        Assert.Equal(mine.Id, filed.Value!.EmployeeId);
+        Assert.Contains("موظف آخر", leaveFor.Error);
+        Assert.Contains("موظف آخر", elsewhere.Error);
+        Assert.True((await head.SubmitAsync(filed.Value.Id)).Succeeded);
+    }
+
     // QA 78
     [Fact]
     public async Task Departures_count_against_the_month_and_going_over_is_told_not_refused()

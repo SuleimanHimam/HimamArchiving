@@ -198,6 +198,9 @@ export const hrApi = {
   // personnel file
   file: (employeeId: number) => d(api.get<EmployeeFileDto>(`/hr/employees/${employeeId}/file`)),
   myFile: () => d(api.get<MyFileDto>('/hr/me/file')),
+  /** The caller's own mobile and address. mobile: null keeps it, '' clears it. */
+  saveMyContact: (b: { mobile: string | null; address: string | null; rowVersion: string | null }) =>
+    d(api.put<ProfileDto>('/hr/me/contact', b)),
   saveProfile: (employeeId: number, b: SaveProfile) => d(api.put<ProfileDto>(`/hr/employees/${employeeId}/profile`, b)),
   reveal: (employeeId: number, field: SensitiveField, recordId?: number) =>
     d(api.post<{ value: string }>(`/hr/employees/${employeeId}/reveal`, { field, recordId })).then((r) => r.value),

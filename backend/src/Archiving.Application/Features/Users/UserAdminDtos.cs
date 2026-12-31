@@ -25,15 +25,20 @@ public sealed record AdminUserListItem(
     /// <summary>Further departments the System Administrator has put this user in charge of,
     /// beyond <see cref="OrgUnitId"/>. Empty for everyone who covers only their own.</summary>
     IReadOnlyList<long>? ExtraOrgUnitIds = null,
-    IReadOnlyList<string>? ExtraOrgUnitNames = null);
+    IReadOnlyList<string>? ExtraOrgUnitNames = null,
+    string? AccountNumber = null,
+    /// <summary>Still on a password an administrator set.</summary>
+    bool MustChangePassword = false);
 
 /// <summary>The extra departments a user may act in. Replaces the whole set, so an empty list
 /// takes every grant away.</summary>
 public sealed record SetUserDepartmentsRequest(IReadOnlyList<long> OrgUnitIds, string? Note = null);
 
+/// <summary>A new account. <c>AccountNumber</c> is what the person signs in with and is required;
+/// <c>Email</c> is optional.</summary>
 public sealed record CreateUserRequest(
     string FullName,
-    string Email,
+    string? Email,
     string Password,
     string? FirstName,
     string? SecondName,
@@ -44,11 +49,14 @@ public sealed record CreateUserRequest(
     string? JobTitle,
     ConfidentialityLevel Clearance,
     long? OrgUnitId,
-    IReadOnlyList<long> RoleIds);
+    IReadOnlyList<long> RoleIds,
+    string? AccountNumber = null);
 
-/// <summary>The account's name, sign-in e-mail and job title. The e-mail is the System Administrator's to change.</summary>
+/// <summary>The account's name, account number, e-mail and job title. The account number and e-mail are the
+/// System Administrator's to change. A null <c>AccountNumber</c> leaves it as it is.</summary>
 public sealed record UpdateUserRequest(
-    string? FirstName, string? SecondName, string? ThirdName, string? FamilyName, string Email, string? JobTitle);
+    string? FirstName, string? SecondName, string? ThirdName, string? FamilyName, string? Email, string? JobTitle,
+    string? AccountNumber = null);
 
 public sealed record SetUserRolesRequest(IReadOnlyList<long> RoleIds);
 

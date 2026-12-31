@@ -376,7 +376,10 @@ public class AppDbContext : DbContext
         b.Entity<DiwanAccess>().HasIndex(x => new { x.DiwanMailId, x.UserId }).IsUnique();
 
         // ---- Unique indexes ----
-        b.Entity<User>().HasIndex(x => x.Email).IsUnique();
+        // Empty e-mail is allowed (account-number sign-in), so uniqueness covers real addresses only.
+        b.Entity<User>().HasIndex(x => x.Email).IsUnique().HasFilter("[Email] <> ''");
+        b.Entity<User>().Property(x => x.AccountNumber).HasMaxLength(User.AccountNumberMaxLength);
+        b.Entity<User>().HasIndex(x => x.AccountNumber).IsUnique().HasFilter("[AccountNumber] IS NOT NULL");
         b.Entity<Role>().HasIndex(x => x.Name).IsUnique();
         b.Entity<Permission>().HasIndex(x => x.Code).IsUnique();
         b.Entity<Institution>().HasIndex(x => x.Code).IsUnique();

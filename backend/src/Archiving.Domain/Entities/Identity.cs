@@ -18,7 +18,19 @@ public class User : SoftDeleteEntity
     public Gender Gender { get; set; } = Gender.NotSpecified;
     public string? NationalId { get; set; }
 
-    public string Email { get; set; } = string.Empty;          // unique, login identifier
+    /// <summary>Optional. Unique when set; empty for accounts that sign in by <see cref="AccountNumber"/> only.</summary>
+    public string Email { get; set; } = string.Empty;
+
+    /// <summary>What the person signs in with: the employee number, or a unique number the institution
+    /// issues to someone who has none. Unique when set.</summary>
+    public string? AccountNumber { get; set; }
+
+    /// <summary>Set when an administrator chose the password (new account, reset). Until the person picks
+    /// their own, the API refuses everything except changing it.</summary>
+    public bool MustChangePassword { get; set; }
+
+    public const int AccountNumberMaxLength = 30;
+
     public string? Phone { get; set; }
     public string JobTitle { get; set; } = string.Empty;
     public long? OrgUnitId { get; set; }                       // department the user belongs to

@@ -176,14 +176,14 @@ export default function LoginPage() {
         <form onSubmit={submit} noValidate className="login__form">
           <div className="login__field">
             <User className="login__fieldicon" aria-hidden />
-            {/* text, not email: the field takes a short user name ("admin") as well as a full
-                address, and type="email" would have the browser reject the short form. */}
-            {/* No placeholder: the field is identified by its icon and by aria-label. A greyed
-                example sitting in the box was read as a value already entered. */}
+            {/* text, not email: people sign in with their account number; older accounts still type an
+                e-mail or a short user name. The placeholder names the field, never an example value:
+                a greyed example sitting in the box was read as a value already entered. */}
             <input
               id="email" type="text" dir="ltr"
               value={email} onChange={(e) => setEmail(e.target.value)}
               autoComplete="username"
+              placeholder={t('auth.accountPlaceholder')}
               aria-label={t('auth.email')}
             />
           </div>

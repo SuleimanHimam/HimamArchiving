@@ -46,6 +46,12 @@ public sealed class HrMeController(IEmployeeFileService files) : ControllerBase
     [HttpGet("file")]
     [HasPermission("SelfService.View")]
     public async Task<IActionResult> File(CancellationToken ct) => this.From(await files.MineAsync(ct));
+
+    /// <summary>The caller's own mobile and address; the bank account stays with HR.</summary>
+    [HttpPut("contact")]
+    [HasPermission("SelfService.Create")]
+    public async Task<IActionResult> Contact([FromBody] SaveMyContactRequest request, CancellationToken ct) =>
+        this.From(await files.SaveMyContactAsync(request, ct));
 }
 
 [ApiController]

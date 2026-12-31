@@ -4830,6 +4830,10 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("AccountNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<string>("AvatarUrl")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(max)");
@@ -4911,6 +4915,9 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("nvarchar(512)");
 
+                    b.Property<bool>("MustChangePassword")
+                        .HasColumnType("bit");
+
                     b.Property<string>("NationalId")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -4955,8 +4962,13 @@ namespace Archiving.Migrations.SqlServer.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AccountNumber")
+                        .IsUnique()
+                        .HasFilter("[AccountNumber] IS NOT NULL");
+
                     b.HasIndex("Email")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[Email] <> ''");
 
                     b.HasIndex("OrgUnitId");
 
@@ -7583,6 +7595,15 @@ namespace Archiving.Migrations.SqlServer.Migrations
                         .HasPrecision(9, 2)
                         .HasColumnType("decimal(9,2)")
                         .HasColumnName("max_carry_over");
+
+                    b.Property<decimal?>("MaxHoursPerRequest")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)")
+                        .HasColumnName("max_hours_per_request");
+
+                    b.Property<int?>("MinNoticeDays")
+                        .HasColumnType("int")
+                        .HasColumnName("min_notice_days");
 
                     b.Property<decimal?>("MonthlyLimitHours")
                         .HasPrecision(9, 2)

@@ -20,8 +20,15 @@ public sealed class AuthService(
 
     public async Task<Result<AuthResponse>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct = default)
     {
+        // The account number first: it is what people are given. The e-mail stays accepted for accounts
+        // that were created before numbers, such as the seeded administrator.
+        var number = NormalizeAccountNumber(request.Email);
+        var user = number.Length == 0 ? null
+            : await LoadUserGraph().FirstOrDefaultAsync(u => u.AccountNumber == number, ct);
+
         var identifier = request.Email.Trim().ToLowerInvariant();
-        var user = await LoadUserGraph().FirstOrDefaultAsync(u => u.Email == identifier, ct);
+        if (user is null && identifier.Contains('@'))
+            user = await LoadUserGraph().FirstOrDefaultAsync(u => u.Email == identifier, ct);
 
         // Signing in as "admin" instead of "admin@archiving.local". The part before the @ is what
         // people are told verbally and what they type first, so it is accepted — but only when it
@@ -112,6 +119,7 @@ public sealed class AuthService(
             return Result<bool>.Fail("كلمة المرور الجديدة مطابقة للحالية");
 
         user.PasswordHash = hasher.Hash(newPassword);
+        user.MustChangePassword = false;
 
         // Changing a password invalidates every other session: any refresh token still
         // outstanding would otherwise keep a compromised sign-in alive.
@@ -262,5 +270,8 @@ public sealed class AuthService(
     private static UserDto ToDto(User u) => new(
         u.Id, u.FullName, u.Email, u.JobTitle, u.Clearance.ToString(),
         RolesOf(u), PermissionsOf(u), u.AvatarUrl, u.SignatureUrl, u.StampUrl, u.OrgUnitId,
-        u.DefaultPrintTemplateId, u.DefaultMailTemplateId);
+        u.DefaultPrintTemplateId, u.DefaultMailTemplateId, u.AccountNumber, u.MustChangePassword);
+
+    /// <summary>Stored and compared trimmed and upper-case, so «emp-7» and «EMP-7» are one account on every database.</summary>
+    public static string NormalizeAccountNumber(string? raw) => (raw ?? string.Empty).Trim().ToUpperInvariant();
 }

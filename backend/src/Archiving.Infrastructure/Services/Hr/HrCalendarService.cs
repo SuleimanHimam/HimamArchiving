@@ -202,6 +202,8 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
         if (r.AnnualEntitlement is < 0 or > 1000) return "الاستحقاق السنوي خارج النطاق";
         if (r.MaxCarryOver is < 0 or > 1000) return "حد الترحيل خارج النطاق";
         if (r.MonthlyLimitHours is <= 0 or > 300) return "الحد الشهري خارج النطاق";
+        if (r.MaxHoursPerRequest is <= 0 or > 24) return "حد المغادرة الواحدة خارج النطاق";
+        if (r.MinNoticeDays is < 0 or > 365) return "مدة التقديم المسبق خارج النطاق";
         if (!r.AppliesToMilitary && !r.AppliesToCivil && !r.AppliesToContract && !r.AppliesToDailyWage) return "اختر فئة واحدة على الأقل";
         // The path it already has may have been switched off since: that does not stop the rest of it from being changed.
         if (r.WorkflowDefinitionId is { } wf && wf != t.WorkflowDefinitionId && !await db.WorkflowDefinitions.AnyAsync(d => d.Id == wf && d.IsActive, ct))
@@ -216,6 +218,8 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
         t.AnnualEntitlement = r.AnnualEntitlement;
         t.MaxCarryOver = r.MaxCarryOver;
         t.MonthlyLimitHours = kind == LeaveKind.Departure ? r.MonthlyLimitHours : null;
+        t.MaxHoursPerRequest = kind == LeaveKind.Departure ? r.MaxHoursPerRequest : null;
+        t.MinNoticeDays = r.MinNoticeDays is 0 ? null : r.MinNoticeDays;
         t.AppliesToMilitary = r.AppliesToMilitary; t.AppliesToCivil = r.AppliesToCivil; t.AppliesToContract = r.AppliesToContract;
         t.AppliesToDailyWage = r.AppliesToDailyWage;
         t.WorkflowDefinitionId = r.WorkflowDefinitionId;
@@ -231,6 +235,6 @@ public sealed class LeaveTypeService(AppDbContext db, IAuditWriter audit) : ILea
             t.CountWorkingDaysOnly, t.RequiresSubstitute, t.AnnualEntitlement, t.MaxCarryOver, t.AppliesToMilitary,
             t.AppliesToCivil, t.AppliesToContract, t.WorkflowDefinitionId,
             t.WorkflowDefinitionId is { } w ? names.GetValueOrDefault(w) : null, t.IsActive, HrCommon.B64(t.RowVersion),
-            t.MonthlyLimitHours, t.AppliesToDailyWage)).ToList();
+            t.MonthlyLimitHours, t.AppliesToDailyWage, t.MaxHoursPerRequest, t.MinNoticeDays)).ToList();
     }
 }

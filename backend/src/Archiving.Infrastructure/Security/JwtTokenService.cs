@@ -13,6 +13,9 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : IJwtTokenSer
 {
     private readonly JwtOptions _opt = options.Value;
 
+    /// <summary>Present while the password in use is one an administrator set. See PasswordChangeGateMiddleware.</summary>
+    public const string PasswordChangeClaim = "pwd_change";
+
     public (string token, DateTime expiresAt) CreateAccessToken(
         User user, IEnumerable<string> roles, IEnumerable<string> permissions)
     {
@@ -25,6 +28,7 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : IJwtTokenSer
             new(ClaimTypes.Name, user.FullName),
             new("clearance", user.Clearance.ToString()),
         };
+        if (user.MustChangePassword) claims.Add(new Claim(PasswordChangeClaim, "1"));
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
         claims.AddRange(permissions.Select(p => new Claim("permission", p)));
 

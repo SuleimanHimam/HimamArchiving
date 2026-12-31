@@ -64,6 +64,10 @@ export interface LeaveTypeDto {
   workflowDefinitionName: string | null; isActive: boolean; rowVersion: string
   /** Departures only: hours allowed in a calendar month; null = no monthly limit. */
   monthlyLimitHours: number | null
+  /** Departures only: the longest one departure may be; null = no limit. */
+  maxHoursPerRequest: number | null
+  /** Days before its first day the request must be made; null = any time. */
+  minNoticeDays: number | null
 }
 export type SaveLeaveType = Omit<LeaveTypeDto, 'id' | 'workflowDefinitionName' | 'rowVersion'> & { rowVersion?: string | null }
 

@@ -53,19 +53,19 @@ public sealed class LeaveService(
 
     public async Task<Result<LeaveCheckDto>> CheckAsync(SaveLeaveRequest r, long? excludeId, CancellationToken ct = default)
     {
-        var (employee, error) = await EmployeeAsync(r.EmployeeId, ct);
-        if (employee is null) return Result<LeaveCheckDto>.Fail(error!);
         var type = await db.LeaveTypes.AsNoTracking().FirstOrDefaultAsync(t => t.Id == r.LeaveTypeId && t.IsActive, ct);
         if (type is null) return Result<LeaveCheckDto>.Fail("نوع الإجازة غير موجود أو غير مفعّل");
+        var (employee, error) = await EmployeeAsync(r.EmployeeId, ct, departure: type.Kind == LeaveKind.Departure);
+        if (employee is null) return Result<LeaveCheckDto>.Fail(error!);
         return Result<LeaveCheckDto>.Ok(await EvaluateAsync(db, employee, type, r, excludeId, ct));
     }
 
     public async Task<Result<LeaveRequestDto>> CreateAsync(SaveLeaveRequest r, CancellationToken ct = default)
     {
-        var (employee, error) = await EmployeeAsync(r.EmployeeId, ct);
-        if (employee is null) return Result<LeaveRequestDto>.Fail(error!);
         var type = await db.LeaveTypes.FirstOrDefaultAsync(t => t.Id == r.LeaveTypeId && t.IsActive, ct);
         if (type is null) return Result<LeaveRequestDto>.Fail("نوع الإجازة غير موجود أو غير مفعّل");
+        var (employee, error) = await EmployeeAsync(r.EmployeeId, ct, departure: type.Kind == LeaveKind.Departure);
+        if (employee is null) return Result<LeaveRequestDto>.Fail(error!);
         var check = await EvaluateAsync(db, employee, type, r, null, ct);
         if (check.Problems.Count > 0) return Result<LeaveRequestDto>.Fail(check.Problems[0]);
 
@@ -405,7 +405,11 @@ public sealed class LeaveService(
             else if (type.CountWorkingDaysOnly) (qty, allDays) = await HrCommon.WorkingDaysAsync(db, employee, r.FromDate, r.ToDate, ct);
             else qty = r.ToDate.DayNumber - r.FromDate.DayNumber + 1;
             if (qty <= 0) problems.Add("لا توجد أيام عمل في الفترة المختارة");
+            if (type.MaxHoursPerRequest is { } most && qty > most) problems.Add($"المغادرة الواحدة {most:0.##} ساعات على الأكثر");
         }
+        if (type.MinNoticeDays is { } notice && r.FromDate != default
+            && r.FromDate.DayNumber - HrCommon.TodayLocal().DayNumber < notice)
+            problems.Add($"يُقدَّم هذا الطلب قبل {notice} أيام من بدايته على الأقل");
 
         if (type.RequiresSubstitute && r.SubstituteEmployeeId is null) problems.Add("البديل مطلوب لهذا النوع");
         if (r.SubstituteEmployeeId is { } sub)
@@ -481,7 +485,9 @@ public sealed class LeaveService(
     }
 
     /// <summary>Null id = the caller's own employee record; otherwise one inside the caller's scope.</summary>
-    private async Task<(Employee?, string?)> EmployeeAsync(long? employeeId, CancellationToken ct, bool toRead = false)
+    /// <param name="departure">A departure: the employee's own manager may file it for them (authority meeting 28/12),
+    /// without holding HrLeave.Create.</param>
+    private async Task<(Employee?, string?)> EmployeeAsync(long? employeeId, CancellationToken ct, bool toRead = false, bool departure = false)
     {
         if (employeeId is null)
         {
@@ -492,9 +498,21 @@ public sealed class LeaveService(
         if (me2?.Id == employeeId) return (me2, null);
         // Requests for someone else are HR's job: self-service alone never reaches a colleague's record.
         if (!await scope.HasPermissionAsync(toRead ? "HrLeave.View" : "HrLeave.Create", ct))
+        {
+            if (!toRead && departure && await ManagesAsync(employeeId.Value, ct) is { } mine) return (mine, null);
             return (null, toRead ? "لا تملك صلاحية الاطلاع على إجازات موظف آخر" : "لا تملك صلاحية تقديم طلب عن موظف آخر");
+        }
         var e = await (await EmployeeService.ScopedQueryAsync(db, scope, ct)).FirstOrDefaultAsync(x => x.Id == employeeId, ct);
         return e is null ? (null, "الموظف غير موجود") : (e, null);
+    }
+
+    /// <summary>The employee, when the caller heads their unit. Units below are left out: their requests sit outside
+    /// the caller's HR scope, so the filed request could not then be submitted or read.</summary>
+    private async Task<Employee?> ManagesAsync(long employeeId, CancellationToken ct)
+    {
+        var managed = await scope.ManagedOrgUnitIdsAsync(ct);
+        if (managed.Count == 0) return null;
+        return await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId && managed.Contains(e.OrgUnitId), ct);
     }
 
     /// <summary>Requests of employees in scope, plus the caller's own.</summary>

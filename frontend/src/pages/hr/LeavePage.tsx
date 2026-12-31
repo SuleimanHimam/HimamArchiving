@@ -55,6 +55,10 @@ function LeaveRequests() {
   const [page, setPage] = useState(1)
   const [form, setForm] = useState<LeaveRequestDto | 'new' | null>(null)
   const canCreate = auth.hasPermission('HrLeave.Create')
+  // A head files departures for their own staff without holding HrLeave.Create (authority meeting 28/12); the server
+  // checks they head the employee's unit.
+  const departuresOnly = !canCreate && auth.hasPermission('HrLeave.View')
+  const mayFile = canCreate || departuresOnly
   const focusId = focusParam(useSearchParams()[0], 'leave')
   const { data, isLoading, isError } = useQuery({
     queryKey: ['hr', 'leave', status, page],
@@ -70,16 +74,16 @@ function LeaveRequests() {
           <option value="">{t('hr.common.all')}</option>
           {(Object.keys(PILL) as LeaveStatus[]).map((s) => <option key={s} value={s}>{t(`hrt.leaveStatus.${s}`)}</option>)}
         </LabeledSelect>
-        {canCreate && !form && (
+        {mayFile && !form && (
           <div className="form-actions"><button className="btn btn-primary" onClick={() => setForm('new')}><Plus size={15} aria-hidden /> {t('hrt.leave.new')}</button></div>
         )}
       </div>
       {form && (
-        <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form} onBehalf
+        <LeaveForm key={form === 'new' ? 'new' : form.id} existing={form === 'new' ? null : form} onBehalf departuresOnly={departuresOnly}
           onDone={async () => { setForm(null); await refresh() }} onCancel={() => setForm(null)} />
       )}
       <LeaveTable rows={data?.items} loading={isLoading} failed={isError} showEmployee focusId={focusId}
-        onEdit={canCreate ? (r) => setForm(r) : undefined} onChanged={refresh} />
+        onEdit={mayFile ? (r) => setForm(r) : undefined} onChanged={refresh} />
       {data && data.totalPages > 1 && (
         <div className="row-actions" style={{ justifyContent: 'flex-end', marginTop: '.75rem' }}>
           <button className="btn btn-ghost btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>{t('hr.common.prev')}</button>
@@ -209,15 +213,18 @@ export function LeaveTable({ rows, loading, failed, showEmployee, mine, readOnly
 }
 
 /** The request form with the instant check (فحص فوري). onBehalf shows the employee picker; otherwise it is the caller's own. */
-export function LeaveForm({ existing, onBehalf, mine, onDone, onCancel }: {
+export function LeaveForm({ existing, onBehalf, departuresOnly, mine, onDone, onCancel }: {
   existing: LeaveRequestDto | null; onBehalf?: boolean
+  /** Only departure types are offered: a head filing for their staff. */
+  departuresOnly?: boolean
   /** The requester's own requests, shown on the calendar so an overlap is visible before submitting. */
   mine?: LeaveRequestDto[]
   onDone: () => Promise<void> | void; onCancel: () => void
 }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const types = useQuery({ queryKey: ['hr', 'leaveTypes', 'active'], queryFn: () => hrTime.leaveTypes(true) }).data ?? []
+  const allTypes = useQuery({ queryKey: ['hr', 'leaveTypes', 'active'], queryFn: () => hrTime.leaveTypes(true) }).data ?? []
+  const types = departuresOnly ? allTypes.filter((x) => x.kind === 'Departure') : allTypes
   // Official holidays for this year and the next, so a range across new year still shows them.
   const thisYear = new Date().getFullYear()
   const holidays = useQuery({

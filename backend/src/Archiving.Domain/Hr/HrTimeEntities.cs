@@ -95,6 +95,12 @@ public class LeaveType : CoreEntity
     /// <summary>Departures only: hours allowed in a calendar month; null = no monthly limit. Going over it is reported,
     /// not refused and not yet deducted: the Authority has still to say how the excess is taken.</summary>
     public decimal? MonthlyLimitHours { get; set; }
+    /// <summary>Departures only: the longest one departure may be; null = no limit. Refused above it (authority meeting
+    /// 28/12: three hours at most).</summary>
+    public decimal? MaxHoursPerRequest { get; set; }
+    /// <summary>How many days before its first day the request must be made; null = any time. Refused when later
+    /// (authority meeting 28/12: an external leave three days before).</summary>
+    public int? MinNoticeDays { get; set; }
     public bool AppliesToMilitary { get; set; } = true;
     public bool AppliesToCivil { get; set; } = true;
     public bool AppliesToContract { get; set; } = true;

@@ -3,6 +3,7 @@ using Archiving.Application.Common.Models;
 using Archiving.Application.Features.Users;
 using Archiving.Domain.Entities;
 using Archiving.Domain.Enums;
+using Archiving.Infrastructure.Auth;
 using Archiving.Infrastructure.Persistence;
 using Archiving.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -136,15 +137,18 @@ public sealed class UserAdminService(
 
     public async Task<Result<AdminUserListItem>> CreateUserAsync(CreateUserRequest r, CancellationToken ct = default)
     {
-        var email = r.Email.Trim().ToLowerInvariant();
+        var email = r.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        var number = AuthService.NormalizeAccountNumber(r.AccountNumber);
         if (string.IsNullOrWhiteSpace(r.FullName)) return Result<AdminUserListItem>.Fail("الاسم مطلوب");
-        if (string.IsNullOrWhiteSpace(email)) return Result<AdminUserListItem>.Fail("البريد الإلكتروني مطلوب");
+        if (AccountNumberError(number) is { } numberError) return Result<AdminUserListItem>.Fail(numberError);
+        if (await AccountNumberTakenAsync(number, null, ct)) return Result<AdminUserListItem>.Fail(AccountNumberTaken);
+        if (email.Length > 0 && EmailError(email) is { } emailError) return Result<AdminUserListItem>.Fail(emailError);
         // Arabic wording addressed to the user, and gender-bound leave types, both need it.
         if (r.Gender is not (Gender.Male or Gender.Female)) return Result<AdminUserListItem>.Fail("الجنس مطلوب");
         if (IsEmail(r.JobTitle)) return Result<AdminUserListItem>.Fail(JobTitleIsEmail);
         if (!PasswordPolicy.IsStrong(r.Password, out var pwError))
             return Result<AdminUserListItem>.Fail(pwError!);
-        if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct))
+        if (email.Length > 0 && await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct))
             return Result<AdminUserListItem>.Fail("البريد الإلكتروني مستخدم مسبقًا");
         if (r.OrgUnitId is { } ouId && !await db.OrgUnits.AnyAsync(o => o.Id == ouId, ct))
             return Result<AdminUserListItem>.Fail("الوحدة التنظيمية غير موجودة");
@@ -178,6 +182,9 @@ public sealed class UserAdminService(
             Gender       = r.Gender,
             NationalId   = r.NationalId?.Trim(),
             Email        = email,
+            AccountNumber = number,
+            // The administrator chose this password, so the person replaces it on first sign-in.
+            MustChangePassword = true,
             JobTitle     = r.JobTitle?.Trim() ?? string.Empty,
             OrgUnitId    = orgUnitId,
             PasswordHash = hasher.Hash(r.Password),
@@ -201,6 +208,22 @@ public sealed class UserAdminService(
     /// else's e-mail as their job title (QA 20/12).</summary>
     private static bool IsEmail(string? text) => text?.Contains('@') == true;
 
+    private const string AccountNumberTaken = "رقم الحساب مستخدم مسبقًا";
+
+    /// <summary>Letters, digits and «-» only: it is typed on a sign-in screen, often on a phone.</summary>
+    private static string? AccountNumberError(string number) =>
+        number.Length == 0 ? "رقم الحساب مطلوب"
+        : number.Length > User.AccountNumberMaxLength ? $"رقم الحساب {User.AccountNumberMaxLength} حرفاً على الأكثر"
+        : number.Any(c => !(char.IsAsciiLetterOrDigit(c) || c == '-')) ? "رقم الحساب أرقام وحروف إنجليزية فقط"
+        : null;
+
+    private static string? EmailError(string email) =>
+        email.Length > MaxEmail || !System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email
+            ? "البريد الإلكتروني غير صالح" : null;
+
+    private Task<bool> AccountNumberTakenAsync(string number, long? exceptUserId, CancellationToken ct) =>
+        db.Users.IgnoreQueryFilters().AnyAsync(u => u.AccountNumber == number && u.Id != exceptUserId, ct);
+
     public async Task<Result<AdminUserListItem>> UpdateUserAsync(long userId, UpdateUserRequest r, CancellationToken ct = default)
     {
         static Result<AdminUserListItem> Fail(string error) => Result<AdminUserListItem>.Fail(error);
@@ -220,19 +243,29 @@ public sealed class UserAdminService(
         var email = r.Email?.Trim().ToLowerInvariant() ?? string.Empty;
         if (email != user.Email)
         {
-            // It is what the person signs in with, and what a password reset would then open.
+            // Older accounts still sign in with it.
             if (!await scope.IsSystemAdminAsync(ct)) return Fail("تغيير البريد الإلكتروني لمدير النظام فقط");
-            if (email.Length > MaxEmail || !System.Net.Mail.MailAddress.TryCreate(email, out var address) || address.Address != email)
-                return Fail("البريد الإلكتروني غير صالح");
-            if (await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Id != userId && u.Email == email, ct))
+            if (email.Length > 0 && EmailError(email) is { } emailError) return Fail(emailError);
+            if (email.Length > 0 && await db.Users.IgnoreQueryFilters().AnyAsync(u => u.Id != userId && u.Email == email, ct))
                 return Fail("البريد الإلكتروني مستخدم مسبقًا");
         }
 
-        static string Json(User u) => System.Text.Json.JsonSerializer.Serialize(new { u.FullName, u.Email, u.JobTitle },
+        var number = r.AccountNumber is null ? user.AccountNumber : AuthService.NormalizeAccountNumber(r.AccountNumber);
+        if (number != user.AccountNumber)
+        {
+            // It is what the person signs in with.
+            if (!await scope.IsSystemAdminAsync(ct)) return Fail("تغيير رقم الحساب لمدير النظام فقط");
+            if (AccountNumberError(number!) is { } numberError) return Fail(numberError);
+            if (await AccountNumberTakenAsync(number!, userId, ct)) return Fail(AccountNumberTaken);
+        }
+        if (string.IsNullOrEmpty(number) && email.Length == 0) return Fail("رقم الحساب مطلوب");
+
+        static string Json(User u) => System.Text.Json.JsonSerializer.Serialize(new { u.FullName, u.AccountNumber, u.Email, u.JobTitle },
             new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         var before = Json(user);
         (user.FirstName, user.SecondName, user.ThirdName, user.FamilyName) = (name[0], name[1], name[2], name[3]);
         (user.FullName, user.Email, user.JobTitle) = (string.Join(' ', name.OfType<string>()), email, title);
+        user.AccountNumber = number;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("Updated", "User", userId, user.FullName, before, Json(user), ct);
         return Result<AdminUserListItem>.Ok(await LoadDtoAsync(userId, ct));
@@ -278,6 +311,11 @@ public sealed class UserAdminService(
         if (await DenyReasonAsync(user, ct) is { } denied) return Result<bool>.Fail(denied);
 
         user.PasswordHash = hasher.Hash(newPassword);
+        // Chosen by somebody else, so the person replaces it at the next sign-in, and any session still open
+        // on the old one ends.
+        user.MustChangePassword = true;
+        var live = await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null).ToListAsync(ct);
+        foreach (var t in live) t.RevokedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("PasswordReset", "User", userId, user.FullName, ct: ct);
         return Result<bool>.Ok(true);
@@ -615,5 +653,6 @@ public sealed class UserAdminService(
         u.Gender.ToString(), u.NationalId,
         u.Email, u.JobTitle, u.Clearance.ToString(), u.IsActive,
         u.UserRoles.Select(ur => ur.Role.Name).OrderBy(n => n).ToList(),
-        u.UserRoles.Select(ur => ur.RoleId).ToList());
+        u.UserRoles.Select(ur => ur.RoleId).ToList(),
+        AccountNumber: u.AccountNumber, MustChangePassword: u.MustChangePassword);
 }
